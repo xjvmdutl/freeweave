@@ -7,8 +7,8 @@ where the frontend, backend, database and storage should live based on live quot
 colocation and how reliably each provider reports usage. It then wires the pieces together
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
-> Status: **v0.2 — planning core + live usage.** `plan`, `keys`, `status`, `adapters`, `doctor` work.
-> The Cloudflare adapter verifies tokens and reads live usage; the others carry verified metadata only.
+> Status: **v0.3 — planning core + live usage.** `plan`, `keys`, `status`, `adapters`, `doctor` work.
+> All four adapters verify tokens; Cloudflare, Supabase and Neon also read live usage (Vercel has no usage API).
 > `up`, `watch`, `relocate` are on the roadmap.
 
 ## Compliance by design
@@ -38,13 +38,22 @@ alias freeweave="node $(pwd)/packages/cli/dist/index.js"
 cd examples/basic
 freeweave init --accept-tos
 freeweave keys add cloudflare            # prompts for the token, verifies it, saves it to the OS keychain
-freeweave keys add supabase --account <org-id>
-freeweave status                         # live usage: Workers requests today, D1 and R2 storage
+freeweave keys add supabase              # personal access token
+freeweave keys add neon                  # personal API key
+freeweave status                         # live usage per provider
 freeweave plan --live -v
 ```
 
-**Cloudflare token permissions** (create a custom token, read-only): *Account Settings: Read*,
-*Account Analytics: Read*, *D1: Read*. Missing permissions only skip that part of `status`.
+**Which token to create**
+
+| Provider | Token | What FreeWeave reads |
+| --- | --- | --- |
+| Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read* | Workers requests today, D1 and R2 storage |
+| Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
+| Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
+| Vercel | Account token | Account only — Vercel publishes no usage API |
+
+A missing permission only skips that part of `status`.
 
 **Tokens** are stored in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service)
 under the service `freeweave`, never in a file. In CI, set `FREEWEAVE_<PROVIDER>_TOKEN` instead
@@ -75,13 +84,16 @@ it never makes the placement decision.
 | `@freeweave/core` | Stack schema, ToS guards, planner, wiring, quota forecast |
 | `freeweave` | CLI |
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
-| `@freeweave/adapter-*` | Vercel, Supabase, Neon — verified limits and terms, API not wired yet |
+| `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
+| `@freeweave/adapter-neon` | Token verify + live usage (storage) |
+| `@freeweave/adapter-vercel` | Token verify |
 
 ## Roadmap
 
 - **v0.1** — planner, ToS guards, CLI `plan` ✅
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
-- **next** — `verify`/`quota` for Vercel, Supabase, Neon · `deploy` + `up`
+- **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
+- **next** — `deploy` + `up`
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged

@@ -1,10 +1,8 @@
 /** Minimal Cloudflare REST + GraphQL client. Uses fetch; inject one for tests. */
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
-  ok: boolean;
-  status: number;
-  json(): Promise<unknown>;
-}>;
+import type { FetchLike } from "@freeweave/core";
+
+export type { FetchLike };
 
 export const API_BASE = "https://api.cloudflare.com/client/v4";
 
