@@ -34,3 +34,10 @@ An adapter is one package under `packages/adapters/<id>` that exports a `Provide
   use several accounts on one provider, or to evade a provider's limits, will be closed.
 - The planner stays pure and deterministic — no network calls, no randomness, no LLM in the decision.
 - Never log or persist tokens; state files hold account ids only.
+
+## Releasing (maintainers)
+
+1. Bump `version` in `packages/cli/package.json` and add a `## x.y.z` section to `CHANGELOG.md`.
+2. Merge to `main`, then tag: `git tag vx.y.z && git push origin vx.y.z`.
+3. The Release workflow tests, publishes `freeweave` to npm (with provenance) and creates the GitHub Release
+   from the changelog section. It needs the `NPM_TOKEN` repository secret.

@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.4.0
+
+First npm release: `npx freeweave`.
+
+- `freeweave up` deploys in dependency order and wires outputs into the next component:
+  Cloudflare D1, R2 and Workers (with native D1/R2 bindings), Neon and Supabase Postgres projects.
+- Stateful resources are reused, never recreated; a plan that would move something already deployed stops instead.
+- Database passwords and connection strings are stored in the OS keychain only; `up` refuses to create anything
+  if the keychain is unavailable.
+- `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.
+- `freeweave --version`.
+
+## 0.3.0
+
+- Token verification for Supabase (user id from `/v1/profile`), Neon (`/users/me`) and Vercel (`/v2/user`).
+- Live usage for Supabase (active projects, DB and Storage size) and Neon (storage per project and total).
+
+## 0.2.0
+
+- Cloudflare token verification and live usage: Workers requests today, D1 and R2 storage.
+- API tokens in the OS keychain; `FREEWEAVE_<PROVIDER>_TOKEN` for CI. `keys add | remove | list`, `status`, `plan --live`.
+- Free-tier limits and terms verified against official docs for Cloudflare, Vercel, Supabase and Neon.
+- Per-resource quota caps (e.g. 500 MB per D1 database).
+
+## 0.1.0
+
+- Planner: hard filters + weighted score (headroom, latency, colocation, reliability), deterministic.
+- Compliance guards: one account per provider, commercial filter, ping-pong rule, intent clauses.
+- `stack.yaml` schema, wiring with `${component.output}`, quota exhaustion forecast.
+- CLI: `init`, `adapters`, `keys`, `plan`, `doctor`.

@@ -1,25 +1,60 @@
 {
   "name": "freeweave",
-  "version": "0.1.0",
-  "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring and quota tracking.",
+  "version": "0.4.0",
+  "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring, quota tracking and deploys across Cloudflare, Supabase, Neon and Vercel.",
   "license": "MIT",
   "type": "module",
+  "author": "Junho Kim (https://github.com/xjvmdutl)",
+  "homepage": "https://github.com/xjvmdutl/freeweave#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xjvmdutl/freeweave.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/xjvmdutl/freeweave/issues"
+  },
+  "keywords": [
+    "free-tier",
+    "cloudflare",
+    "cloudflare-workers",
+    "supabase",
+    "neon",
+    "vercel",
+    "multi-cloud",
+    "deploy",
+    "cli",
+    "orchestrator"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
-    "freeweave": "dist/index.js"
+    "freeweave": "bundle/freeweave.js"
   },
   "files": [
-    "dist"
+    "bundle",
+    "README.md",
+    "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "build": "tsc -p tsconfig.json && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {
+    "@napi-rs/keyring": "^2.1.2"
+  },
+  "devDependencies": {
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
-    "@napi-rs/keyring": "^2.1.2"
+    "esbuild": "^0.24.0"
   }
 }

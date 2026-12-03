@@ -32,6 +32,12 @@ Unreviewed adapters use conservative defaults: non-commercial, intent clause on.
 ## Quick start
 
 ```bash
+npx freeweave --help        # from npm, no install
+```
+
+From source:
+
+```bash
 pnpm install && pnpm build
 alias freeweave="node $(pwd)/packages/cli/dist/index.js"
 
