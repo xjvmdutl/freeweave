@@ -1,0 +1,37 @@
+name: Bug report
+description: Something FreeWeave did wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste tokens, passwords or connection strings.** Replace them with `***`."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Command you ran and the output (redact secrets).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `git rev-parse --short HEAD` or the npm version.
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      multiple: true
+      options: [Cloudflare, Supabase, Neon, Vercel, None / core]
+  - type: textarea
+    id: stack
+    attributes:
+      label: stack.yaml (optional)
+      render: yaml
