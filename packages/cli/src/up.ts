@@ -1,0 +1,147 @@
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
+import { renderPlan, table } from "./format.js";
+import { resolveToken, type SecretStore } from "./secrets.js";
+import { loadState, saveState } from "./state.js";
+import { collectSnapshots } from "./status.js";
+
+export interface UpDeps {
+  adapters: readonly ProviderAdapter[];
+  store: SecretStore;
+  cwd: string;
+  env?: NodeJS.ProcessEnv;
+  /** Ask the user; return true to proceed. Undefined = not interactive. */
+  confirm?: (question: string) => Promise<boolean>;
+  log?: (s: string) => void;
+  error?: (s: string) => void;
+}
+
+/** Keychain key for a component's secret outputs. */
+export const secretKey = (project: string, component: string) => `output:${project}/${component}`;
+
+const VERB: Record<string, string> = {
+  create: "create",
+  update: "redeploy",
+  reuse: "keep (exists)",
+  "skip-unplaced": "skip",
+  "skip-unsupported": "skip",
+  "skip-dependency": "skip",
+  "blocked-moved": "blocked",
+};
+
+export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
+  const log = deps.log ?? console.log;
+  const error = deps.error ?? console.error;
+  const env = deps.env ?? process.env;
+  const { values } = parseArgs({
+    args,
+    options: {
+      file: { type: "string", short: "f", default: "stack.yaml" },
+      yes: { type: "boolean", short: "y" },
+      live: { type: "boolean" },
+    },
+  });
+
+  const file = resolve(deps.cwd, values.file!);
+  const stack = parseStack(readFileSync(file, "utf8"));
+  const baseDir = dirname(file);
+  const state = loadState(deps.cwd);
+  if (!state.tosAcceptedAt) {
+    error("Run `freeweave init` and accept the ToS notice first.");
+    return 1;
+  }
+  const registered = new Set(Object.keys(state.accounts));
+  if (registered.size === 0) {
+    error("No providers registered. Use `freeweave keys add <provider>`.");
+    return 1;
+  }
+
+  const snapshots = values.live ? (await collectSnapshots(state, deps.adapters, deps.store, env)).snapshots : {};
+  const result = plan({ stack, adapters: deps.adapters.map((a) => a.meta), registered, snapshots, history: state.history });
+  log(renderPlan(result, false));
+
+  const actions = previewActions(stack, result.placements, deps.adapters, state.resources);
+  log(
+    "\n" +
+      table(
+        ["component", "provider", "action", "note"],
+        actions.map((a) => [a.component, a.provider ?? "-", VERB[a.kind] ?? a.kind, a.reason ?? ""]),
+      ),
+  );
+
+  const work = actions.filter((a) => a.kind === "create" || a.kind === "update");
+  if (work.length === 0) {
+    log("\nNothing to deploy.");
+    return actions.some((a) => a.kind === "blocked-moved" || a.kind === "skip-unplaced") ? 1 : 0;
+  }
+
+  // Every provider we will touch needs a token before anything is created.
+  const creds = new Map<string, Credential>();
+  for (const provider of new Set(work.map((a) => a.provider!))) {
+    const tok = await resolveToken(provider, deps.store, env).catch(() => null);
+    if (!tok) {
+      error(`No token for ${provider}. Run \`freeweave keys add ${provider}\`.`);
+      return 1;
+    }
+    creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
+  }
+
+  // Secret outputs (database passwords) must have a safe home before we create anything.
+  try {
+    const probe = `output:${stack.project}/__probe__`;
+    await deps.store.set(probe, "ok");
+    await deps.store.delete(probe);
+  } catch (e) {
+    error(`Refusing to deploy: ${e instanceof Error ? e.message : String(e)} Database passwords would have nowhere safe to go.`);
+    return 1;
+  }
+
+  const creates = work.filter((a) => a.kind === "create").length;
+  const question = `\nThis creates ${creates} new resource(s) and redeploys ${work.length - creates} on your accounts. Continue? [y/N] `;
+  if (!values.yes) {
+    if (!deps.confirm) {
+      error("Not interactive: re-run with --yes to deploy.");
+      return 1;
+    }
+    if (!(await deps.confirm(question))) {
+      log("Cancelled.");
+      return 1;
+    }
+  }
+
+  let storedSecrets = false;
+  const { ok, results } = await apply({
+    stack,
+    placements: result.placements,
+    adapters: deps.adapters,
+    credentialFor: (p) => creds.get(p)!,
+    existing: state.resources,
+    loadSecrets: async (c) => {
+      const raw = await deps.store.get(secretKey(stack.project, c));
+      return raw ? (JSON.parse(raw) as Outputs) : {};
+    },
+    onDeployed: async (c, record, secrets) => {
+      if (Object.keys(secrets).length > 0) {
+        await deps.store.set(secretKey(stack.project, c), JSON.stringify(secrets));
+        storedSecrets = true;
+      }
+      state.resources[c] = record;
+      saveState(deps.cwd, state);
+    },
+    baseDir,
+    readFile: (p) => readFile(resolve(baseDir, p)),
+    log,
+  });
+
+  log("");
+  for (const r of results) {
+    const mark = r.status === "done" ? "✓" : r.status === "failed" ? "✗" : "-";
+    log(`${mark} ${r.component}: ${r.status}${r.detail ? ` — ${r.detail}` : ""}`);
+    for (const [k, v] of Object.entries(r.outputs ?? {})) log(`    ${k}: ${v}`);
+  }
+  if (storedSecrets) log("\nSecret outputs (passwords, connection strings) are in the OS keychain, never in state.json.");
+  return ok ? 0 : 1;
+}

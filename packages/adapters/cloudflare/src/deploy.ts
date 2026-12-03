@@ -1,0 +1,109 @@
+import { basename } from "node:path";
+import type { Credential, DeployInput, DeployResult } from "@freeweave/core";
+import { CloudflareApiError, type CloudflareClient } from "./api.js";
+
+/** Workers runtime date the uploaded module targets. Bump deliberately. */
+export const COMPATIBILITY_DATE = "2026-11-01";
+
+/** FreeWeave region hint → R2 location hint. */
+export function r2LocationHint(regionHint?: string): string | undefined {
+  if (!regionHint) return undefined;
+  if (regionHint.startsWith("ap-")) return "apac";
+  if (regionHint.startsWith("oc-")) return "oc";
+  if (regionHint === "eu-west") return "weur";
+  if (regionHint.startsWith("eu-")) return "eeur";
+  if (regionHint === "us-west") return "wnam";
+  if (regionHint.startsWith("us-")) return "enam";
+  return undefined;
+}
+
+/** Binding name for a dependency: component name in UPPER_SNAKE (db → DB, user-files → USER_FILES). */
+export const bindingName = (component: string) => component.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+
+type Binding =
+  | { type: "plain_text"; name: string; text: string }
+  | { type: "secret_text"; name: string; text: string }
+  | { type: "d1"; name: string; database_id: string }
+  | { type: "r2_bucket"; name: string; bucket_name: string };
+
+/** D1 database. D1 has no network URL: Workers reach it through a binding named after the component. */
+export async function deployD1(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
+  if (input.spec.layer === "database" && input.spec.engine !== "sqlite") {
+    throw new Error(`D1 is SQLite; ${input.component} asks for ${input.spec.engine}.`);
+  }
+  const db = await api.post<{ uuid: string; name: string }>(`/accounts/${cred.accountId}/d1/database`, { name: input.resourceName });
+  input.log(`D1 database ${db.name} created`);
+  return {
+    resourceId: db.uuid,
+    outputs: { id: db.uuid, name: db.name, binding: bindingName(input.component), url: `d1://${db.uuid}` },
+    secrets: {},
+  };
+}
+
+/** R2 bucket, located near the stack's region hint. */
+export async function deployR2(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
+  const locationHint = r2LocationHint(input.regionHint);
+  const bucket = await api.post<{ name: string }>(`/accounts/${cred.accountId}/r2/buckets`, {
+    name: input.resourceName,
+    ...(locationHint ? { locationHint } : {}),
+  });
+  input.log(`R2 bucket ${bucket.name} created${locationHint ? ` (${locationHint})` : ""}`);
+  return {
+    resourceId: bucket.name,
+    outputs: {
+      bucket: bucket.name,
+      binding: bindingName(input.component),
+      endpoint: `https://${cred.accountId}.r2.cloudflarestorage.com/${bucket.name}`,
+    },
+    secrets: {},
+  };
+}
+
+/**
+ * Worker from a pre-built ES module (spec.main). env becomes plain_text bindings,
+ * secret-derived env becomes secret_text, and Cloudflare-hosted dependencies are
+ * bound natively (D1 → d1, R2 → r2_bucket). Re-running uploads a new version.
+ */
+export async function deployWorker(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
+  if (input.spec.layer !== "backend") throw new Error("deployWorker only handles backends");
+  if (!input.spec.main) {
+    throw new Error(`Set components.${input.component}.main to the built Worker module (e.g. ./apps/api/dist/index.js).`);
+  }
+  const code = await input.readFile(input.spec.main);
+  const moduleName = basename(input.spec.main);
+
+  const bindings: Binding[] = Object.entries(input.env).map(([name, text]) =>
+    input.secretEnvKeys.includes(name) ? { type: "secret_text", name, text } : { type: "plain_text", name, text },
+  );
+  for (const dep of input.dependencies.filter((d) => d.provider === "cloudflare")) {
+    const name = bindingName(dep.component);
+    if (bindings.some((b) => b.name === name)) {
+      throw new Error(`Binding ${name} for ${dep.component} clashes with an env variable of the same name.`);
+    }
+    if (dep.layer === "database") bindings.push({ type: "d1", name, database_id: dep.resourceId });
+    if (dep.layer === "storage") bindings.push({ type: "r2_bucket", name, bucket_name: dep.resourceId });
+  }
+
+  const form = new FormData();
+  form.append(
+    "metadata",
+    new Blob([JSON.stringify({ main_module: moduleName, compatibility_date: COMPATIBILITY_DATE, bindings })], { type: "application/json" }),
+  );
+  form.append(moduleName, new Blob([new Uint8Array(code)], { type: "application/javascript+module" }), moduleName);
+
+  const accountPath = `/accounts/${cred.accountId}/workers`;
+  await api.put(`${accountPath}/scripts/${input.resourceName}`, form);
+  input.log(`Worker ${input.resourceName} uploaded (${bindings.length} bindings)`);
+
+  // Expose it on workers.dev so other components can call it.
+  const outputs: Record<string, string> = { script: input.resourceName };
+  try {
+    const { subdomain } = await api.get<{ subdomain: string }>(`${accountPath}/subdomain`);
+    await api.post(`${accountPath}/scripts/${input.resourceName}/subdomain`, { enabled: true });
+    outputs.url = `https://${input.resourceName}.${subdomain}.workers.dev`;
+  } catch (e) {
+    if (!(e instanceof CloudflareApiError)) throw e;
+    input.log("no workers.dev subdomain on this account yet — open Workers & Pages once in the dashboard to create one");
+  }
+  return { resourceId: input.resourceName, outputs, secrets: {} };
+}

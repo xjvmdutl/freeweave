@@ -1,0 +1,131 @@
+import { stackSchema, type DeployInput, type FetchLike } from "@freeweave/core";
+import { describe, expect, it } from "vitest";
+import { createCloudflareAdapter } from "./adapter.js";
+import { r2LocationHint } from "./deploy.js";
+
+type Call = { method: string; url: string; body?: string | FormData };
+
+function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }) {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const call = { method: init.method, url, body: init.body };
+    calls.push(call);
+    const r = handler(call);
+    const status = r.status ?? 200;
+    return { ok: status < 400, status, json: async () => ({ success: status < 400, errors: r.errors ?? [], result: r.result }) };
+  };
+  return { fetch, calls };
+}
+
+const cred = { provider: "cloudflare", token: "t", accountId: "acc1" };
+
+function input(component: string, spec: unknown, extra: Partial<DeployInput> = {}): DeployInput {
+  const stack = stackSchema.parse({ project: "p", usage: "personal", components: { [component]: spec } });
+  return {
+    project: "p",
+    component,
+    spec: stack.components[component]!,
+    resourceName: `p-${component}`,
+    env: {},
+    secretEnvKeys: [],
+    dependencies: [],
+    baseDir: "/tmp",
+    readFile: async () => new TextEncoder().encode("export default { fetch() { return new Response('hi') } }"),
+    log: () => {},
+    ...extra,
+  };
+}
+
+describe("cloudflare deploy", () => {
+  it("creates a D1 database and exposes its binding", async () => {
+    const { fetch, calls } = fake(() => ({ result: { uuid: "d1-uuid", name: "p-db" } }));
+    const res = await createCloudflareAdapter({ fetch }).deploy(input("db", { layer: "database", engine: "sqlite" }), cred);
+    expect(calls[0]).toMatchObject({ method: "POST", url: expect.stringMatching(/\/accounts\/acc1\/d1\/database$/) });
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ name: "p-db" });
+    expect(res).toEqual({ resourceId: "d1-uuid", outputs: { id: "d1-uuid", name: "p-db", binding: "DB", url: "d1://d1-uuid" }, secrets: {} });
+  });
+
+  it("refuses non-SQLite engines on D1", async () => {
+    const { fetch } = fake(() => ({}));
+    await expect(createCloudflareAdapter({ fetch }).deploy(input("db", { layer: "database", engine: "postgres" }), cred)).rejects.toThrow(/SQLite/);
+  });
+
+  it("creates an R2 bucket near the region hint", async () => {
+    const { fetch, calls } = fake(() => ({ result: { name: "p-files" } }));
+    const res = await createCloudflareAdapter({ fetch }).deploy(input("files", { layer: "storage" }, { regionHint: "ap-northeast" }), cred);
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ name: "p-files", locationHint: "apac" });
+    expect(res.outputs).toEqual({ bucket: "p-files", binding: "FILES", endpoint: "https://acc1.r2.cloudflarestorage.com/p-files" });
+  });
+
+  it("uploads a Worker with env, secrets and native bindings, then enables workers.dev", async () => {
+    const { fetch, calls } = fake((c) => {
+      if (c.url.endsWith("/workers/subdomain")) return { result: { subdomain: "junho" } };
+      return { result: {} };
+    });
+    const res = await createCloudflareAdapter({ fetch }).deploy(
+      input(
+        "api",
+        { layer: "backend", runtime: "node-edge", main: "./dist/index.js" },
+        {
+          env: { DATABASE_URL: "postgres://u:pw@h/db", MODE: "prod" },
+          secretEnvKeys: ["DATABASE_URL"],
+          dependencies: [
+            { component: "cache", layer: "database", provider: "cloudflare", resourceId: "d1-uuid", outputs: {} },
+            { component: "files", layer: "storage", provider: "cloudflare", resourceId: "p-files", outputs: {} },
+            { component: "pg", layer: "database", provider: "neon", resourceId: "np-1", outputs: {} },
+          ],
+        },
+      ),
+      cred,
+    );
+
+    const upload = calls.find((c) => c.method === "PUT")!;
+    expect(upload.url).toMatch(/\/accounts\/acc1\/workers\/scripts\/p-api$/);
+    const form = upload.body as FormData;
+    const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+    expect(metadata).toEqual({
+      main_module: "index.js",
+      compatibility_date: expect.any(String),
+      bindings: [
+        { type: "secret_text", name: "DATABASE_URL", text: "postgres://u:pw@h/db" },
+        { type: "plain_text", name: "MODE", text: "prod" },
+        { type: "d1", name: "CACHE", database_id: "d1-uuid" },
+        { type: "r2_bucket", name: "FILES", bucket_name: "p-files" },
+      ],
+    });
+    expect(await (form.get("index.js") as Blob).text()).toContain("export default");
+
+    const enable = calls.find((c) => c.url.endsWith("/scripts/p-api/subdomain"))!;
+    expect(JSON.parse(enable.body as string)).toEqual({ enabled: true });
+    expect(res).toEqual({ resourceId: "p-api", outputs: { script: "p-api", url: "https://p-api.junho.workers.dev" }, secrets: {} });
+  });
+
+  it("needs a built module", async () => {
+    const { fetch } = fake(() => ({}));
+    await expect(createCloudflareAdapter({ fetch }).deploy(input("api", { layer: "backend", runtime: "node-edge" }), cred)).rejects.toThrow(
+      /components\.api\.main/,
+    );
+  });
+
+  it("still deploys when the account has no workers.dev subdomain", async () => {
+    const logs: string[] = [];
+    const { fetch } = fake((c) => (c.url.endsWith("/workers/subdomain") ? { status: 404, errors: [{ code: 10007, message: "not found" }] } : { result: {} }));
+    const res = await createCloudflareAdapter({ fetch }).deploy(
+      input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js" }, { log: (m) => logs.push(m) }),
+      cred,
+    );
+    expect(res.outputs).toEqual({ script: "p-api" });
+    expect(logs.at(-1)).toMatch(/workers\.dev subdomain/);
+  });
+});
+
+describe("r2LocationHint", () => {
+  it("maps region hints", () => {
+    expect(r2LocationHint("ap-northeast")).toBe("apac");
+    expect(r2LocationHint("eu-west")).toBe("weur");
+    expect(r2LocationHint("eu-central")).toBe("eeur");
+    expect(r2LocationHint("us-west")).toBe("wnam");
+    expect(r2LocationHint("us-east")).toBe("enam");
+    expect(r2LocationHint(undefined)).toBeUndefined();
+  });
+});

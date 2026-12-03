@@ -1,3 +1,5 @@
+import type { ComponentSpec } from "./stack.js";
+
 /** Which part of an app a component is. */
 export type Layer = "frontend" | "backend" | "database" | "storage";
 
@@ -83,27 +85,58 @@ export interface Credential {
   accountId?: string;
 }
 
-export interface DeployPlan {
-  provider: string;
+/** Values a deploy produces (URLs, ids) that Wiring injects downstream. */
+export type Outputs = Record<string, string>;
+
+/** A component already deployed, as seen by the components that depend on it. */
+export interface DeployedDependency {
   component: string;
-  actions: string[];
+  layer: Layer;
+  provider: string;
+  resourceId: string;
+  outputs: Outputs;
 }
 
-/** Values a deploy produces (URLs, connection strings) that Wiring injects downstream. */
-export type Outputs = Record<string, string>;
+export interface DeployInput {
+  project: string;
+  component: string;
+  spec: ComponentSpec;
+  /** Resource name to use: `<project>-<component>`, lower-case, [a-z0-9-]. */
+  resourceName: string;
+  /** env with every ${component.output} resolved. */
+  env: Record<string, string>;
+  /** Keys of `env` whose value came from a secret output — store them as secrets, never print them. */
+  secretEnvKeys: string[];
+  /** Direct dependencies already deployed (for provider-native bindings, e.g. a Worker → D1). */
+  dependencies: DeployedDependency[];
+  regionHint?: string;
+  /** Directory of stack.yaml; relative paths in the spec resolve against it. */
+  baseDir: string;
+  /** Read a file relative to baseDir (injected so adapters stay testable). */
+  readFile(path: string): Promise<Uint8Array>;
+  log(message: string): void;
+}
+
+export interface DeployResult {
+  resourceId: string;
+  /** Safe to print and to keep in .freeweave/state.json. */
+  outputs: Outputs;
+  /** Passwords and connection strings: kept in the OS keychain only. */
+  secrets: Outputs;
+}
 
 export interface ProviderAdapter {
   meta: AdapterMeta;
   /** Which methods are real. The CLI uses this to explain what works today. */
-  implemented: { verify: boolean; quota: boolean; deploy: boolean };
+  implemented: { verify: boolean; quota: boolean; deploy: Layer[] };
   /**
    * Validate the token and return the account it belongs to. Must return the
    * provider's real account id — the one-account-per-provider guard relies on it.
    */
   verify(cred: Credential): Promise<AccountIdentity>;
   quota(cred: Credential): Promise<QuotaSnapshot>;
-  plan(component: string, spec: unknown): DeployPlan;
-  deploy(plan: DeployPlan, inputs: Record<string, string>, cred: Credential): Promise<Outputs>;
+  /** Create (or update, for code) the component's resource. Needs cred.accountId. */
+  deploy(input: DeployInput, cred: Credential): Promise<DeployResult>;
   destroy(resourceId: string, cred: Credential): Promise<void>;
 }
 

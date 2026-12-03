@@ -23,6 +23,10 @@ An adapter is one package under `packages/adapters/<id>` that exports a `Provide
 4. **Limits.** Check the provider's pricing page and set `limitsVerified: true` in the same PR, with links.
 5. Implement `verify` (must return the real account id — the one-account guard depends on it),
    `quota` (set `confidence: "estimated"` when there is no official usage API), `deploy`, `destroy`.
+6. `deploy(input, cred)` returns `{ resourceId, outputs, secrets }`. Put anything sensitive (passwords,
+   connection strings) in `secrets` — it goes to the keychain, never to `state.json` or the terminal.
+   List the layers you can deploy in `implemented.deploy`; the executor skips the rest.
+7. Test against a fake `fetch` (see any `*.test.ts` in `packages/adapters`) — CI never calls real APIs.
 
 ## Ground rules
 

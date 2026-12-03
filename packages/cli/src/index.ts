@@ -9,6 +9,7 @@ import { keysCommand } from "./keys.js";
 import { KeychainStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
+import { upCommand } from "./up.js";
 
 const HELP = `freeweave — weave free-tier cloud services into one stack
 
@@ -23,8 +24,10 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
+  freeweave up [-f stack.yaml] [--live] [--yes]
+                                          Create databases/storage/backends and wire them together
   freeweave doctor                        Check ToS reviews and unverified limits
-  freeweave up | watch | relocate         (not implemented yet)
+  freeweave watch | relocate              (not implemented yet)
 `;
 
 const NOTICE = `FreeWeave combines the free plans of different providers, one account each.
@@ -177,6 +180,20 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "up":
+      return upCommand(rest, {
+        adapters,
+        store: new KeychainStore(),
+        cwd,
+        confirm: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return /^y(es)?$/i.test(answer.trim());
+            }
+          : undefined,
+      });
+
     case "watch":
     case "relocate":
       console.error(`\`freeweave ${command}\` is not implemented yet — see the roadmap in README.md.`);

@@ -1,0 +1,203 @@
+import type { Placement } from "./planner.js";
+import type { Stack } from "./stack.js";
+import type { Credential, DeployedDependency, Layer, Outputs, ProviderAdapter } from "./types.js";
+import { dependencies, deployOrder, referencedOutputs, resolveEnv } from "./wiring.js";
+
+/** What `up` remembers about a deployed component (no secrets). */
+export interface ResourceRecord {
+  provider: string;
+  layer: Layer;
+  resourceId: string;
+  outputs: Outputs;
+  at: string;
+}
+
+export type ActionKind =
+  | "create" // new resource
+  | "update" // stateless code redeployed on the same provider
+  | "reuse" // stateful resource already exists: never recreated
+  | "skip-unplaced"
+  | "skip-unsupported" // adapter cannot deploy this layer yet
+  | "skip-dependency" // something it references was skipped or failed
+  | "blocked-moved"; // already deployed on another provider: that is a relocation, not `up`
+
+export interface Action {
+  component: string;
+  layer: Layer;
+  provider: string | null;
+  kind: ActionKind;
+  reason?: string;
+}
+
+const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage"]);
+
+/** `<project>-<component>`, lower-case, only [a-z0-9-], at most 63 characters. */
+export function resourceNameFor(project: string, component: string): string {
+  return `${project}-${component}`
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 63)
+    .replace(/-$/, "");
+}
+
+/** Dry run: what `up` would do for each component, in deploy order. Pure. */
+export function previewActions(
+  stack: Stack,
+  placements: readonly Placement[],
+  adapters: readonly ProviderAdapter[],
+  existing: Readonly<Record<string, ResourceRecord>>,
+): Action[] {
+  const deps = dependencies(stack);
+  const byComponent = new Map(placements.map((p) => [p.component, p]));
+  const actions = new Map<string, Action>();
+
+  for (const name of deployOrder(stack)) {
+    const layer = stack.components[name]!.layer;
+    const placement = byComponent.get(name);
+    const provider = placement?.provider ?? null;
+    const record = existing[name];
+    const blockedDep = (deps[name] ?? []).find((d) => actions.get(d)?.kind.startsWith("skip") || actions.get(d)?.kind === "blocked-moved");
+
+    let action: Action;
+    if (!placement) {
+      action = { component: name, layer, provider, kind: "skip-unplaced", reason: "no provider fits (see `freeweave plan -v`)" };
+    } else if (blockedDep) {
+      action = { component: name, layer, provider, kind: "skip-dependency", reason: `needs ${blockedDep}` };
+    } else if (record && record.provider !== placement.provider) {
+      action = {
+        component: name,
+        layer,
+        provider,
+        kind: "blocked-moved",
+        reason: `already on ${record.provider}; moving it to ${placement.provider} is a relocation`,
+      };
+    } else if (record && STATEFUL.has(layer)) {
+      action = { component: name, layer, provider, kind: "reuse" };
+    } else {
+      const adapter = adapters.find((a) => a.meta.id === placement.provider);
+      if (!adapter || !adapter.implemented.deploy.includes(layer)) {
+        action = {
+          component: name,
+          layer,
+          provider,
+          kind: "skip-unsupported",
+          reason: `${adapter?.meta.displayName ?? placement.provider} cannot deploy ${layer} yet`,
+        };
+      } else {
+        action = { component: name, layer, provider, kind: record ? "update" : "create" };
+      }
+    }
+    actions.set(name, action);
+  }
+  return [...actions.values()];
+}
+
+export interface ApplyOptions {
+  stack: Stack;
+  placements: readonly Placement[];
+  adapters: readonly ProviderAdapter[];
+  /** Credential (token + accountId) for every provider in the plan. */
+  credentialFor(provider: string): Credential;
+  existing: Readonly<Record<string, ResourceRecord>>;
+  /** Secret outputs of an already-deployed component (from the keychain). */
+  loadSecrets(component: string): Promise<Outputs>;
+  /** Persist one component right after it deploys, so a later failure loses nothing. */
+  onDeployed(component: string, record: ResourceRecord, secrets: Outputs): Promise<void>;
+  baseDir: string;
+  readFile(path: string): Promise<Uint8Array>;
+  log(message: string): void;
+  now?: () => Date;
+}
+
+export interface ApplyResult {
+  component: string;
+  kind: ActionKind;
+  status: "done" | "skipped" | "failed";
+  detail?: string;
+  outputs?: Outputs;
+}
+
+/**
+ * Deploy in dependency order. Stateful resources that already exist are reused,
+ * never recreated. Stops at the first failure; everything before it is persisted.
+ */
+export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results: ApplyResult[] }> {
+  const now = opts.now ?? (() => new Date());
+  const deps = dependencies(opts.stack);
+  const actions = previewActions(opts.stack, opts.placements, opts.adapters, opts.existing);
+  const values: Record<string, Outputs> = {}; // outputs + secrets, for wiring
+  const secretKeys: Record<string, Set<string>> = {};
+  const records: Record<string, ResourceRecord> = { ...opts.existing };
+  const results: ApplyResult[] = [];
+  let failed = false;
+
+  for (const action of actions) {
+    const name = action.component;
+    if (failed) {
+      results.push({ component: name, kind: action.kind, status: "skipped", detail: "stopped after an earlier failure" });
+      continue;
+    }
+    if (action.kind.startsWith("skip") || action.kind === "blocked-moved") {
+      results.push({ component: name, kind: action.kind, status: "skipped", detail: action.reason });
+      continue;
+    }
+
+    if (action.kind === "reuse") {
+      const record = opts.existing[name]!;
+      const secrets = await opts.loadSecrets(name);
+      values[name] = { ...record.outputs, ...secrets };
+      secretKeys[name] = new Set(Object.keys(secrets));
+      results.push({ component: name, kind: "reuse", status: "done", outputs: record.outputs });
+      continue;
+    }
+
+    const spec = opts.stack.components[name]!;
+    const provider = action.provider!;
+    const adapter = opts.adapters.find((a) => a.meta.id === provider)!;
+    try {
+      const env = resolveEnv(spec.env, values);
+      const secretEnvKeys = Object.entries(spec.env)
+        .filter(([, raw]) => referencedOutputs(raw).some((r) => secretKeys[r.component]?.has(r.output)))
+        .map(([k]) => k);
+      const dependencies: DeployedDependency[] = (deps[name] ?? []).map((d) => ({
+        component: d,
+        layer: records[d]!.layer,
+        provider: records[d]!.provider,
+        resourceId: records[d]!.resourceId,
+        outputs: records[d]!.outputs,
+      }));
+
+      opts.log(`${action.kind === "create" ? "Creating" : "Updating"} ${name} on ${adapter.meta.displayName}…`);
+      const result = await adapter.deploy(
+        {
+          project: opts.stack.project,
+          component: name,
+          spec,
+          resourceName: resourceNameFor(opts.stack.project, name),
+          env,
+          secretEnvKeys,
+          dependencies,
+          regionHint: opts.stack.regionHint,
+          baseDir: opts.baseDir,
+          readFile: opts.readFile,
+          log: (m) => opts.log(`  ${name}: ${m}`),
+        },
+        opts.credentialFor(provider),
+      );
+
+      const record: ResourceRecord = { provider, layer: spec.layer, resourceId: result.resourceId, outputs: result.outputs, at: now().toISOString() };
+      await opts.onDeployed(name, record, result.secrets);
+      records[name] = record;
+      values[name] = { ...result.outputs, ...result.secrets };
+      secretKeys[name] = new Set(Object.keys(result.secrets));
+      results.push({ component: name, kind: action.kind, status: "done", outputs: result.outputs });
+    } catch (e) {
+      failed = true;
+      results.push({ component: name, kind: action.kind, status: "failed", detail: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  return { ok: !failed, results };
+}

@@ -16,6 +16,8 @@ const componentSchema = z.discriminatedUnion("layer", [
     layer: z.literal("backend"),
     runtime: z.string().default("node"),
     path: z.string().optional(),
+    /** Built entry module to upload, relative to stack.yaml (e.g. ./apps/api/dist/index.js). */
+    main: z.string().optional(),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

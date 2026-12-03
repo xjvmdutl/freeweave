@@ -59,3 +59,39 @@ describe("neon quota", () => {
     expect(snap.usages[0]?.used).toBe(105);
   });
 });
+
+describe("neon deploy", () => {
+  const input = (overrides: Record<string, unknown> = {}) =>
+    ({
+      project: "p",
+      component: "db",
+      spec: { layer: "database", engine: "postgres", expectedSizeMB: 0, env: {} },
+      resourceName: "p-db",
+      env: {},
+      secretEnvKeys: [],
+      dependencies: [],
+      regionHint: "ap-northeast",
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      log: () => {},
+      ...overrides,
+    }) as Parameters<ReturnType<typeof createNeonAdapter>["deploy"]>[0];
+
+  it("creates a project in the org near the region hint; connection string is a secret", async () => {
+    const bodies: unknown[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      if (init.body) bodies.push(JSON.parse(init.body as string));
+      const json = url.endsWith("/users/me/organizations")
+        ? { organizations: [{ id: "org-1", name: "Junho" }] }
+        : { project: { id: "np-1", region_id: "aws-ap-southeast-1" }, connection_uris: [{ connection_uri: "postgresql://u:pw@ep.neon.tech/neondb" }] };
+      return { ok: true, status: 200, json: async () => json };
+    };
+    const res = await createNeonAdapter({ fetch }).deploy(input(), cred);
+    expect(bodies[0]).toEqual({ project: { name: "p-db", region_id: "aws-ap-southeast-1", org_id: "org-1" } });
+    expect(res).toEqual({
+      resourceId: "np-1",
+      outputs: { projectId: "np-1", region: "aws-ap-southeast-1" },
+      secrets: { url: "postgresql://u:pw@ep.neon.tech/neondb" },
+    });
+  });
+});

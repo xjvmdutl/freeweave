@@ -1,0 +1,121 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
+import { beforeEach, describe, expect, it } from "vitest";
+import { MemoryStore, type SecretStore } from "./secrets.js";
+import { loadState, saveState } from "./state.js";
+import { secretKey, upCommand } from "./up.js";
+
+const meta = (id: string, layers: Layer[]): AdapterMeta => ({
+  id,
+  displayName: id,
+  network: id,
+  layers,
+  runtimes: ["node-edge"],
+  engines: ["postgres"],
+  regions: ["global-edge"],
+  quotas: [],
+  limitsVerified: true,
+  tos: { url: "https://example.com", commercialAllowed: true, intentClause: false, reviewedAt: "2026-12-04" },
+  usageApi: "official",
+});
+
+function adapters() {
+  const deployed: string[] = [];
+  const pg: ProviderAdapter = {
+    ...createStubAdapter(meta("pg", ["database"])),
+    implemented: { verify: true, quota: false, deploy: ["database"] },
+    deploy: async (input) => {
+      deployed.push(input.component);
+      return { resourceId: "pg-1", outputs: { host: "h" }, secrets: { url: "postgres://u:pw@h/db" } };
+    },
+  };
+  const edge: ProviderAdapter = {
+    ...createStubAdapter(meta("edge", ["backend"])),
+    implemented: { verify: true, quota: false, deploy: ["backend"] },
+    deploy: async (input) => {
+      deployed.push(`${input.component}:${input.env.DATABASE_URL}`);
+      return { resourceId: "w-1", outputs: { url: "https://api.example" }, secrets: {} };
+    },
+  };
+  return { list: [pg, edge], deployed };
+}
+
+const STACK = `project: demo
+usage: personal
+components:
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./dist/index.js
+    env:
+      DATABASE_URL: \${db.url}
+  db:
+    layer: database
+    engine: postgres
+`;
+
+describe("up", () => {
+  let cwd: string;
+  let store: MemoryStore;
+  let out: string[];
+  const env = { FREEWEAVE_PG_TOKEN: "t1", FREEWEAVE_EDGE_TOKEN: "t2" };
+
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "fw-up-"));
+    writeFileSync(join(cwd, "stack.yaml"), STACK);
+    store = new MemoryStore();
+    out = [];
+    saveState(cwd, { ...loadState(cwd), tosAcceptedAt: "2026-12-04T00:00:00Z", accounts: { pg: "a1", edge: "a2" } });
+  });
+
+  const run = (args: string[], a = adapters(), s: SecretStore = store, confirm?: (q: string) => Promise<boolean>) =>
+    upCommand(args, { adapters: a.list, store: s, cwd, env, confirm, log: (m) => out.push(m), error: (m) => out.push(m) });
+
+  it("deploys, wires the secret URL, keeps secrets out of state.json", async () => {
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(a.deployed).toEqual(["db", "api:postgres://u:pw@h/db"]);
+    const state = loadState(cwd);
+    expect(state.resources.db).toMatchObject({ provider: "pg", resourceId: "pg-1", outputs: { host: "h" } });
+    expect(JSON.stringify(state)).not.toContain("pw@");
+    expect(JSON.parse((await store.get(secretKey("demo", "db")))!)).toEqual({ url: "postgres://u:pw@h/db" });
+  });
+
+  it("reuses the database on the second run and only redeploys code", async () => {
+    await run(["--yes"]);
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(a.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+  });
+
+  it("asks before deploying, and does nothing when declined or not interactive", async () => {
+    const a = adapters();
+    expect(await run([], a, store, async () => false)).toBe(1);
+    expect(await run([], a)).toBe(1);
+    expect(a.deployed).toEqual([]);
+    expect(out.join("\n")).toMatch(/re-run with --yes/);
+  });
+
+  it("refuses to create anything when the keychain is unavailable", async () => {
+    const broken: SecretStore = {
+      get: async () => null,
+      set: async () => {
+        throw new Error("no keychain.");
+      },
+      delete: async () => false,
+    };
+    const a = adapters();
+    expect(await run(["--yes"], a, broken)).toBe(1);
+    expect(a.deployed).toEqual([]);
+  });
+
+  it("needs a token for every provider it will touch", async () => {
+    const a = adapters();
+    const code = await upCommand(["--yes"], { adapters: a.list, store, cwd, env: { FREEWEAVE_PG_TOKEN: "t1" }, log: () => {}, error: (m) => out.push(m) });
+    expect(code).toBe(1);
+    expect(out.at(-1)).toMatch(/No token for edge/);
+    expect(a.deployed).toEqual([]);
+  });
+});

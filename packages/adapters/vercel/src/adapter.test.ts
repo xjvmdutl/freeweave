@@ -19,6 +19,6 @@ describe("vercel", () => {
   });
 
   it("does not claim usage tracking", () => {
-    expect(createVercelAdapter().implemented).toEqual({ verify: true, quota: false, deploy: false });
+    expect(createVercelAdapter().implemented).toEqual({ verify: true, quota: false, deploy: [] });
   });
 });
