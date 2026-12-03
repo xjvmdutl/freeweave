@@ -1,0 +1,112 @@
+import {
+  jsonClient,
+  NotImplementedError,
+  ProviderApiError,
+  type AccountIdentity,
+  type Credential,
+  type FetchLike,
+  type ProviderAdapter,
+  type QuotaSnapshot,
+} from "@freeweave/core";
+import { meta } from "./meta.js";
+
+export const NEON_API = "https://console.neon.tech/api/v2";
+const MB = 1_000_000;
+const PAGE = 100;
+
+interface NeonProject {
+  id: string;
+  name: string;
+  region_id: string;
+  synthetic_storage_size?: number;
+}
+
+export interface NeonAdapterOptions {
+  fetch?: FetchLike;
+  now?: () => Date;
+}
+
+export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAdapter {
+  const now = options.now ?? (() => new Date());
+  const api = (cred: Credential) => jsonClient({ provider: "Neon", baseUrl: NEON_API, token: cred.token, fetch: options.fetch });
+  const notYet = (method: string) => async (): Promise<never> => {
+    throw new NotImplementedError(meta.id, method);
+  };
+
+  /** All projects the key can see: personal ones plus each organization's, de-duplicated. */
+  async function listProjects(cred: Credential): Promise<NeonProject[]> {
+    const client = api(cred);
+    const scopes: (string | undefined)[] = [undefined];
+    try {
+      const { data } = await client.get<{ organizations?: { id: string }[] }>("/users/me/organizations");
+      scopes.push(...(data.organizations ?? []).map((o) => o.id));
+    } catch (e) {
+      if (!(e instanceof ProviderApiError)) throw e;
+    }
+    const byId = new Map<string, NeonProject>();
+    for (const org of scopes) {
+      let cursor: string | undefined;
+      for (let i = 0; i < 50; i++) {
+        const q = new URLSearchParams({ limit: String(PAGE) });
+        if (org) q.set("org_id", org);
+        if (cursor) q.set("cursor", cursor);
+        let page: { projects?: NeonProject[]; pagination?: { cursor?: string } };
+        try {
+          page = (await client.get<typeof page>(`/projects?${q}`)).data;
+        } catch (e) {
+          // A personal listing can be refused for org-only accounts; the org listings still count.
+          if (e instanceof ProviderApiError && org === undefined) break;
+          throw e;
+        }
+        for (const p of page.projects ?? []) byId.set(p.id, p);
+        cursor = page.pagination?.cursor;
+        if (!cursor || (page.projects ?? []).length < PAGE) break;
+      }
+    }
+    return [...byId.values()];
+  }
+
+  return {
+    meta,
+    implemented: { verify: true, quota: true, deploy: false },
+
+    /** GET /users/me — the Neon user is the account. Needs a personal API key. */
+    async verify(cred: Credential): Promise<AccountIdentity> {
+      try {
+        const { data } = await api(cred).get<{ id: string; email?: string; login?: string }>("/users/me");
+        return { provider: meta.id, accountId: data.id, label: data.email ?? data.login };
+      } catch (e) {
+        if (e instanceof ProviderApiError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+          throw new Error(`${e.message}. Use a personal API key (Account settings → API keys); org keys can't identify the account.`);
+        }
+        throw e;
+      }
+    },
+
+    /** Storage across projects (synthetic_storage_size) vs the 20 GB total and 1 GB per-project caps. */
+    async quota(cred: Credential): Promise<QuotaSnapshot> {
+      const projects = await listProjects(cred);
+      const total = projects.reduce((s, p) => s + (p.synthetic_storage_size ?? 0), 0);
+      const cap = meta.quotas.find((q) => q.key === "storageMB" && q.scope === "resource")!.limit;
+      const accountLimit = meta.quotas.find((q) => q.key === "storageMB" && q.scope !== "resource")!.limit;
+      const warnings: string[] = [];
+      for (const p of projects) {
+        const mb = (p.synthetic_storage_size ?? 0) / MB;
+        if (mb >= cap * 0.8) warnings.push(`project "${p.name}" is at ${round(mb)} MB of the ${cap} MB per-project cap`);
+      }
+      return {
+        provider: meta.id,
+        takenAt: now().toISOString(),
+        confidence: "official",
+        usages: [{ key: "storageMB", used: round(total / MB), limit: accountLimit }],
+        warnings,
+      };
+    },
+
+    plan: (component) => ({ provider: meta.id, component, actions: [`create Neon project for ${component}`] }),
+    deploy: notYet("deploy"),
+    destroy: notYet("destroy"),
+  };
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
