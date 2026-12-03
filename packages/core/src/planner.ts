@@ -191,10 +191,16 @@ export function headroomOf(
   if (quotas.length === 0) return 1;
   let worst = 0;
   for (const q of quotas) {
+    const own = expected[q.key] ?? 0;
+    if (q.scope === "resource") {
+      // Per-resource cap: only this component's own size counts.
+      if (q.limit > 0) worst = Math.max(worst, own / q.limit);
+      continue;
+    }
     const live = snapshot?.usages.find((u) => u.key === q.key);
     const limit = live?.limit ?? q.limit;
     if (limit <= 0) continue;
-    const used = (live?.used ?? 0) + (alreadyPlanned[q.key] ?? 0) + (expected[q.key] ?? 0);
+    const used = (live?.used ?? 0) + (alreadyPlanned[q.key] ?? 0) + own;
     worst = Math.max(worst, used / limit);
   }
   return 1 - worst;

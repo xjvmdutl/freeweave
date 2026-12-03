@@ -17,6 +17,7 @@ export function createStubAdapter(meta: AdapterMeta): ProviderAdapter {
   };
   return {
     meta,
+    implemented: { verify: false, quota: false, deploy: false },
     verify: async () => todo("verify")(),
     quota: async () => todo("quota")(),
     plan: (component) => ({ provider: meta.id, component, actions: [`create ${meta.displayName} resource for ${component}`] }),

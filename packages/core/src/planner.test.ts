@@ -120,6 +120,19 @@ describe("headroomOf", () => {
     expect(headroomOf(edge, "database", { storageMB: 500 }, snap, {})).toBeCloseTo(0.1);
   });
 
+  it("checks resource-scoped caps against the component alone", () => {
+    const capped = {
+      ...pg,
+      quotas: [
+        { key: "storageMB", unit: "MB", period: "none" as const, limit: 500, scope: "resource" as const },
+        { key: "storageMB", unit: "MB", period: "none" as const, limit: 5000 },
+      ],
+    };
+    // 300 MB already planned on the account: account quota fine, per-db cap judged on own 400 MB.
+    expect(headroomOf(capped, "database", { storageMB: 400 }, undefined, { storageMB: 300 })).toBeCloseTo(0.2);
+    expect(headroomOf(capped, "database", { storageMB: 600 }, undefined, {})).toBeLessThan(0);
+  });
+
   it("ignores quotas scoped to other layers", () => {
     expect(headroomOf(edge, "frontend", {}, undefined, {})).toBe(1);
   });

@@ -7,8 +7,9 @@ where the frontend, backend, database and storage should live based on live quot
 colocation and how reliably each provider reports usage. It then wires the pieces together
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
-> Status: **v0.1 — planning core.** `plan`, `keys`, `adapters`, `doctor` work. `up`, `status`, `watch`,
-> `relocate` are on the roadmap. Adapters currently carry metadata only.
+> Status: **v0.2 — planning core + live usage.** `plan`, `keys`, `status`, `adapters`, `doctor` work.
+> The Cloudflare adapter verifies tokens and reads live usage; the others carry verified metadata only.
+> `up`, `watch`, `relocate` are on the roadmap.
 
 ## Compliance by design
 
@@ -36,10 +37,18 @@ alias freeweave="node $(pwd)/packages/cli/dist/index.js"
 
 cd examples/basic
 freeweave init --accept-tos
-freeweave keys add cloudflare --account <your-account-id>
-freeweave keys add supabase   --account <your-account-id>
-freeweave plan -v
+freeweave keys add cloudflare            # prompts for the token, verifies it, saves it to the OS keychain
+freeweave keys add supabase --account <org-id>
+freeweave status                         # live usage: Workers requests today, D1 and R2 storage
+freeweave plan --live -v
 ```
+
+**Cloudflare token permissions** (create a custom token, read-only): *Account Settings: Read*,
+*Account Analytics: Read*, *D1: Read*. Missing permissions only skip that part of `status`.
+
+**Tokens** are stored in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service)
+under the service `freeweave`, never in a file. In CI, set `FREEWEAVE_<PROVIDER>_TOKEN` instead
+(e.g. `FREEWEAVE_CLOUDFLARE_TOKEN`); environment variables win over the keychain.
 
 ```text
 component  layer     provider    score  headroom  latency  coloc  reliab  auto-move
@@ -65,11 +74,14 @@ it never makes the placement decision.
 | --- | --- |
 | `@freeweave/core` | Stack schema, ToS guards, planner, wiring, quota forecast |
 | `freeweave` | CLI |
-| `@freeweave/adapter-*` | Vercel, Cloudflare, Supabase, Neon (metadata only for now) |
+| `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
+| `@freeweave/adapter-*` | Vercel, Supabase, Neon — verified limits and terms, API not wired yet |
 
 ## Roadmap
 
-- **v0.1** — planner, ToS guards, CLI `plan` ✅ · adapters `verify`/`quota`/`deploy`, `up`, OS keychain
+- **v0.1** — planner, ToS guards, CLI `plan` ✅
+- **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
+- **next** — `verify`/`quota` for Vercel, Supabase, Neon · `deploy` + `up`
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged
