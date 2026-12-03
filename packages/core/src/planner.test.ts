@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { all, edge, pg } from "./fixtures.test-helpers.js";
+import { headroomOf, latencyOf, plan } from "./planner.js";
+import { stackSchema, type Stack } from "./stack.js";
+
+const stack = (over: Partial<Record<string, unknown>> = {}): Stack =>
+  stackSchema.parse({
+    project: "demo",
+    usage: "personal",
+    regionHint: "ap-northeast",
+    components: {
+      web: { layer: "frontend", env: { API_URL: "${api.url}" } },
+      api: { layer: "backend", runtime: "node-edge", env: { DATABASE_URL: "${db.url}" } },
+      db: { layer: "database", engine: "postgres", expectedSizeMB: 100 },
+    },
+    ...over,
+  });
+
+const everyone = new Set(all.map((a) => a.id));
+
+describe("plan", () => {
+  it("places stateful layers first and is deterministic", () => {
+    const a = plan({ stack: stack(), adapters: all, registered: everyone });
+    const b = plan({ stack: stack(), adapters: all, registered: everyone });
+    expect(a).toEqual(b);
+    expect(a.placements.map((p) => p.component)).toEqual(["db", "api", "web"]);
+    expect(a.unplaced).toEqual([]);
+  });
+
+  it("puts postgres on the only provider that has it", () => {
+    const { placements } = plan({ stack: stack(), adapters: all, registered: everyone });
+    expect(placements.find((p) => p.component === "db")?.provider).toBe("pg");
+  });
+
+  it("skips providers without a registered key", () => {
+    const { placements } = plan({ stack: stack(), adapters: all, registered: new Set(["pg", "edge"]) });
+    const web = placements.find((p) => p.component === "web")!;
+    expect(web.provider).toBe("edge");
+    expect(web.rejected).toContainEqual({ provider: "hobby", reason: "no key registered" });
+  });
+
+  it("excludes non-commercial providers for commercial stacks", () => {
+    const { placements } = plan({ stack: stack({ usage: "commercial" }), adapters: all, registered: everyone });
+    for (const p of placements) expect(p.provider).not.toBe("hobby");
+  });
+
+  it("rewards colocation with a dependency on the same network", () => {
+    const s = stack({
+      components: {
+        api: { layer: "backend", runtime: "node-edge", env: { DB: "${db.url}" } },
+        db: { layer: "database", engine: "sqlite" },
+      },
+    });
+    const { placements } = plan({ stack: s, adapters: all, registered: everyone });
+    const api = placements.find((p) => p.component === "api")!;
+    expect(api.provider).toBe("edge");
+    expect(api.breakdown.colocation).toBe(1);
+  });
+
+  it("refuses a provider whose quota would overflow", () => {
+    const s = stack({
+      components: { db: { layer: "database", engine: "postgres", expectedSizeMB: 600 } },
+    });
+    const { unplaced } = plan({ stack: s, adapters: all, registered: everyone });
+    expect(unplaced[0]?.rejected).toContainEqual({ provider: "pg", reason: "not enough free-tier quota left" });
+  });
+
+  it("counts earlier placements in the same plan against the quota", () => {
+    const s = stack({
+      components: {
+        a: { layer: "database", engine: "postgres", expectedSizeMB: 300 },
+        b: { layer: "database", engine: "postgres", expectedSizeMB: 300 },
+      },
+    });
+    const { placements, unplaced } = plan({ stack: s, adapters: all, registered: everyone });
+    expect(placements).toHaveLength(1);
+    expect(unplaced).toHaveLength(1);
+  });
+
+  it("blocks a return to a provider left within 30 days (ping-pong)", () => {
+    const s = stack({ components: { db: { layer: "database", engine: "postgres" } } });
+    const now = new Date("2026-12-10T00:00:00Z");
+    const history = [{ component: "db", from: "pg", to: "other", at: "2026-12-01T00:00:00Z" }];
+    const { unplaced } = plan({ stack: s, adapters: all, registered: everyone, history, now });
+    const pgReason = unplaced[0]?.rejected.find((r) => r.provider === "pg")?.reason;
+    expect(pgReason).toMatch(/cannot return within 30 days/);
+  });
+
+  it("honours pin", () => {
+    const s = stack({ components: { web: { layer: "frontend", pin: "hobby" } } });
+    const { placements } = plan({ stack: s, adapters: all, registered: everyone });
+    expect(placements[0]?.provider).toBe("hobby");
+    expect(placements[0]?.alternatives).toEqual([]);
+  });
+
+  it("never auto-relocates providers with an intent clause", () => {
+    const s = stack({
+      policy: { autoRelocate: "stateless" },
+      components: { web: { layer: "frontend", pin: "hobby" } },
+    });
+    const { placements } = plan({ stack: s, adapters: all, registered: everyone });
+    expect(placements[0]?.autoRelocatable).toBe(false);
+  });
+
+  it("warns about unverified limits", () => {
+    const { placements } = plan({ stack: stack(), adapters: all, registered: everyone });
+    const db = placements.find((p) => p.component === "db")!;
+    expect(db.warnings.some((w) => w.includes("unverified"))).toBe(true);
+  });
+});
+
+describe("headroomOf", () => {
+  it("uses the live snapshot and the tightest quota", () => {
+    const snap = {
+      provider: "edge",
+      takenAt: "2026-12-03T00:00:00Z",
+      confidence: "official" as const,
+      usages: [{ key: "storageMB", used: 4000, limit: 5000 }],
+    };
+    expect(headroomOf(edge, "database", { storageMB: 500 }, snap, {})).toBeCloseTo(0.1);
+  });
+
+  it("ignores quotas scoped to other layers", () => {
+    expect(headroomOf(edge, "frontend", {}, undefined, {})).toBe(1);
+  });
+});
+
+describe("latencyOf", () => {
+  it("scores exact, continent and far regions", () => {
+    expect(latencyOf(pg, "ap-northeast")).toBe(1);
+    expect(latencyOf(pg, "ap-southeast")).toBe(0.6);
+    expect(latencyOf(pg, "eu-west")).toBe(0.2);
+    expect(latencyOf(edge, "eu-west")).toBe(1);
+  });
+});

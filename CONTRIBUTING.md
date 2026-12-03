@@ -1,0 +1,32 @@
+# Contributing
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+```
+
+## Adding or improving an adapter
+
+An adapter is one package under `packages/adapters/<id>` that exports a `ProviderAdapter`
+(see `packages/core/src/types.ts`).
+
+1. Fill in `meta`: layers, runtimes/engines, regions, quotas.
+2. Quotas consumed by a single layer must set `layers`, e.g. a database size quota → `["database"]`.
+   Use the shared keys `storageMB` (database size) and `storageGB` (object storage) so size hints in
+   `stack.yaml` count against them.
+3. **Terms of service.** Read the provider's terms and acceptable use policy, then set:
+   - `tos.commercialAllowed` — may the free plan run commercial workloads?
+   - `tos.intentClause` — do the terms forbid use intended to avoid fees or limits?
+   - `tos.reviewedAt` — today's date. Link the clauses you relied on in the PR description.
+   Until reviewed, keep the conservative defaults (`false`, `true`, `null`).
+4. **Limits.** Check the provider's pricing page and set `limitsVerified: true` in the same PR, with links.
+5. Implement `verify` (must return the real account id — the one-account guard depends on it),
+   `quota` (set `confidence: "estimated"` when there is no official usage API), `deploy`, `destroy`.
+
+## Ground rules
+
+- The compliance guards in `packages/core/src/compliance.ts` are not configurable. PRs that add a way to
+  use several accounts on one provider, or to evade a provider's limits, will be closed.
+- The planner stays pure and deterministic — no network calls, no randomness, no LLM in the decision.
+- Never log or persist tokens; state files hold account ids only.

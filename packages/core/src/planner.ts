@@ -1,0 +1,220 @@
+import { autoRelocationAllowed, commercialCheck, pingPongCheck } from "./compliance.js";
+import { expectedUsageOf, type ComponentSpec, type Stack } from "./stack.js";
+import type { AdapterMeta, Layer, QuotaSnapshot, RelocationRecord } from "./types.js";
+import { dependencies, deployOrder } from "./wiring.js";
+
+export interface ScoreBreakdown {
+  headroom: number;
+  latency: number;
+  colocation: number;
+  reliability: number;
+}
+
+export interface Candidate {
+  provider: string;
+  score: number;
+  breakdown: ScoreBreakdown;
+}
+
+export interface Placement {
+  component: string;
+  layer: Layer;
+  provider: string;
+  score: number;
+  breakdown: ScoreBreakdown;
+  /** Other eligible providers, best first. */
+  alternatives: Candidate[];
+  rejected: { provider: string; reason: string }[];
+  warnings: string[];
+  /** May `watch` move this component without asking? */
+  autoRelocatable: boolean;
+}
+
+export interface Unplaced {
+  component: string;
+  layer: Layer;
+  rejected: { provider: string; reason: string }[];
+}
+
+export interface PlanResult {
+  placements: Placement[];
+  unplaced: Unplaced[];
+}
+
+export interface PlanInput {
+  stack: Stack;
+  /** Every adapter FreeWeave knows about. */
+  adapters: readonly AdapterMeta[];
+  /** Providers the user registered a key for. */
+  registered: ReadonlySet<string>;
+  /** Latest quota snapshot per provider (missing = assume nothing used yet). */
+  snapshots?: Readonly<Record<string, QuotaSnapshot>>;
+  history?: readonly RelocationRecord[];
+  /** Providers to exclude for specific components, e.g. the one being relocated away from. */
+  exclude?: Readonly<Record<string, readonly string[]>>;
+  now?: Date;
+}
+
+/** Stateful layers are placed first: they are the hardest to move later. */
+const LAYER_PRIORITY: Record<Layer, number> = { database: 0, storage: 1, backend: 2, frontend: 3 };
+
+const RELIABILITY: Record<AdapterMeta["usageApi"], number> = { official: 1, estimated: 0.6, none: 0.3 };
+
+/**
+ * Decide where each component goes. Pure and deterministic: no network,
+ * same input → same plan. Hard constraints filter; a weighted score ranks.
+ */
+export function plan(input: PlanInput): PlanResult {
+  const { stack, adapters, registered } = input;
+  const now = input.now ?? new Date();
+  const snapshots = input.snapshots ?? {};
+  const history = input.history ?? [];
+  const weights = stack.policy.weights;
+  const deps = dependencies(stack);
+  const topo = deployOrder(stack);
+
+  const order = Object.keys(stack.components).sort((a, b) => {
+    const pa = LAYER_PRIORITY[stack.components[a]!.layer];
+    const pb = LAYER_PRIORITY[stack.components[b]!.layer];
+    return pa !== pb ? pa - pb : topo.indexOf(a) - topo.indexOf(b);
+  });
+
+  // Usage already committed by earlier placements in this same plan, per provider → quota key.
+  const planned: Record<string, Record<string, number>> = {};
+  const placedOn: Record<string, AdapterMeta> = {};
+  const result: PlanResult = { placements: [], unplaced: [] };
+
+  for (const name of order) {
+    const spec = stack.components[name]!;
+    const expected = expectedUsageOf(spec);
+    const rejected: { provider: string; reason: string }[] = [];
+    const eligible: { meta: AdapterMeta; candidate: Candidate; minHeadroom: number }[] = [];
+
+    const pool = spec.pin ? adapters.filter((a) => a.id === spec.pin) : adapters;
+    if (spec.pin && pool.length === 0) {
+      rejected.push({ provider: spec.pin, reason: "pinned provider has no adapter" });
+    }
+
+    for (const meta of pool) {
+      const reason =
+        capabilityCheck(meta, spec) ??
+        (registered.has(meta.id) ? null : "no key registered") ??
+        commercialCheck(meta, stack.usage) ??
+        ((input.exclude?.[name] ?? []).includes(meta.id) ? "excluded for this run" : null) ??
+        pingPongCheck(name, meta.id, history, now);
+      if (reason) {
+        rejected.push({ provider: meta.id, reason });
+        continue;
+      }
+
+      const headroom = headroomOf(meta, spec.layer, expected, snapshots[meta.id], planned[meta.id] ?? {});
+      if (headroom < 0) {
+        rejected.push({ provider: meta.id, reason: "not enough free-tier quota left" });
+        continue;
+      }
+
+      const breakdown: ScoreBreakdown = {
+        headroom,
+        latency: latencyOf(meta, stack.regionHint),
+        colocation: colocationOf(meta, deps[name] ?? [], placedOn),
+        reliability: RELIABILITY[meta.usageApi],
+      };
+      const score =
+        weights.headroom * breakdown.headroom +
+        weights.latency * breakdown.latency +
+        weights.colocation * breakdown.colocation +
+        weights.reliability * breakdown.reliability;
+      eligible.push({ meta, candidate: { provider: meta.id, score, breakdown }, minHeadroom: headroom });
+    }
+
+    if (eligible.length === 0) {
+      result.unplaced.push({ component: name, layer: spec.layer, rejected });
+      continue;
+    }
+
+    // Best score first; ties break by provider id for determinism.
+    eligible.sort((a, b) => b.candidate.score - a.candidate.score || a.meta.id.localeCompare(b.meta.id));
+    const best = eligible[0]!;
+
+    const warnings: string[] = [];
+    if (1 - best.minHeadroom >= stack.policy.warnAt) {
+      warnings.push(`${best.meta.displayName} would be at ${Math.round((1 - best.minHeadroom) * 100)}% of a free-tier limit`);
+    }
+    if (!best.meta.limitsVerified) {
+      warnings.push(`${best.meta.displayName} limits are unverified placeholders`);
+    }
+
+    // Commit this placement's expected usage so later components see it.
+    const committed = (planned[best.meta.id] ??= {});
+    for (const [k, v] of Object.entries(expected)) committed[k] = (committed[k] ?? 0) + v;
+    placedOn[name] = best.meta;
+
+    result.placements.push({
+      component: name,
+      layer: spec.layer,
+      provider: best.meta.id,
+      score: best.candidate.score,
+      breakdown: best.candidate.breakdown,
+      alternatives: eligible.slice(1).map((e) => e.candidate),
+      rejected,
+      warnings,
+      autoRelocatable: stack.policy.autoRelocate === "stateless" && autoRelocationAllowed(best.meta, spec.layer),
+    });
+  }
+
+  return result;
+}
+
+function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string | null {
+  if (!meta.layers.includes(spec.layer)) return `does not offer ${spec.layer}`;
+  if (spec.layer === "backend" && !(meta.runtimes ?? []).includes(spec.runtime)) {
+    return `no ${spec.runtime} runtime`;
+  }
+  if (spec.layer === "database" && !(meta.engines ?? []).includes(spec.engine)) {
+    return `no ${spec.engine} engine`;
+  }
+  return null;
+}
+
+/**
+ * 1 − the tightest quota's projected usage ratio for this layer.
+ * Negative means the component would not fit.
+ */
+export function headroomOf(
+  meta: AdapterMeta,
+  layer: Layer,
+  expected: Readonly<Record<string, number>>,
+  snapshot: QuotaSnapshot | undefined,
+  alreadyPlanned: Readonly<Record<string, number>>,
+): number {
+  const quotas = meta.quotas.filter((q) => !q.layers || q.layers.includes(layer));
+  if (quotas.length === 0) return 1;
+  let worst = 0;
+  for (const q of quotas) {
+    const live = snapshot?.usages.find((u) => u.key === q.key);
+    const limit = live?.limit ?? q.limit;
+    if (limit <= 0) continue;
+    const used = (live?.used ?? 0) + (alreadyPlanned[q.key] ?? 0) + (expected[q.key] ?? 0);
+    worst = Math.max(worst, used / limit);
+  }
+  return 1 - worst;
+}
+
+/** 1 for a matching region or a global edge, 0.6 same continent, 0.2 otherwise. */
+export function latencyOf(meta: AdapterMeta, regionHint: string | undefined): number {
+  if (!regionHint) return 1;
+  const continent = (r: string) => r.split("-")[0];
+  let best = 0.2;
+  for (const r of meta.regions) {
+    if (r === "global-edge" || r === regionHint) return 1;
+    if (continent(r) === continent(regionHint)) best = 0.6;
+  }
+  return best;
+}
+
+/** Share of this component's dependencies already placed on the same network. */
+function colocationOf(meta: AdapterMeta, deps: readonly string[], placedOn: Readonly<Record<string, AdapterMeta>>): number {
+  const placed = deps.map((d) => placedOn[d]).filter((m): m is AdapterMeta => m !== undefined);
+  if (placed.length === 0) return 0;
+  return placed.filter((m) => m.network === meta.network).length / placed.length;
+}

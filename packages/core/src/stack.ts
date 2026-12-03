@@ -1,0 +1,90 @@
+import { parse } from "yaml";
+import { z } from "zod";
+
+const envSchema = z.record(z.string()).default({});
+
+const componentSchema = z.discriminatedUnion("layer", [
+  z.object({
+    layer: z.literal("frontend"),
+    framework: z.string().optional(),
+    path: z.string().optional(),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
+  z.object({
+    layer: z.literal("backend"),
+    runtime: z.string().default("node"),
+    path: z.string().optional(),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
+  z.object({
+    layer: z.literal("database"),
+    engine: z.string(),
+    expectedSizeMB: z.number().nonnegative().default(0),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
+  z.object({
+    layer: z.literal("storage"),
+    expectedSizeGB: z.number().nonnegative().default(0),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
+]);
+
+export const stackSchema = z.object({
+  project: z.string().min(1),
+  usage: z.enum(["personal", "commercial"]),
+  regionHint: z.string().optional(),
+  components: z.record(componentSchema).refine((c) => Object.keys(c).length > 0, {
+    message: "at least one component is required",
+  }),
+  policy: z
+    .object({
+      warnAt: z.number().gt(0).lte(1).default(0.8),
+      autoRelocate: z.enum(["none", "stateless"]).default("none"),
+      weights: z
+        .object({
+          headroom: z.number().nonnegative().default(0.4),
+          latency: z.number().nonnegative().default(0.25),
+          colocation: z.number().nonnegative().default(0.25),
+          reliability: z.number().nonnegative().default(0.1),
+        })
+        .default({}),
+    })
+    .default({}),
+});
+
+export type Stack = z.infer<typeof stackSchema>;
+export type ComponentSpec = Stack["components"][string];
+
+/** Parse and validate stack.yaml text. Throws a readable error on invalid input. */
+export function parseStack(text: string): Stack {
+  const raw = parse(text);
+  const result = stackSchema.safeParse(raw);
+  if (!result.success) {
+    const lines = result.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`);
+    throw new Error(`Invalid stack.yaml:\n${lines.join("\n")}`);
+  }
+  return result.data;
+}
+
+/**
+ * Expected quota consumption for a component, keyed by quota key.
+ * Size hints map onto the conventional keys `storageMB` / `storageGB`.
+ */
+export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
+  const usage: Record<string, number> = { ...(spec.expectedUsage ?? {}) };
+  if (spec.layer === "database" && spec.expectedSizeMB > 0) {
+    usage.storageMB = (usage.storageMB ?? 0) + spec.expectedSizeMB;
+  }
+  if (spec.layer === "storage" && spec.expectedSizeGB > 0) {
+    usage.storageGB = (usage.storageGB ?? 0) + spec.expectedSizeGB;
+  }
+  return usage;
+}

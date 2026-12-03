@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+*.log
+.DS_Store
+
+# FreeWeave local state — never commit
+.freeweave/
+.env
+.env.*

@@ -1,0 +1,30 @@
+# Next.js frontend + edge API + Postgres + object storage, all on free plans.
+project: basic-example
+usage: personal
+regionHint: ap-northeast
+
+components:
+  web:
+    layer: frontend
+    framework: nextjs
+    path: ./apps/web
+    env:
+      API_URL: ${api.url}
+  api:
+    layer: backend
+    runtime: node-edge
+    path: ./apps/api
+    env:
+      DATABASE_URL: ${db.url}
+      BUCKET_URL: ${files.endpoint}
+  db:
+    layer: database
+    engine: postgres
+    expectedSizeMB: 200
+  files:
+    layer: storage
+    expectedSizeGB: 2
+
+policy:
+  warnAt: 0.8
+  autoRelocate: stateless

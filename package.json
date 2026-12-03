@@ -1,0 +1,24 @@
+{
+  "name": "freeweave-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring and quota tracking.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "vitest run",
+    "typecheck": "turbo run typecheck",
+    "freeweave": "node packages/cli/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
