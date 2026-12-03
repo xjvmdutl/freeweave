@@ -4,17 +4,22 @@
   "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring and quota tracking.",
   "license": "MIT",
   "type": "module",
-  "bin": { "freeweave": "dist/index.js" },
-  "files": ["dist"],
+  "bin": {
+    "freeweave": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@freeweave/core": "workspace:*",
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
-    "@freeweave/adapter-vercel": "workspace:*"
+    "@freeweave/adapter-vercel": "workspace:*",
+    "@freeweave/core": "workspace:*",
+    "@napi-rs/keyring": "^2.1.2"
   }
 }

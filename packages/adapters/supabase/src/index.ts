@@ -1,11 +1,19 @@
 import { createStubAdapter, type AdapterMeta } from "@freeweave/core";
 
 /**
- * Supabase (free plan): Postgres + Storage.
- * AUP forbids automated/bulk sign-up and an excessive number of accounts per user
- * (https://supabase.com/docs/company/aup) — enforced by the one-account guard.
- * Commercial use / intent clause NOT reviewed yet → conservative defaults.
- * Limits and regions are NOT verified.
+ * Supabase Free plan: Postgres + Storage.
+ *
+ * Limits verified 2026-12-04 (https://supabase.com/docs/guides/platform/billing-on-supabase):
+ * 500 MB database per project, 1 GB file storage, 5 GB egress, 50,000 MAU,
+ * two free projects across organizations you own or administer (not yet modelled).
+ *
+ * Terms reviewed 2026-12-04:
+ * - https://supabase.com/terms: no clause restricting commercial use on the free plan and no
+ *   clause about working around usage limits.
+ * - https://supabase.com/aup §4.2: no "excessive number of accounts as a single user", no bulk or
+ *   automated registration → one-account guard.
+ *
+ * Regions are not verified.
  */
 export const meta: AdapterMeta = {
   id: "supabase",
@@ -15,15 +23,16 @@ export const meta: AdapterMeta = {
   engines: ["postgres"],
   regions: ["ap-northeast", "ap-southeast", "us-east", "eu-west"],
   quotas: [
-    { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"] },
+    { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },
     { key: "storageGB", unit: "GB", period: "none", limit: 1, layers: ["storage"] },
+    { key: "egressGB", unit: "GB", period: "month", limit: 5 },
   ],
-  limitsVerified: false,
+  limitsVerified: true,
   tos: {
     url: "https://supabase.com/terms",
-    commercialAllowed: false,
-    intentClause: true,
-    reviewedAt: null,
+    commercialAllowed: true,
+    intentClause: false,
+    reviewedAt: "2026-12-04",
   },
   usageApi: "estimated",
 };

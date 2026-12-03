@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { AccountSelectionError, createCloudflareAdapter } from "./adapter.js";
+import type { FetchLike } from "./api.js";
+
+type Route = (url: string, body?: string) => { status?: number; json: unknown } | undefined;
+
+/** Fake fetch: first matching route answers; records requests. */
+function fakeFetch(routes: Route[]) {
+  const calls: { url: string; auth: string; body?: string }[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    calls.push({ url, auth: init.headers.Authorization ?? "", body: init.body });
+    for (const r of routes) {
+      const hit = r(url, init.body);
+      if (hit) return { ok: (hit.status ?? 200) < 400, status: hit.status ?? 200, json: async () => hit.json };
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+  return { fetch, calls };
+}
+
+const ok = (result: unknown) => ({ json: { success: true, errors: [], result } });
+const accounts = (list: { id: string; name: string }[]): Route => (url) => (url.includes("/accounts?page=") ? ok(list) : undefined);
+const cred = { provider: "cloudflare", token: "tok_secret" };
+
+describe("verify", () => {
+  it("returns the single account the token can see", async () => {
+    const { fetch, calls } = fakeFetch([accounts([{ id: "acc1", name: "Junho" }])]);
+    const id = await createCloudflareAdapter({ fetch }).verify(cred);
+    expect(id).toEqual({ provider: "cloudflare", accountId: "acc1", label: "Junho" });
+    expect(calls[0]?.auth).toBe("Bearer tok_secret");
+  });
+
+  it("asks to choose when the token sees several accounts", async () => {
+    const { fetch } = fakeFetch([accounts([{ id: "a", name: "A" }, { id: "b", name: "B" }])]);
+    await expect(createCloudflareAdapter({ fetch }).verify(cred)).rejects.toBeInstanceOf(AccountSelectionError);
+    const chosen = await createCloudflareAdapter({ fetch }).verify({ ...cred, accountId: "b" });
+    expect(chosen.accountId).toBe("b");
+  });
+
+  it("surfaces API errors without leaking the token", async () => {
+    const { fetch } = fakeFetch([
+      () => ({ status: 403, json: { success: false, errors: [{ code: 9109, message: "Invalid access token" }] } }),
+    ]);
+    const err = await createCloudflareAdapter({ fetch }).verify(cred).catch((e: Error) => e);
+    expect(String(err)).toMatch(/9109 Invalid access token/);
+    expect(String(err)).not.toMatch(/tok_secret/);
+  });
+});
+
+describe("quota", () => {
+  const now = () => new Date("2026-12-04T15:30:00Z");
+  const routes: Route[] = [
+    (url, body) =>
+      url.endsWith("/graphql") && body?.includes("workersInvocationsAdaptive")
+        ? { json: { data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 42_000 } }] }] } }, errors: null } }
+        : undefined,
+    (url, body) =>
+      url.endsWith("/graphql") && body?.includes("r2StorageAdaptiveGroups")
+        ? {
+            json: {
+              data: {
+                viewer: {
+                  accounts: [
+                    {
+                      r2StorageAdaptiveGroups: [
+                        { max: { payloadSize: 2e9, metadataSize: 0 }, dimensions: { datetime: "2026-12-04T15:00:00Z", bucketName: "a" } },
+                        { max: { payloadSize: 1.5e9, metadataSize: 0 }, dimensions: { datetime: "2026-12-04T15:00:00Z", bucketName: "b" } },
+                        { max: { payloadSize: 9e9, metadataSize: 0 }, dimensions: { datetime: "2026-12-03T15:00:00Z", bucketName: "a" } },
+                      ],
+                    },
+                  ],
+                },
+              },
+              errors: null,
+            },
+          }
+        : undefined,
+    (url) =>
+      url.includes("/d1/database?page=")
+        ? ok([
+            { name: "main", file_size: 450e6 },
+            { name: "logs", file_size: 50e6 },
+          ])
+        : undefined,
+  ];
+
+  it("measures Workers requests since 00:00 UTC, D1 and R2", async () => {
+    const { fetch, calls } = fakeFetch(routes);
+    const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
+    expect(snap.usages).toEqual([
+      { key: "storageGB", used: 3.5, limit: 10 },
+      { key: "storageMB", used: 500, limit: 5000 },
+      { key: "workerRequests", used: 42_000, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
+    ]);
+    const workersCall = calls.find((c) => c.body?.includes("workersInvocationsAdaptive"))!;
+    expect(JSON.parse(workersCall.body!).variables).toMatchObject({ accountTag: "acc1", start: "2026-12-04T00:00:00.000Z" });
+    expect(snap.warnings).toEqual([expect.stringContaining('"main" is at 450 MB of the 500 MB per-database cap')]);
+  });
+
+  it("keeps going when one part lacks permission", async () => {
+    const denied: Route = (url) =>
+      url.includes("/d1/database") ? { status: 403, json: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } } : undefined;
+    const { fetch } = fakeFetch([denied, ...routes]);
+    const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
+    expect(snap.usages.map((u) => u.key)).toEqual(["storageGB", "workerRequests"]);
+    expect(snap.warnings?.[0]).toMatch(/D1 storage.*'D1: Read'/);
+  });
+});

@@ -1,0 +1,157 @@
+import {
+  NotImplementedError,
+  type AccountIdentity,
+  type Credential,
+  type ProviderAdapter,
+  type QuotaSnapshot,
+  type QuotaUsage,
+} from "@freeweave/core";
+import { CloudflareApiError, CloudflareClient, type FetchLike } from "./api.js";
+import { meta } from "./meta.js";
+
+export class AccountSelectionError extends Error {
+  constructor(readonly accounts: { id: string; name: string }[]) {
+    super(
+      `This token can see ${accounts.length} Cloudflare accounts. Pick the one you use with --account:\n` +
+        accounts.map((a) => `  ${a.id}  ${a.name}`).join("\n"),
+    );
+    this.name = "AccountSelectionError";
+  }
+}
+
+const WORKERS_QUERY = `query FreeWeaveWorkers($accountTag: string!, $start: string!, $end: string!) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      workersInvocationsAdaptive(limit: 10000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { requests }
+      }
+    }
+  }
+}`;
+
+const R2_QUERY = `query FreeWeaveR2($accountTag: string!, $start: Time, $end: Time) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      r2StorageAdaptiveGroups(limit: 10000, filter: { datetime_geq: $start, datetime_leq: $end }, orderBy: [datetime_DESC]) {
+        max { payloadSize metadataSize }
+        dimensions { datetime bucketName }
+      }
+    }
+  }
+}`;
+
+type Accounts<T> = { viewer: { accounts: T[] } };
+
+const MB = 1_000_000;
+const GB = 1_000_000_000;
+
+export interface CloudflareAdapterOptions {
+  fetch?: FetchLike;
+  now?: () => Date;
+}
+
+export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}): ProviderAdapter {
+  const now = options.now ?? (() => new Date());
+  const client = (cred: Credential) => new CloudflareClient(cred.token, options.fetch);
+  const notYet = (method: string) => async (): Promise<never> => {
+    throw new NotImplementedError(meta.id, method);
+  };
+
+  return {
+    meta,
+    implemented: { verify: true, quota: true, deploy: false },
+
+    /** Valid token + the account it belongs to (GET /accounts). */
+    async verify(cred: Credential): Promise<AccountIdentity> {
+      const accounts = await client(cred).list<{ id: string; name: string }>("/accounts");
+      if (accounts.length === 0) {
+        throw new Error("The token works but can see no account. Give it the 'Account Settings: Read' permission.");
+      }
+      const chosen = cred.accountId ? accounts.find((a) => a.id === cred.accountId) : accounts.length === 1 ? accounts[0] : undefined;
+      if (cred.accountId && !chosen) {
+        throw new Error(`The token cannot see account ${cred.accountId}.`);
+      }
+      if (!chosen) throw new AccountSelectionError(accounts);
+      return { provider: meta.id, accountId: chosen.id, label: chosen.name };
+    },
+
+    /** Workers requests today, D1 storage, R2 storage. Each part fails independently. */
+    async quota(cred: Credential): Promise<QuotaSnapshot> {
+      if (!cred.accountId) throw new Error("quota() needs the account id from verify().");
+      const api = client(cred);
+      const accountTag = cred.accountId;
+      const t = now();
+      const dayStart = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
+      const nextReset = new Date(dayStart.getTime() + 86_400_000);
+      const usages: QuotaUsage[] = [];
+      const warnings: string[] = [];
+      const limitOf = (key: string, resource = false) =>
+        meta.quotas.find((q) => q.key === key && (q.scope === "resource") === resource)!.limit;
+
+      const part = async (name: string, permission: string, fn: () => Promise<void>) => {
+        try {
+          await fn();
+        } catch (e) {
+          if (e instanceof CloudflareApiError) {
+            warnings.push(`${name}: ${e.message} (the token may need '${permission}')`);
+          } else {
+            throw e;
+          }
+        }
+      };
+
+      await Promise.all([
+        part("Workers requests", "Account Analytics: Read", async () => {
+          const data = await api.graphql<Accounts<{ workersInvocationsAdaptive: { sum: { requests: number } }[] }>>(WORKERS_QUERY, {
+            accountTag,
+            start: dayStart.toISOString(),
+            end: t.toISOString(),
+          });
+          const rows = data.viewer.accounts[0]?.workersInvocationsAdaptive ?? [];
+          const used = rows.reduce((s, r) => s + (r.sum.requests ?? 0), 0);
+          usages.push({ key: "workerRequests", used, limit: limitOf("workerRequests"), resetsAt: nextReset.toISOString() });
+        }),
+
+        part("D1 storage", "D1: Read", async () => {
+          const dbs = await api.list<{ name?: string; file_size?: number }>(`/accounts/${accountTag}/d1/database`);
+          const bytes = dbs.reduce((s, d) => s + (d.file_size ?? 0), 0);
+          usages.push({ key: "storageMB", used: round(bytes / MB), limit: limitOf("storageMB") });
+          const cap = limitOf("storageMB", true);
+          for (const d of dbs) {
+            if ((d.file_size ?? 0) / MB >= cap * 0.8) {
+              warnings.push(`D1 database "${d.name ?? "?"}" is at ${round((d.file_size ?? 0) / MB)} MB of the ${cap} MB per-database cap`);
+            }
+          }
+        }),
+
+        part("R2 storage", "Account Analytics: Read", async () => {
+          const start = new Date(t.getTime() - 2 * 86_400_000);
+          const data = await api.graphql<
+            Accounts<{
+              r2StorageAdaptiveGroups: { max: { payloadSize: number; metadataSize: number }; dimensions: { datetime: string; bucketName: string } }[];
+            }>
+          >(R2_QUERY, { accountTag, start: start.toISOString(), end: t.toISOString() });
+          const rows = data.viewer.accounts[0]?.r2StorageAdaptiveGroups ?? [];
+          // Rows are newest first; keep the latest size per bucket, then add buckets up.
+          const latest = new Map<string, number>();
+          for (const r of rows) {
+            if (!latest.has(r.dimensions.bucketName)) {
+              latest.set(r.dimensions.bucketName, (r.max.payloadSize ?? 0) + (r.max.metadataSize ?? 0));
+            }
+          }
+          const bytes = [...latest.values()].reduce((s, b) => s + b, 0);
+          usages.push({ key: "storageGB", used: round(bytes / GB, 3), limit: limitOf("storageGB") });
+        }),
+      ]);
+
+      usages.sort((a, b) => a.key.localeCompare(b.key));
+      return { provider: meta.id, takenAt: t.toISOString(), confidence: "official", usages, warnings };
+    },
+
+    plan: (component) => ({ provider: meta.id, component, actions: [`create Cloudflare resource for ${component}`] }),
+    deploy: notYet("deploy"),
+    destroy: notYet("destroy"),
+  };
+}
+
+const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;

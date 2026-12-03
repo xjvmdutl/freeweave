@@ -11,6 +11,12 @@ export interface QuotaDef {
   limit: number;
   /** Layers this quota is consumed by. Omit = every layer the adapter serves. */
   layers?: Layer[];
+  /**
+   * "account" (default): shared by everything on the account, e.g. 5 GB total.
+   * "resource": a cap on each single resource, e.g. 500 MB per database —
+   * only the component's own expected usage counts against it.
+   */
+  scope?: "account" | "resource";
 }
 
 /** Terms-of-service facts the planner enforces. */
@@ -66,11 +72,15 @@ export interface QuotaSnapshot {
   takenAt: string;
   confidence: "official" | "estimated";
   usages: QuotaUsage[];
+  /** Parts that could not be measured (e.g. the token lacks a read permission). */
+  warnings?: string[];
 }
 
 export interface Credential {
   provider: string;
   token: string;
+  /** Selected account when the token can see several. Set after verify(). */
+  accountId?: string;
 }
 
 export interface DeployPlan {
@@ -84,6 +94,12 @@ export type Outputs = Record<string, string>;
 
 export interface ProviderAdapter {
   meta: AdapterMeta;
+  /** Which methods are real. The CLI uses this to explain what works today. */
+  implemented: { verify: boolean; quota: boolean; deploy: boolean };
+  /**
+   * Validate the token and return the account it belongs to. Must return the
+   * provider's real account id — the one-account-per-provider guard relies on it.
+   */
   verify(cred: Credential): Promise<AccountIdentity>;
   quota(cred: Credential): Promise<QuotaSnapshot>;
   plan(component: string, spec: unknown): DeployPlan;

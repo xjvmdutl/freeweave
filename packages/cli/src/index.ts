@@ -2,29 +2,29 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import {
-  ComplianceError,
-  deployOrder,
-  parseStack,
-  plan,
-  registerAccount,
-  tosReviewIssues,
-} from "@freeweave/core";
-import { metas } from "./adapters.js";
+import { deployOrder, parseStack, plan, tosReviewIssues } from "@freeweave/core";
+import { adapters, metas } from "./adapters.js";
 import { renderPlan, table } from "./format.js";
+import { keysCommand } from "./keys.js";
+import { KeychainStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
+import { collectSnapshots, renderStatus } from "./status.js";
 
 const HELP = `freeweave — weave free-tier cloud services into one stack
 
 Usage:
   freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml template
   freeweave adapters                      List adapters, their layers and ToS facts
-  freeweave keys add <provider> --account <id>
-                                          Register the one account you use on a provider
-  freeweave plan [-f stack.yaml] [--providers a,b] [-v]
+  freeweave keys add <provider> [--account <id>] [--token-stdin]
+                                          Verify a token and store it in the OS keychain
+                                          (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
+  freeweave keys remove <provider>        Forget a provider's token and account
+  freeweave keys list                     Show registered providers
+  freeweave status [--warn-at 0.8]        Live free-tier usage per provider
+  freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
   freeweave doctor                        Check ToS reviews and unverified limits
-  freeweave up | status | watch | relocate   (not implemented yet)
+  freeweave up | watch | relocate         (not implemented yet)
 `;
 
 const NOTICE = `FreeWeave combines the free plans of different providers, one account each.
@@ -99,49 +99,34 @@ async function main(argv: string[]): Promise<number> {
     case "adapters": {
       console.log(
         table(
-          ["id", "layers", "commercial", "intent-clause", "tos-reviewed", "limits"],
-          metas.map((m) => [
+          ["id", "layers", "commercial", "intent-clause", "tos-reviewed", "limits", "verify", "usage"],
+          adapters.map(({ meta: m, implemented }) => [
             m.id,
             m.layers.join(","),
             m.tos.commercialAllowed ? "allowed" : "no",
             m.tos.intentClause ? "yes" : "no",
             m.tos.reviewedAt ?? "never",
             m.limitsVerified ? "verified" : "unverified",
+            implemented.verify ? "yes" : "-",
+            implemented.quota ? "yes" : "-",
           ]),
         ),
       );
       return 0;
     }
 
-    case "keys": {
-      const { values, positionals } = parseArgs({
-        args: rest,
-        allowPositionals: true,
-        options: { account: { type: "string" } },
-      });
-      const [sub, provider] = positionals;
-      if (sub !== "add" || !provider || !values.account) {
-        console.error("Usage: freeweave keys add <provider> --account <id>");
+    case "keys":
+      return keysCommand(rest, { adapters, store: new KeychainStore(), cwd });
+
+    case "status": {
+      const { values } = parseArgs({ args: rest, options: { "warn-at": { type: "string", default: "0.8" } } });
+      const state = loadState(cwd);
+      if (Object.keys(state.accounts).length === 0) {
+        console.error("No providers registered. Use `freeweave keys add <provider>`.");
         return 1;
       }
-      if (!metas.some((m) => m.id === provider)) {
-        console.error(`Unknown provider "${provider}". Known: ${metas.map((m) => m.id).join(", ")}`);
-        return 1;
-      }
-      const state = requireTos(cwd);
-      if (!state) return 1;
-      try {
-        state.accounts = registerAccount(state.accounts, { provider, accountId: values.account });
-      } catch (e) {
-        if (e instanceof ComplianceError) {
-          console.error(`Refused: ${e.message}`);
-          return 1;
-        }
-        throw e;
-      }
-      saveState(cwd, state);
-      console.log(`Registered ${provider} account ${values.account}.`);
-      console.log("(Token storage in the OS keychain and automatic account detection arrive in v0.2.)");
+      const { snapshots, problems } = await collectSnapshots(state, adapters, new KeychainStore());
+      console.log(renderStatus(snapshots, problems, Number(values["warn-at"])));
       return 0;
     }
 
@@ -151,6 +136,7 @@ async function main(argv: string[]): Promise<number> {
         options: {
           file: { type: "string", short: "f", default: "stack.yaml" },
           providers: { type: "string" },
+          live: { type: "boolean" },
           verbose: { type: "boolean", short: "v" },
         },
       });
@@ -164,8 +150,15 @@ async function main(argv: string[]): Promise<number> {
         console.error("No providers registered. Use `freeweave keys add` or pass --providers vercel,neon,...");
         return 1;
       }
-      const result = plan({ stack, adapters: metas, registered, history: state.history });
-      console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}\n`);
+      let snapshots = {};
+      if (values.live) {
+        const live = await collectSnapshots(state, adapters, new KeychainStore());
+        snapshots = live.snapshots;
+        for (const p of live.problems) console.log(`- ${p}`);
+      }
+      const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history });
+      console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
+      console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true));
       return result.unplaced.length > 0 ? 2 : 0;
     }
@@ -184,7 +177,6 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "up":
-    case "status":
     case "watch":
     case "relocate":
       console.error(`\`freeweave ${command}\` is not implemented yet — see the roadmap in README.md.`);
@@ -194,15 +186,6 @@ async function main(argv: string[]): Promise<number> {
       console.error(`Unknown command "${command}".\n\n${HELP}`);
       return 1;
   }
-}
-
-function requireTos(cwd: string) {
-  const state = loadState(cwd);
-  if (!state.tosAcceptedAt) {
-    console.error("Run `freeweave init` and accept the ToS notice first.");
-    return null;
-  }
-  return state;
 }
 
 main(process.argv.slice(2)).then(
