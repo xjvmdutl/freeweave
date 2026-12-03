@@ -1,0 +1,32 @@
+# Gate 1 example: a Worker API with a D1 database and an R2 bucket,
+# all on Cloudflare's free plan. No build step and no npm packages needed.
+#
+#   freeweave init --accept-tos
+#   freeweave keys add cloudflare
+#   freeweave up
+#
+# The Worker reaches D1 and R2 through bindings named after the components (DB, FILES).
+project: fw-edge-demo
+usage: personal
+regionHint: ap-northeast
+
+components:
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./worker/index.js
+    env:
+      APP_NAME: FreeWeave edge demo
+      FILES_ENDPOINT: ${files.endpoint}
+      DB_NAME: ${db.name}
+  db:
+    layer: database
+    engine: sqlite
+    expectedSizeMB: 10
+  files:
+    layer: storage
+    expectedSizeGB: 1
+
+policy:
+  warnAt: 0.8
+  autoRelocate: none

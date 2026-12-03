@@ -3,6 +3,11 @@ import type { Outputs } from "./types.js";
 
 const REF = /\$\{([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}/g;
 
+/** Every ${component.output} reference inside one value. */
+export function referencedOutputs(value: string): { component: string; output: string }[] {
+  return [...value.matchAll(REF)].map((m) => ({ component: m[1]!, output: m[2]! }));
+}
+
 /** Component names referenced from an env map via ${component.output}. */
 export function referencedComponents(env: Record<string, string>): string[] {
   const names = new Set<string>();

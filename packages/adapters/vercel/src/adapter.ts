@@ -22,7 +22,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Provide
 
   return {
     meta,
-    implemented: { verify: true, quota: false, deploy: false },
+    implemented: { verify: true, quota: false, deploy: [] },
 
     /** GET /v2/user — the Vercel user is the account. */
     async verify(cred: Credential): Promise<AccountIdentity> {
@@ -34,7 +34,6 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Provide
     },
 
     quota: notYet("quota"),
-    plan: (component) => ({ provider: meta.id, component, actions: [`create Vercel project for ${component}`] }),
     deploy: notYet("deploy"),
     destroy: notYet("destroy"),
   };

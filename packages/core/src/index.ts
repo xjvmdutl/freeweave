@@ -6,3 +6,4 @@ export * from "./planner.js";
 export * from "./forecast.js";
 export * from "./stub.js";
 export * from "./http.js";
+export * from "./executor.js";

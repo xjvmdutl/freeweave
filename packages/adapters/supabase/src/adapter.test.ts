@@ -70,3 +70,50 @@ describe("supabase quota", () => {
     expect(snap.warnings?.[0]).toMatch(/project "app": Supabase API error \(403\): forbidden/);
   });
 });
+
+describe("supabase deploy", () => {
+  const input = {
+    project: "p",
+    component: "db",
+    spec: { layer: "database" as const, engine: "postgres", expectedSizeMB: 0, env: {} },
+    resourceName: "p-db",
+    env: {},
+    secretEnvKeys: [],
+    dependencies: [],
+    regionHint: "ap-northeast",
+    baseDir: "/tmp",
+    readFile: async () => new Uint8Array(),
+    log: () => {},
+  };
+
+  it("creates a project with a generated password and waits until healthy", async () => {
+    let polls = 0;
+    const { fetch, calls } = fake((url) => {
+      if (url.endsWith("/v1/organizations")) return { json: [{ id: "acme", name: "Acme" }] };
+      if (url.endsWith("/v1/projects")) return { json: { id: "abcd", name: "p-db" } };
+      polls++;
+      return { json: { status: polls < 3 ? "COMING_UP" : "ACTIVE_HEALTHY" } };
+    });
+    const sleeps: number[] = [];
+    const res = await createSupabaseAdapter({ fetch, sleep: async (ms) => void sleeps.push(ms) }).deploy(input, cred);
+
+    const body = JSON.parse(calls.find((c) => c.url.endsWith("/v1/projects"))!.body!);
+    expect(body).toMatchObject({ name: "p-db", organization_slug: "acme", region: "ap-northeast-2" });
+    expect(body.db_pass).toHaveLength(24);
+    expect(sleeps).toEqual([10_000, 10_000]);
+    expect(res.resourceId).toBe("abcd");
+    expect(res.outputs).toEqual({ ref: "abcd", host: "db.abcd.supabase.co", apiUrl: "https://abcd.supabase.co", region: "ap-northeast-2" });
+    expect(res.secrets.password).toBe(body.db_pass);
+    expect(res.secrets.url).toBe(`postgresql://postgres:${encodeURIComponent(body.db_pass)}@db.abcd.supabase.co:5432/postgres`);
+  });
+
+  it("gives up after the timeout with a retry hint", async () => {
+    const { fetch } = fake((url) => {
+      if (url.endsWith("/v1/organizations")) return { json: [{ id: "acme" }] };
+      if (url.endsWith("/v1/projects")) return { json: { id: "abcd", name: "p-db" } };
+      return { json: { status: "COMING_UP" } };
+    });
+    const adapter = createSupabaseAdapter({ fetch, sleep: async () => {}, readyTimeoutMs: 0 });
+    await expect(adapter.deploy(input, cred)).rejects.toThrow(/still COMING_UP.*freeweave up/);
+  });
+});

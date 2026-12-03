@@ -30,21 +30,37 @@ export class CloudflareClient {
     private readonly base = API_BASE,
   ) {}
 
-  private headers(): Record<string, string> {
-    return {
-      Authorization: `Bearer ${this.token}`,
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    };
+  private headers(json = true): Record<string, string> {
+    const h: Record<string, string> = { Authorization: `Bearer ${this.token}`, Accept: "application/json" };
+    if (json) h["Content-Type"] = "application/json";
+    return h;
   }
 
-  async get<T>(path: string): Promise<T> {
-    const res = await this.fetchImpl(`${this.base}${path}`, { method: "GET", headers: this.headers() });
-    const body = (await res.json()) as Envelope<T>;
-    if (!res.ok || body.success === false) {
-      throw new CloudflareApiError(res.status, (body.errors ?? []).map((e) => `${e.code ?? ""} ${e.message ?? ""}`.trim()));
+  /** REST call with the v4 envelope. FormData bodies are sent as multipart (fetch sets the boundary). */
+  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+    const res = await this.fetchImpl(`${this.base}${path}`, {
+      method,
+      headers: this.headers(!multipart),
+      body: body === undefined ? undefined : multipart ? (body as FormData) : JSON.stringify(body),
+    });
+    const parsed = (await res.json().catch(() => ({}))) as Envelope<T>;
+    if (!res.ok || parsed.success === false) {
+      throw new CloudflareApiError(res.status, (parsed.errors ?? []).map((e) => `${e.code ?? ""} ${e.message ?? ""}`.trim()));
     }
-    return body.result as T;
+    return parsed.result as T;
+  }
+
+  get<T>(path: string): Promise<T> {
+    return this.request<T>("GET", path);
+  }
+
+  post<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>("POST", path, body);
+  }
+
+  put<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>("PUT", path, body);
   }
 
   /** GET every page of a v4 page-paginated list endpoint. */

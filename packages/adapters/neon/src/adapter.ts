@@ -68,7 +68,7 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
 
   return {
     meta,
-    implemented: { verify: true, quota: true, deploy: false },
+    implemented: { verify: true, quota: true, deploy: ["database"] },
 
     /** GET /users/me — the Neon user is the account. Needs a personal API key. */
     async verify(cred: Credential): Promise<AccountIdentity> {
@@ -103,10 +103,41 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
       };
     },
 
-    plan: (component) => ({ provider: meta.id, component, actions: [`create Neon project for ${component}`] }),
-    deploy: notYet("deploy"),
+    /** New Neon project; its connection string is a secret output. */
+    async deploy(input, cred) {
+      if (input.spec.layer !== "database") throw new NotImplementedError(meta.id, `deploy(${input.spec.layer})`);
+      const client = api(cred);
+      let orgId: string | undefined;
+      try {
+        const { data } = await client.get<{ organizations?: { id: string; name?: string }[] }>("/users/me/organizations");
+        const orgs = data.organizations ?? [];
+        orgId = orgs[0]?.id;
+        if (orgs.length > 1) input.log(`several Neon organizations; using ${orgs[0]!.name ?? orgs[0]!.id}`);
+      } catch (e) {
+        if (!(e instanceof ProviderApiError)) throw e;
+      }
+      const region = neonRegion(input.regionHint);
+      const { data } = await client.post<{
+        project: { id: string; region_id: string };
+        connection_uris?: { connection_uri: string }[];
+      }>("/projects", { project: { name: input.resourceName, ...(region ? { region_id: region } : {}), ...(orgId ? { org_id: orgId } : {}) } });
+      const url = data.connection_uris?.[0]?.connection_uri;
+      if (!url) throw new Error(`Neon created project ${data.project.id} but returned no connection string.`);
+      input.log(`Neon project ${data.project.id} created in ${data.project.region_id}`);
+      return { resourceId: data.project.id, outputs: { projectId: data.project.id, region: data.project.region_id }, secrets: { url } };
+    },
     destroy: notYet("destroy"),
   };
+}
+
+/** FreeWeave region hint → Neon region id (AWS). Unknown hints use Neon's default. */
+export function neonRegion(hint?: string): string | undefined {
+  if (!hint) return undefined;
+  if (hint.startsWith("ap-")) return "aws-ap-southeast-1";
+  if (hint === "us-west") return "aws-us-west-2";
+  if (hint.startsWith("us-")) return "aws-us-east-2";
+  if (hint.startsWith("eu-")) return "aws-eu-central-1";
+  return undefined;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

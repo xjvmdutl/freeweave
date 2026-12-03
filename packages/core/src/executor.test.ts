@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { apply, previewActions, resourceNameFor, type ResourceRecord } from "./executor.js";
+import { plan } from "./planner.js";
+import { stackSchema } from "./stack.js";
+import { createStubAdapter } from "./stub.js";
+import type { AdapterMeta, DeployInput, Layer, ProviderAdapter } from "./types.js";
+
+const meta = (id: string, layers: Layer[]): AdapterMeta => ({
+  id,
+  displayName: id.toUpperCase(),
+  network: id,
+  layers,
+  runtimes: ["node-edge"],
+  engines: ["postgres"],
+  regions: ["global-edge"],
+  quotas: [],
+  limitsVerified: true,
+  tos: { url: "https://example.com", commercialAllowed: true, intentClause: false, reviewedAt: "2026-12-04" },
+  usageApi: "official",
+});
+
+/** Fake adapter recording deploy inputs. */
+function fakeAdapter(id: string, layers: Layer[], deployable: Layer[], fail?: string): ProviderAdapter & { inputs: DeployInput[] } {
+  const inputs: DeployInput[] = [];
+  return {
+    ...createStubAdapter(meta(id, layers)),
+    implemented: { verify: true, quota: false, deploy: deployable },
+    inputs,
+    deploy: async (input) => {
+      inputs.push(input);
+      if (input.component === fail) throw new Error("boom");
+      if (input.spec.layer === "database") {
+        return { resourceId: `${id}-db-1`, outputs: { host: "db.example" }, secrets: { url: "postgres://u:pw@db.example/app" } };
+      }
+      return { resourceId: `${id}-${input.component}`, outputs: { url: `https://${input.resourceName}.example` }, secrets: {} };
+    },
+  };
+}
+
+const stack = stackSchema.parse({
+  project: "My App",
+  usage: "personal",
+  components: {
+    web: { layer: "frontend", env: { API_URL: "${api.url}" } },
+    api: { layer: "backend", runtime: "node-edge", env: { DATABASE_URL: "${db.url}", DB_HOST: "${db.host}" } },
+    db: { layer: "database", engine: "postgres" },
+  },
+});
+
+function setup(opts: { existing?: Record<string, ResourceRecord>; fail?: string } = {}) {
+  const dbHost = fakeAdapter("pg", ["database"], ["database"]);
+  const edge = fakeAdapter("edge", ["frontend", "backend"], ["backend"], opts.fail);
+  const adapters = [dbHost, edge];
+  const { placements } = plan({ stack, adapters: adapters.map((a) => a.meta), registered: new Set(["pg", "edge"]) });
+  const saved: Record<string, { record: ResourceRecord; secrets: Record<string, string> }> = {};
+  const logs: string[] = [];
+  const run = () =>
+    apply({
+      stack,
+      placements,
+      adapters,
+      credentialFor: (p) => ({ provider: p, token: "t", accountId: "acc" }),
+      existing: opts.existing ?? {},
+      loadSecrets: async () => ({ url: "postgres://u:pw@old/app" }),
+      onDeployed: async (c, record, secrets) => {
+        saved[c] = { record, secrets };
+      },
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      log: (m) => logs.push(m),
+      now: () => new Date("2026-12-04T00:00:00Z"),
+    });
+  return { dbHost, edge, adapters, placements, saved, logs, run };
+}
+
+describe("resourceNameFor", () => {
+  it("makes provider-safe names", () => {
+    expect(resourceNameFor("My App", "api")).toBe("my-app-api");
+    expect(resourceNameFor("x__y", "Z!")).toBe("x-y-z");
+  });
+});
+
+describe("previewActions", () => {
+  it("creates new, skips unsupported layers and what depends on them", () => {
+    const { adapters, placements } = setup();
+    const actions = previewActions(stack, placements, adapters, {});
+    expect(actions.map((a) => [a.component, a.kind])).toEqual([
+      ["db", "create"],
+      ["api", "create"],
+      ["web", "skip-unsupported"],
+    ]);
+  });
+
+  it("reuses existing stateful resources and blocks silent moves", () => {
+    const { adapters, placements } = setup();
+    const existing = {
+      db: { provider: "pg", layer: "database" as const, resourceId: "pg-db-0", outputs: { host: "old" }, at: "x" },
+      api: { provider: "other", layer: "backend" as const, resourceId: "w", outputs: {}, at: "x" },
+    };
+    const kinds = Object.fromEntries(previewActions(stack, placements, adapters, existing).map((a) => [a.component, a.kind]));
+    expect(kinds).toEqual({ db: "reuse", api: "blocked-moved", web: "skip-dependency" });
+  });
+});
+
+describe("apply", () => {
+  it("deploys in order, wires outputs and marks secret env keys", async () => {
+    const { edge, saved, run } = setup();
+    const { ok, results } = await run();
+    expect(ok).toBe(true);
+    expect(results.map((r) => [r.component, r.status])).toEqual([
+      ["db", "done"],
+      ["api", "done"],
+      ["web", "skipped"],
+    ]);
+    const apiInput = edge.inputs[0]!;
+    expect(apiInput.env).toEqual({ DATABASE_URL: "postgres://u:pw@db.example/app", DB_HOST: "db.example" });
+    expect(apiInput.secretEnvKeys).toEqual(["DATABASE_URL"]);
+    expect(apiInput.dependencies).toEqual([
+      { component: "db", layer: "database", provider: "pg", resourceId: "pg-db-1", outputs: { host: "db.example" } },
+    ]);
+    expect(apiInput.resourceName).toBe("my-app-api");
+    // Secrets go to onDeployed separately; the record never holds them.
+    expect(saved.db?.record.outputs).toEqual({ host: "db.example" });
+    expect(saved.db?.secrets).toEqual({ url: "postgres://u:pw@db.example/app" });
+  });
+
+  it("reuses an existing database with secrets from the keychain", async () => {
+    const existing = { db: { provider: "pg", layer: "database" as const, resourceId: "pg-db-0", outputs: { host: "old" }, at: "x" } };
+    const { dbHost, edge, run } = setup({ existing });
+    await run();
+    expect(dbHost.inputs).toHaveLength(0);
+    expect(edge.inputs[0]?.env.DATABASE_URL).toBe("postgres://u:pw@old/app");
+  });
+
+  it("stops at the first failure and keeps what was already deployed", async () => {
+    const { saved, run } = setup({ fail: "api" });
+    const { ok, results } = await run();
+    expect(ok).toBe(false);
+    expect(results.find((r) => r.component === "api")).toMatchObject({ status: "failed", detail: "boom" });
+    expect(results.find((r) => r.component === "web")?.status).toBe("skipped");
+    expect(Object.keys(saved)).toEqual(["db"]);
+  });
+});

@@ -7,9 +7,9 @@ where the frontend, backend, database and storage should live based on live quot
 colocation and how reliably each provider reports usage. It then wires the pieces together
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
-> Status: **v0.3 — planning core + live usage.** `plan`, `keys`, `status`, `adapters`, `doctor` work.
-> All four adapters verify tokens; Cloudflare, Supabase and Neon also read live usage (Vercel has no usage API).
-> `up`, `watch`, `relocate` are on the roadmap.
+> Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
+> All four adapters verify tokens; Cloudflare, Supabase and Neon read live usage (Vercel has no usage API).
+> Frontend deploys, `watch` and `relocate` are on the roadmap.
 
 ## Compliance by design
 
@@ -67,6 +67,35 @@ api        backend   cloudflare  0.83   1.00      1.00     0.50   0.60    no
 web        frontend  cloudflare  0.96   1.00      1.00     1.00   0.60    no
 ```
 
+## Deploy with `up`
+
+```bash
+cd examples/cloudflare-edge        # Worker + D1 + R2, all on Cloudflare's free plan
+freeweave init --accept-tos
+freeweave keys add cloudflare
+freeweave up                       # shows the plan and each action, asks before creating anything
+```
+
+`up` deploys in dependency order and wires outputs into the next component's env:
+
+- **Stateful resources are never recreated.** A database or bucket that already exists is reused on every later run;
+  only code (Worker backends) is redeployed.
+- **No silent moves.** If the plan now prefers another provider for something already deployed, `up` stops and
+  says so — moving data is a separate, approved step.
+- **Secrets stay in the keychain.** Database passwords and connection strings go to the OS keychain; `state.json`
+  only holds ids and public URLs. If the keychain is unavailable, `up` refuses before creating anything.
+- **Stops at the first failure.** Everything deployed before it is recorded, so the next run continues.
+
+| Provider | Deploys | Outputs (`${component.output}`) |
+| --- | --- | --- |
+| Cloudflare | database → D1 (SQLite), storage → R2, backend → Worker from a built ES module (`main:`) | D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Worker: `url`, `script` |
+| Neon | database → new project | `projectId`, `region`, secret `url` |
+| Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url`, `password` |
+| Vercel | — (frontend deploys are next) | |
+
+A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
+Cloudflare-hosted dependencies named after the component: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).
+
 ## How placement works
 
 1. **Hard filters** — layer/runtime/engine support, key registered, commercial rule, quota fits, ping-pong rule.
@@ -93,7 +122,8 @@ it never makes the placement decision.
 - **v0.1** — planner, ToS guards, CLI `plan` ✅
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
-- **next** — `deploy` + `up`
+- **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
+- **next** — frontend deploys (Cloudflare Pages / Vercel), `down`, Gate 1 run on real accounts
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged
