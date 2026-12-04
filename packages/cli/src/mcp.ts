@@ -118,6 +118,23 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
   );
 
   server.registerTool(
+    "freeweave_detect",
+    {
+      title: "Draft stack.yaml",
+      description:
+        "Reads the repository (package.json, wrangler, Prisma, Drizzle, .env.example) and returns a stack.yaml draft with " +
+        "a comment on every guess. Writes nothing. Review it with the user, refine it from the code if needed, then save it " +
+        "as stack.yaml and run freeweave_plan.",
+      inputSchema: { dir: z.string().optional().describe("Repository directory (default: the working directory)") },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ dir }) => {
+      const r = await exec(["detect", ...(dir ? [dir] : [])]);
+      return text(r.output, r.code === 1);
+    },
+  );
+
+  server.registerTool(
     "freeweave_doctor",
     {
       title: "Check terms reviews",

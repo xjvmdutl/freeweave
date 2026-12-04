@@ -1,0 +1,308 @@
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { parseStack } from "@freeweave/core";
+
+/**
+ * `freeweave detect`: read a repository and draft a stack.yaml. Deterministic: package
+ * manifests, wrangler config, Prisma/Drizzle config and .env.example only. Every guess is
+ * written down as a comment so a person (or an agent) can check it. Placement stays with
+ * the planner; this only describes what the app is made of.
+ */
+
+export interface PackageInfo {
+  /** Directory relative to the repo root, "." for the root. */
+  dir: string;
+  name?: string;
+  deps: Set<string>;
+  main?: string;
+  /** Text of config files that matter, by file name. */
+  files: Record<string, string>;
+  /** Keys from .env.example / .env.sample. */
+  envKeys: string[];
+}
+
+type Guess = { comment: string };
+export interface FrontendGuess extends Guess {
+  layer: "frontend";
+  dir: string;
+  framework: string;
+  dist?: string;
+  spa: boolean;
+  apiEnvKey: string;
+}
+export interface BackendGuess extends Guess {
+  layer: "backend";
+  dir: string;
+  runtime: "node-edge" | "node";
+  main?: string;
+  dbEnvKey: string;
+}
+export interface DatabaseGuess extends Guess {
+  layer: "database";
+  engine: "postgres" | "sqlite";
+}
+export interface StorageGuess extends Guess {
+  layer: "storage";
+}
+export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess;
+
+export interface Draft {
+  project: string;
+  components: Record<string, ComponentGuess>;
+  /** Things the draft could not express, for the reader to sort out. */
+  notes: string[];
+}
+
+const has = (p: PackageInfo, ...names: string[]) => names.some((n) => p.deps.has(n));
+const hasPrefix = (p: PackageInfo, prefix: string) => [...p.deps].some((d) => d.startsWith(prefix));
+
+function frontendOf(p: PackageInfo, notes: string[]): FrontendGuess | null {
+  const at = p.dir === "." ? "." : `./${p.dir}`;
+  const dist = (d: string) => `${at}/${d}`.replace(/^\.\/\.\//, "./");
+  if (has(p, "next")) {
+    const config = Object.entries(p.files).find(([f]) => f.startsWith("next.config"))?.[1] ?? "";
+    const exported = /output\s*:\s*["']export["']/.test(config);
+    if (!exported) notes.push(`${p.dir}: Next.js without \`output: "export"\` needs a server; FreeWeave frontends are static builds. Add it to next.config, or keep this part elsewhere.`);
+    return { layer: "frontend", dir: p.dir, framework: "nextjs", dist: dist("out"), spa: false, apiEnvKey: pick(p.envKeys, /^NEXT_PUBLIC_.*API.*URL$/, "NEXT_PUBLIC_API_URL"), comment: `Next.js${exported ? " static export" : ""} in ${p.dir}` };
+  }
+  if (has(p, "astro")) return { layer: "frontend", dir: p.dir, framework: "astro", dist: dist("dist"), spa: false, apiEnvKey: pick(p.envKeys, /^PUBLIC_.*API.*URL$/, "PUBLIC_API_URL"), comment: `Astro in ${p.dir}` };
+  if (has(p, "@sveltejs/kit")) {
+    const staticAdapter = has(p, "@sveltejs/adapter-static");
+    if (!staticAdapter) notes.push(`${p.dir}: SvelteKit needs @sveltejs/adapter-static for a static build.`);
+    return { layer: "frontend", dir: p.dir, framework: "sveltekit", dist: dist("build"), spa: true, apiEnvKey: pick(p.envKeys, /^PUBLIC_.*API.*URL$/, "PUBLIC_API_URL"), comment: `SvelteKit in ${p.dir}` };
+  }
+  if (has(p, "nuxt")) return { layer: "frontend", dir: p.dir, framework: "nuxt", dist: dist(".output/public"), spa: false, apiEnvKey: pick(p.envKeys, /API.*URL$/, "NUXT_PUBLIC_API_URL"), comment: `Nuxt (nuxt generate) in ${p.dir}` };
+  if (has(p, "react-scripts")) return { layer: "frontend", dir: p.dir, framework: "react", dist: dist("build"), spa: true, apiEnvKey: pick(p.envKeys, /^REACT_APP_.*API.*URL$/, "REACT_APP_API_URL"), comment: `Create React App in ${p.dir}` };
+  if (has(p, "vite") || hasPrefix(p, "@vitejs/")) {
+    const framework = has(p, "vue") ? "vue" : has(p, "svelte") ? "svelte" : has(p, "solid-js") ? "solid" : has(p, "react") ? "react" : "vite";
+    return { layer: "frontend", dir: p.dir, framework, dist: dist("dist"), spa: true, apiEnvKey: pick(p.envKeys, /^VITE_.*API.*URL$/, "VITE_API_URL"), comment: `Vite (${framework}) in ${p.dir}` };
+  }
+  return null;
+}
+
+function wranglerMain(p: PackageInfo): string | undefined {
+  const toml = p.files["wrangler.toml"];
+  const fromToml = toml?.match(/^\s*main\s*=\s*["']([^"']+)["']/m)?.[1];
+  const json = p.files["wrangler.jsonc"] ?? p.files["wrangler.json"];
+  const fromJson = json?.match(/"main"\s*:\s*"([^"]+)"/)?.[1];
+  return fromToml ?? fromJson;
+}
+
+function backendOf(p: PackageInfo): BackendGuess | null {
+  const at = (f: string) => (p.dir === "." ? `./${f.replace(/^\.\//, "")}` : `./${p.dir}/${f.replace(/^\.\//, "")}`);
+  const wrangler = wranglerMain(p);
+  const edge = wrangler !== undefined || has(p, "wrangler", "hono", "itty-router", "@cloudflare/workers-types");
+  const node = has(p, "express", "fastify", "koa", "@nestjs/core", "@hapi/hapi");
+  if (!edge && !node) return null;
+  const mainFile = wrangler ?? p.main ?? ["src/index.ts", "src/index.js", "index.ts", "index.js"].find((f) => p.files[`exists:${f}`] !== undefined);
+  const runtime = edge && !(node && !wrangler) ? "node-edge" : "node";
+  const why = wrangler ? "wrangler config" : edge ? [...p.deps].filter((d) => ["hono", "itty-router", "wrangler"].includes(d)).join(", ") : [...p.deps].filter((d) => ["express", "fastify", "koa", "@nestjs/core", "@hapi/hapi"].includes(d)).join(", ");
+  return {
+    layer: "backend",
+    dir: p.dir,
+    runtime,
+    main: mainFile ? at(mainFile) : undefined,
+    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    comment: `${runtime === "node-edge" ? "edge" : "Node"} backend in ${p.dir} (${why})`,
+  };
+}
+
+function databaseOf(p: PackageInfo, notes: string[]): DatabaseGuess | null {
+  const prisma = p.files["schema.prisma"]?.match(/datasource\s+\w+\s*\{[^}]*provider\s*=\s*"(\w+)"/s)?.[1];
+  const drizzle = Object.entries(p.files).find(([f]) => f.startsWith("drizzle.config"))?.[1]?.match(/dialect\s*:\s*["'](\w+)["']/)?.[1];
+  const wranglerD1 = /d1_databases/.test(p.files["wrangler.toml"] ?? "") || /d1_databases/.test(p.files["wrangler.jsonc"] ?? p.files["wrangler.json"] ?? "");
+  const declared = prisma ?? drizzle;
+  if (declared === "mysql") {
+    notes.push(`${p.dir}: ${prisma ? "Prisma" : "Drizzle"} is set to MySQL; no free MySQL adapter yet, so no database was drafted.`);
+    return null;
+  }
+  if (declared === "postgresql" || declared === "postgres" || has(p, "pg", "postgres", "@neondatabase/serverless", "@vercel/postgres")) {
+    return { layer: "database", engine: "postgres", comment: `Postgres (${declared ? `${prisma ? "Prisma" : "Drizzle"} ${declared}` : [...p.deps].filter((d) => ["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres"].includes(d)).join(", ")} in ${p.dir})` };
+  }
+  if (declared === "sqlite" || wranglerD1 || has(p, "better-sqlite3", "@libsql/client")) {
+    return { layer: "database", engine: "sqlite", comment: `SQLite (${wranglerD1 ? "D1 in wrangler config" : declared ? `${prisma ? "Prisma" : "Drizzle"} sqlite` : "sqlite driver"} in ${p.dir})` };
+  }
+  return null;
+}
+
+function storageOf(p: PackageInfo): StorageGuess | null {
+  const r2 = /r2_buckets/.test(p.files["wrangler.toml"] ?? "") || /r2_buckets/.test(p.files["wrangler.jsonc"] ?? p.files["wrangler.json"] ?? "");
+  if (r2 || has(p, "@aws-sdk/client-s3")) return { layer: "storage", comment: `object storage (${r2 ? "R2 in wrangler config" : "@aws-sdk/client-s3"} in ${p.dir})` };
+  return null;
+}
+
+function pick(keys: readonly string[], pattern: RegExp, fallback: string): string {
+  return keys.find((k) => pattern.test(k)) ?? fallback;
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/^@[^/]+\//, "").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "app";
+
+/** Pure part: turn what was read into a draft. */
+export function draftFromPackages(packages: readonly PackageInfo[], fallbackName: string): Draft {
+  const notes: string[] = [];
+  const fronts: FrontendGuess[] = [];
+  const backs: BackendGuess[] = [];
+  let db: DatabaseGuess | null = null;
+  let storage: StorageGuess | null = null;
+  // A root package that only holds workspaces is not an app.
+  const apps = packages.length > 1 ? packages.filter((p) => p.dir !== ".") : packages;
+  for (const p of apps) {
+    const f = frontendOf(p, notes);
+    if (f) fronts.push(f);
+    else {
+      const b = backendOf(p);
+      if (b) backs.push(b);
+    }
+    db ??= databaseOf(p, notes);
+    storage ??= storageOf(p);
+  }
+
+  const components: Record<string, ComponentGuess> = {};
+  const name = (base: string, list: readonly { dir: string }[], item: { dir: string }) =>
+    list.length === 1 ? base : slug(basename(item.dir === "." ? base : item.dir));
+  for (const b of backs) components[name("api", backs, b)] = b;
+  for (const f of fronts) components[name("web", fronts, f)] = f;
+  if (db) components.db = db;
+  if (storage) components.files = storage;
+  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database or storage. Fill in components by hand.");
+  if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
+  if (backs.some((b) => !b.main)) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
+
+  const root = packages.find((p) => p.dir === ".");
+  return { project: slug(root?.name ?? fallbackName), components, notes };
+}
+
+const q = (s: string) => (/^[\w./-]+$/.test(s) ? s : JSON.stringify(s));
+
+/** stack.yaml text for a draft, with the reasoning as comments. */
+export function renderDraft(d: Draft): string {
+  const lines = [
+    "# Drafted by `freeweave detect`. Every component says why it was guessed; check them,",
+    "# then run `freeweave plan` to see where each part would go.",
+  ];
+  for (const n of d.notes) lines.push(`# NOTE: ${n}`);
+  lines.push(
+    `project: ${q(d.project)}`,
+    "usage: personal  # commercial excludes non-commercial free plans (e.g. Vercel Hobby): set it if this earns money",
+    "regionHint: ap-northeast  # where most users are",
+    "",
+    "components:",
+  );
+  const names = Object.keys(d.components);
+  const firstApi = names.find((n) => d.components[n]!.layer === "backend");
+  for (const [name, c] of Object.entries(d.components)) {
+    lines.push(`  ${name}:  # ${c.comment}`);
+    lines.push(`    layer: ${c.layer}`);
+    if (c.layer === "frontend") {
+      lines.push(`    framework: ${c.framework}`);
+      if (c.dist) lines.push(`    dist: ${q(c.dist)}  # the static build folder`);
+      if (c.spa) lines.push("    spa: true");
+      if (firstApi) lines.push("    env:", `      ${c.apiEnvKey}: \${${firstApi}.url}`);
+    } else if (c.layer === "backend") {
+      lines.push(`    runtime: ${c.runtime}`);
+      if (c.main) lines.push(`    main: ${q(c.main)}`);
+      const dbc = d.components.db;
+      if (dbc && dbc.layer === "database" && dbc.engine === "postgres") lines.push("    env:", `      ${c.dbEnvKey}: \${db.url}`);
+      else if (dbc) lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
+    } else if (c.layer === "database") {
+      lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
+    } else {
+      lines.push("    expectedSizeGB: 1  # a guess");
+    }
+  }
+  lines.push("", "policy:", "  warnAt: 0.8", "  autoRelocate: none", "");
+  return lines.join("\n");
+}
+
+const SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", "out", ".turbo", ".freeweave", "coverage"]);
+const CONFIG_FILES = ["wrangler.toml", "wrangler.jsonc", "wrangler.json", "next.config.js", "next.config.mjs", "next.config.ts", "drizzle.config.ts", "drizzle.config.js"];
+const ENTRY_FILES = ["src/index.ts", "src/index.js", "index.ts", "index.js"];
+
+/** A regular file under 256 KB, read through one descriptor (no check-then-read race), or null. */
+function readSmallFile(path: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const st = fstatSync(fd);
+    return st.isFile() && st.size < 256_000 ? readFileSync(fd, "utf8") : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readPackage(root: string, dir: string): PackageInfo | null {
+  const abs = join(root, dir);
+  const manifest = readSmallFile(join(abs, "package.json"));
+  if (manifest === null) return null;
+  let pkg: { name?: string; main?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  try {
+    pkg = JSON.parse(manifest);
+  } catch {
+    return null;
+  }
+  const files: Record<string, string> = {};
+  const read = (rel: string, as = basename(rel)) => {
+    const text = readSmallFile(join(abs, rel));
+    if (text !== null) files[as] = text;
+  };
+  for (const c of CONFIG_FILES) read(c);
+  read("prisma/schema.prisma");
+  read("schema.prisma");
+  for (const e of ENTRY_FILES) if (existsSync(join(abs, e))) files[`exists:${e}`] = "";
+  const envKeys: string[] = [];
+  for (const e of [".env.example", ".env.sample", ".dev.vars.example"]) {
+    for (const m of (readSmallFile(join(abs, e)) ?? "").matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=/gm)) envKeys.push(m[1]!);
+  }
+  return {
+    dir,
+    name: pkg.name,
+    main: pkg.main,
+    deps: new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]),
+    files,
+    envKeys,
+  };
+}
+
+/** The root package and every package.json up to two levels below it (apps/web, packages/api, server, ...). */
+export function scanRepo(root: string): PackageInfo[] {
+  const out: PackageInfo[] = [];
+  const rootPkg = readPackage(root, ".");
+  if (rootPkg) out.push(rootPkg);
+  const walk = (dir: string, depth: number) => {
+    if (depth > 2) return;
+    let entries: string[];
+    try {
+      entries = readdirSync(join(root, dir));
+    } catch {
+      return;
+    }
+    for (const e of entries.sort()) {
+      if (SKIP.has(e) || e.startsWith(".")) continue;
+      const rel = dir === "." ? e : `${dir}/${e}`;
+      let isDir = false;
+      try {
+        isDir = statSync(join(root, rel)).isDirectory();
+      } catch {
+        continue;
+      }
+      if (!isDir) continue;
+      const p = readPackage(root, rel);
+      if (p) out.push(p);
+      walk(rel, depth + 1);
+    }
+  };
+  walk(".", 1);
+  return out;
+}
+
+/** Draft for a repository on disk. The result always parses as a stack.yaml, or there were no components. */
+export function detect(root: string): { draft: Draft; yaml: string } {
+  const draft = draftFromPackages(scanRepo(root), basename(root));
+  const yaml = renderDraft(draft);
+  if (Object.keys(draft.components).length > 0) parseStack(yaml); // a bug here should fail loudly, not write a broken file
+  return { draft, yaml };
+}

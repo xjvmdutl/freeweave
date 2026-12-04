@@ -22,7 +22,7 @@ describe("freeweave mcp", () => {
     const client = await connect(async () => 0);
     const { tools } = await client.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-    expect(Object.keys(byName).sort()).toEqual(["freeweave_doctor", "freeweave_plan", "freeweave_status", "freeweave_up"]);
+    expect(Object.keys(byName).sort()).toEqual(["freeweave_detect", "freeweave_doctor", "freeweave_plan", "freeweave_status", "freeweave_up"]);
     expect(byName.freeweave_plan!.annotations?.readOnlyHint).toBe(true);
     expect(byName.freeweave_up!.annotations?.readOnlyHint).toBe(false);
   });

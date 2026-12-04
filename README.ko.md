@@ -47,6 +47,11 @@ freeweave up                    # 계획과 작업 목록을 보여 주고, 확�
 freeweave graph --open          # 배포된 스택을 한눈에
 ```
 
+**내 리포에서는** `freeweave init`이 코드를 읽고 `stack.yaml` 초안을 만듭니다. 프론트엔드(Vite·Next·Astro·SvelteKit·Nuxt),
+백엔드(wrangler·Hono는 edge, Express·Fastify·Nest는 Node), DB(Prisma·Drizzle·드라이버로 Postgres/SQLite), R2·S3 스토리지,
+`.env.example`의 env 이름까지 보고, 줄마다 왜 그렇게 판단했는지 주석을 답니다. 그대로는 배포할 수 없는 것(정적 export가 없는 Next.js, MySQL)은
+맨 위에 적어 둡니다. 파일을 쓰지 않고 보기만 하려면 `freeweave detect`, MCP에서는 `freeweave_detect`.
+
 ## 할 수 있는 것
 
 | 서비스 | 토큰 확인 | 사용량 추적 | 배포 |
