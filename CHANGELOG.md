@@ -19,6 +19,8 @@ First npm release: `npx freeweave`.
 - Frontend deploys on Cloudflare Workers static assets: `dist:` (static build folder) and `spa:`; the frontend's public
   env is published as `/__freeweave/env.json`; secret-derived env is refused for frontends.
 - `examples/cloudflare-edge` is now a full stack: static web page → Worker API → D1 + R2.
+- `freeweave watch`: reads usage on an interval (or `--once` for cron/GitHub Actions), keeps a 35-day usage log,
+  alerts at `warnAt`, at the limit, or when the trend runs out before the reset; Discord/Slack webhooks, 6-hour de-dupe.
 - `freeweave --version`.
 
 ## 0.3.0

@@ -12,6 +12,7 @@ import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
 import { graphCommand } from "./graph/command.js";
 import { downCommand } from "./down.js";
+import { watchCommand } from "./watch.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -228,6 +229,8 @@ async function main(argv: string[]): Promise<number> {
       return graphCommand(rest, { adapters, store: new KeychainStore(), cwd });
 
     case "watch":
+      return watchCommand(rest, { adapters, store: new KeychainStore(), cwd });
+
     case "relocate":
       console.error(`\`freeweave ${command}\` is not implemented yet — see the roadmap in README.md.`);
       return 1;
