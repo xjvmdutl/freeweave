@@ -1,0 +1,39 @@
+# Writing an adapter
+
+An adapter teaches FreeWeave one provider. It is an object with `meta` (limits and terms facts) and four methods:
+
+```ts
+import type { ProviderAdapter } from "@freeweave/core";
+
+const adapter: ProviderAdapter = {
+  meta: { id: "turso", displayName: "Turso", network: "turso", layers: ["database"], engines: ["sqlite"], /* … */ },
+  implemented: { verify: true, quota: true, deploy: [] },
+  async verify(cred) { /* return { provider, accountId } — the real account id */ },
+  async quota(cred) { /* return a QuotaSnapshot */ },
+  async deploy(input, cred) { /* return { resourceId, outputs, secrets } */ },
+  async destroy(resource, cred) {},
+};
+export default adapter;
+```
+
+## Two ways to ship it
+
+- **In this repository**, under `packages/adapters/<id>`. Copy `packages/adapters/neon` to start.
+- **As your own npm package** named `freeweave-adapter-<id>` (or `@scope/freeweave-adapter-<id>`), an ES module whose
+  default export is the adapter. Users add it to their project's `package.json`, and the CLI loads it at startup.
+  Only packages listed there are loaded, since an adapter runs with the user's tokens.
+
+## Rules that matter
+
+- `meta.quotas`: set `layers` for quotas one layer uses, `scope: "resource"` for per-resource caps, `period` for
+  resets, and `perComponent` for quotas a component takes just by existing.
+- `meta.tos`: read the terms and link the clauses in a comment. Until a maintainer reviews them, keep
+  `reviewedAt: null`; the CLI then treats the adapter as non-commercial with manual moves only.
+- `verify` must return the provider's real account id: the one-account guard depends on it.
+- Put passwords and connection strings in `secrets`, never in `outputs`.
+- Test against a fake `fetch`, and add a `contract.test.ts` that runs against the real API when
+  `FREEWEAVE_<PROVIDER>_TOKEN` is set.
+
+Open issues for adapters people want are labelled
+[`adapter`](https://github.com/xjvmdutl/freeweave/issues?q=is%3Aopen+label%3Aadapter). Full steps are in
+[CONTRIBUTING.md](https://github.com/xjvmdutl/freeweave/blob/main/CONTRIBUTING.md).

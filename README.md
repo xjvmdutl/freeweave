@@ -5,7 +5,7 @@
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-English · [한국어](README.ko.md)
+English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/freeweave/)**
 
 Register one account per provider, describe what your app needs in `stack.yaml`, and FreeWeave decides
 where the frontend, backend, database and storage should live based on live quota headroom, region,

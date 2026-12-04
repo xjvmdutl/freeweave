@@ -1,0 +1,83 @@
+import { defineConfig } from "vitepress";
+
+const repo = "https://github.com/xjvmdutl/freeweave";
+
+const guide = (prefix: string, t: Record<string, string>) => [
+  {
+    text: t.start,
+    items: [
+      { text: t.gettingStarted, link: `${prefix}/guide/getting-started` },
+      { text: t.stack, link: `${prefix}/guide/stack-yaml` },
+      { text: t.commands, link: `${prefix}/guide/commands` },
+    ],
+  },
+  {
+    text: t.how,
+    items: [
+      { text: t.compliance, link: `${prefix}/guide/compliance` },
+      { text: t.placement, link: `${prefix}/guide/placement` },
+      { text: t.mcp, link: `${prefix}/guide/mcp` },
+    ],
+  },
+  {
+    text: t.adapters,
+    items: [
+      { text: t.overview, link: `${prefix}/adapters/` },
+      { text: "Cloudflare", link: `${prefix}/adapters/cloudflare` },
+      { text: "Supabase", link: `${prefix}/adapters/supabase` },
+      { text: "Neon", link: `${prefix}/adapters/neon` },
+      { text: "Vercel", link: `${prefix}/adapters/vercel` },
+      { text: t.writing, link: `${prefix}/guide/writing-an-adapter` },
+    ],
+  },
+];
+
+const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", how: "How it works", compliance: "Compliance", placement: "Placement", mcp: "Claude Code (MCP)", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
+const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", how: "동작 원리", compliance: "약관 준수", placement: "배치", mcp: "Claude Code (MCP)", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
+
+export default defineConfig({
+  title: "FreeWeave",
+  description: "Weave free-tier cloud services into one stack, within each provider's terms.",
+  // Served from GitHub Pages at /freeweave/; set DOCS_BASE=/ for a custom domain.
+  base: process.env.DOCS_BASE ?? "/freeweave/",
+  cleanUrls: true,
+  lastUpdated: true,
+  srcExclude: ["README.md", "scripts/**"],
+  head: [["meta", { name: "theme-color", content: "#0f766e" }]],
+  themeConfig: {
+    socialLinks: [{ icon: "github", link: repo }],
+    search: { provider: "local" },
+    editLink: { pattern: `${repo}/edit/main/docs/:path` },
+  },
+  locales: {
+    root: {
+      label: "English",
+      lang: "en",
+      themeConfig: {
+        nav: [
+          { text: "Guide", link: "/guide/getting-started" },
+          { text: "Adapters", link: "/adapters/" },
+          { text: "Changelog", link: `${repo}/blob/main/CHANGELOG.md` },
+        ],
+        sidebar: guide("", en),
+      },
+    },
+    ko: {
+      label: "한국어",
+      lang: "ko",
+      link: "/ko/",
+      themeConfig: {
+        nav: [
+          { text: "가이드", link: "/ko/guide/getting-started" },
+          { text: "어댑터", link: "/ko/adapters/" },
+          { text: "변경 기록", link: `${repo}/blob/main/CHANGELOG.md` },
+        ],
+        sidebar: guide("/ko", ko),
+        outline: { label: "이 페이지" },
+        docFooter: { prev: "이전", next: "다음" },
+        lastUpdated: { text: "마지막 수정" },
+        editLink: { pattern: `${repo}/edit/main/docs/:path`, text: "GitHub에서 고치기" },
+      },
+    },
+  },
+});

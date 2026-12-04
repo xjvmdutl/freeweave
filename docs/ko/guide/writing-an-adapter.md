@@ -1,0 +1,37 @@
+# 어댑터 만들기
+
+어댑터는 FreeWeave에 서비스 하나를 가르칩니다. `meta`(한도와 약관 판정)와 메서드 네 개를 가진 객체입니다.
+
+```ts
+import type { ProviderAdapter } from "@freeweave/core";
+
+const adapter: ProviderAdapter = {
+  meta: { id: "turso", displayName: "Turso", network: "turso", layers: ["database"], engines: ["sqlite"], /* … */ },
+  implemented: { verify: true, quota: true, deploy: [] },
+  async verify(cred) { /* { provider, accountId } — 실제 계정 id */ },
+  async quota(cred) { /* QuotaSnapshot */ },
+  async deploy(input, cred) { /* { resourceId, outputs, secrets } */ },
+  async destroy(resource, cred) {},
+};
+export default adapter;
+```
+
+## 배포하는 두 가지 방법
+
+- **이 리포 안에**, `packages/adapters/<id>`로. `packages/adapters/neon`을 복사해서 시작하세요.
+- **직접 npm 패키지로**, 이름은 `freeweave-adapter-<id>`(또는 `@scope/freeweave-adapter-<id>`). default export가 어댑터인 ES
+  모듈이면 됩니다. 사용자가 프로젝트 `package.json`에 넣으면 CLI가 시작할 때 불러옵니다. 어댑터는 사용자 토큰으로 동작하므로
+  거기 적힌 패키지만 불러옵니다.
+
+## 지켜야 할 것
+
+- `meta.quotas`: 한 레이어만 쓰는 쿼터는 `layers`, 리소스별 상한은 `scope: "resource"`, 초기화 주기는 `period`, 존재만으로
+  쓰는 쿼터는 `perComponent`.
+- `meta.tos`: 약관을 읽고 근거 조항을 주석으로 링크하세요. 메인테이너가 검토하기 전까지 `reviewedAt: null`로 두면 CLI가
+  비상업용·수동 이전 전용으로 취급합니다.
+- `verify`는 서비스의 실제 계정 id를 돌려줘야 합니다. 계정 1개 규칙이 여기에 기댑니다.
+- 비밀번호와 접속 문자열은 `outputs`가 아니라 `secrets`에.
+- 가짜 `fetch`로 테스트하고, `FREEWEAVE_<PROVIDER>_TOKEN`이 있을 때 실제 API로 도는 `contract.test.ts`도 넣으세요.
+
+만들어 줬으면 하는 어댑터는 [`adapter`](https://github.com/xjvmdutl/freeweave/issues?q=is%3Aopen+label%3Aadapter) 라벨 이슈에 있습니다.
+자세한 단계는 [CONTRIBUTING.md](https://github.com/xjvmdutl/freeweave/blob/main/CONTRIBUTING.md)에 있습니다.

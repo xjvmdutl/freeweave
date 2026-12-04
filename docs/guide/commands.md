@@ -1,0 +1,71 @@
+# Commands
+
+| Command | What it does |
+| --- | --- |
+| `init [--accept-tos]` | Accept the terms notice; write `stack.yaml` (drafted from the repo when possible) |
+| `detect [dir] [--write]` | Print a `stack.yaml` draft for a repository |
+| `adapters` | List adapters, where they come from, and their terms facts |
+| `keys add <provider> [--account <id>] [--token-stdin]` | Verify a token and store it in the keychain |
+| `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
+| `status [--warn-at 0.8]` | Live free-tier usage per provider |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why |
+| `up [-f file] [--offline] [--yes]` | Create and wire everything; asks first |
+| `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
+| `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
+| `watch [--once] [--interval <min>] [--webhook <url>]` | Track usage, forecast limits, alert |
+| `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |
+| `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
+| `doctor` | Stale terms reviews and unverified limits |
+| `mcp` | Serve the tools to Claude Code and other MCP clients |
+
+## detect
+
+Reads `package.json` files (up to two levels down), wrangler config, `next.config`, Prisma and Drizzle config and
+`.env.example`, then drafts components: static frontends (Vite, Next.js static export, Astro, SvelteKit, Nuxt, CRA),
+edge or Node backends with their entry file, Postgres or SQLite, R2/S3 storage. Env names come from your
+`.env.example`, so the draft uses the names your code already reads. What a static deploy can't handle (a Next.js app
+without `output: "export"`, MySQL) is listed as a `NOTE` at the top.
+
+## up
+
+Plans with live usage (unless `--offline`), shows what it will create or redeploy, checks every token and the
+keychain, then asks. It stops at the first failure; everything deployed before it is recorded, so the next run
+continues. A component the plan would move elsewhere is never recreated: use `relocate`.
+
+## down
+
+Dependents go first. Deleting a database or bucket needs the project name typed, or `--yes --delete-data`.
+`--keep-data` deletes code only. R2 buckets must be empty.
+
+## watch
+
+Each reading goes to `.freeweave/usage.jsonl` (35 days kept). Alerts fire when a quota crosses `policy.warnAt`, hits
+its limit, or is on track to run out before it resets. The same alert is not re-sent for 6 hours. `watch` suggests a
+`relocate` but never moves anything.
+
+Run it from GitHub Actions with the cache keeping the log between runs:
+
+```yaml
+on:
+  schedule: [{ cron: "17 * * * *" }]
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@v4
+        with: { path: .freeweave, key: "freeweave-${{ github.run_id }}", restore-keys: freeweave- }
+      - run: npx freeweave watch --once
+        env:
+          FREEWEAVE_CLOUDFLARE_TOKEN: ${{ secrets.FREEWEAVE_CLOUDFLARE_TOKEN }}
+          FREEWEAVE_WEBHOOK_URL: ${{ secrets.FREEWEAVE_WEBHOOK_URL }}
+```
+
+## relocate
+
+A dry run lists the steps, the approval and every blocker. `--apply` creates the copy on the target, checks it, and
+redeploys what reads it; the original is untouched until `--finish`, which deletes it and starts the 30-day no-return
+window. `--rollback` goes back; `--resume` continues after a failure. `up` and `down` wait while a move is open.
+
+Postgres data moves with the move: the source is made read-only, copied with `pg_dump` → `pg_restore`, and row counts
+are compared table by table before the backend switches. It needs the PostgreSQL client tools at the source's major
+version or newer. If the source can't be made read-only, stop writes yourself and use `--resume --no-freeze`.

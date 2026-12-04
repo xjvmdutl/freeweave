@@ -2,7 +2,7 @@
 
 **여러 클라우드의 무료 플랜을 약관을 지키면서 하나의 스택으로 엮어 주는 오픈소스 CLI**
 
-[English](README.md) · 한국어
+[English](README.md) · 한국어 · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
 
 서비스마다 계정 하나씩 API 토큰을 등록하고 `stack.yaml`에 앱에 필요한 것(프론트, 백엔드, DB, 스토리지)만 적으면,
 FreeWeave가 실시간 무료 한도 여유, 리전, 같은 서비스끼리 묶기, 사용량 측정 신뢰도를 보고 어디에 둘지 정합니다.

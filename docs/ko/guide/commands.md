@@ -1,0 +1,69 @@
+# 명령어
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `init [--accept-tos]` | 약관 안내 동의, `stack.yaml` 작성 (가능하면 리포에서 초안) |
+| `detect [dir] [--write]` | 리포를 읽고 `stack.yaml` 초안 출력 |
+| `adapters` | 어댑터 목록, 출처, 약관 판정 |
+| `keys add <provider> [--account <id>] [--token-stdin]` | 토큰 확인 후 키체인에 저장 |
+| `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
+| `status [--warn-at 0.8]` | 서비스별 실시간 사용량 |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유 |
+| `up [-f file] [--offline] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
+| `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
+| `watch [--once] [--interval <min>] [--webhook <url>]` | 사용량 기록, 소진 예측, 알림 |
+| `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
+| `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
+| `doctor` | 오래된 약관 검토와 확인 안 된 한도 |
+| `mcp` | Claude Code 등 MCP 클라이언트에 도구 제공 |
+
+## detect
+
+`package.json`(2단계 아래까지), wrangler 설정, `next.config`, Prisma·Drizzle 설정, `.env.example`을 읽고 컴포넌트 초안을 만듭니다.
+정적 프론트엔드(Vite, Next.js static export, Astro, SvelteKit, Nuxt, CRA), edge 또는 Node 백엔드와 진입 파일, Postgres 또는 SQLite,
+R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가져와서 코드가 이미 읽는 이름을 씁니다. 정적 배포로는 안 되는 것
+(`output: "export"`가 없는 Next.js, MySQL)은 맨 위에 `NOTE`로 적습니다.
+
+## up
+
+실시간 사용량으로 계획하고(`--offline`이 아니면), 만들거나 다시 배포할 것을 보여 주고, 토큰과 키체인을 확인한 뒤 물어봅니다.
+처음 실패한 곳에서 멈추고, 그 전에 배포한 것은 기록해 두어 다음 실행이 이어서 합니다. 계획상 다른 곳으로 가야 하는
+컴포넌트는 다시 만들지 않습니다. 그럴 땐 `relocate`를 씁니다.
+
+## down
+
+의존하는 쪽부터 지웁니다. DB나 버킷은 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
+R2 버킷은 비어 있어야 지워집니다.
+
+## watch
+
+측정값은 `.freeweave/usage.jsonl`에 35일 동안 남깁니다. 쿼터가 `policy.warnAt`을 넘거나, 한도에 닿거나, 초기화 전에 바닥날 추세면
+알립니다. 같은 알림은 6시간 동안 다시 보내지 않습니다. `relocate`를 제안하지만 직접 옮기지는 않습니다.
+
+GitHub Actions에서 캐시로 기록을 이어 가며 돌릴 수 있습니다.
+
+```yaml
+on:
+  schedule: [{ cron: "17 * * * *" }]
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@v4
+        with: { path: .freeweave, key: "freeweave-${{ github.run_id }}", restore-keys: freeweave- }
+      - run: npx freeweave watch --once
+        env:
+          FREEWEAVE_CLOUDFLARE_TOKEN: ${{ secrets.FREEWEAVE_CLOUDFLARE_TOKEN }}
+          FREEWEAVE_WEBHOOK_URL: ${{ secrets.FREEWEAVE_WEBHOOK_URL }}
+```
+
+## relocate
+
+dry run은 단계, 승인, 막는 이유를 모두 보여 줍니다. `--apply`는 대상 서비스에 복사본을 만들고 확인한 뒤 그걸 읽는 컴포넌트를
+다시 배포합니다. 원본은 `--finish` 전까지 건드리지 않으며, `--finish`가 원본을 지우고 30일 복귀 금지를 시작합니다.
+`--rollback`은 되돌리고, `--resume`은 실패 후 이어서 합니다. 이전 중에는 `up`·`down`이 기다립니다.
+
+Postgres는 데이터까지 옮깁니다. 원본을 읽기 전용으로 바꾸고 `pg_dump` → `pg_restore`로 복사한 뒤, 테이블별 행 수를 비교하고 나서야
+백엔드를 바꿉니다. 원본 메이저 버전 이상의 PostgreSQL 클라이언트 도구가 필요합니다. 원본을 읽기 전용으로 못 바꾸면 쓰기를 직접
+멈추고 `--resume --no-freeze`를 씁니다.

@@ -1,0 +1,65 @@
+# stack.yaml
+
+`stack.yaml` describes what your app is made of. It says nothing about providers: placement is the planner's job.
+
+```yaml
+project: my-app
+usage: personal          # personal | commercial
+regionHint: ap-northeast
+
+components:
+  web:
+    layer: frontend
+    dist: ./apps/web/dist
+    spa: true
+    env:
+      VITE_API_URL: ${api.url}
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./apps/api/src/index.ts
+    env:
+      DATABASE_URL: ${db.url}
+  db:
+    layer: database
+    engine: postgres
+    expectedSizeMB: 200
+  files:
+    layer: storage
+    expectedSizeGB: 1
+
+policy:
+  warnAt: 0.8
+  autoRelocate: none
+```
+
+## Top level
+
+| Field | Meaning |
+| --- | --- |
+| `project` | Name used for every resource: `<project>-<component>` |
+| `usage` | `commercial` excludes free plans that are non-commercial or whose terms are unreviewed |
+| `regionHint` | Where most users are, e.g. `ap-northeast`, `us-east`, `eu-central` |
+| `policy.warnAt` | Share of a limit at which `status` and `watch` warn (default `0.8`) |
+| `policy.autoRelocate` | `none` (default) or `stateless` |
+| `policy.weights` | Planner weights: `headroom`, `latency`, `colocation`, `reliability` |
+
+## Components
+
+Every component has a `layer`, optional `env`, an optional `pin` (force a provider) and optional `expectedUsage`
+(quota key → amount, e.g. `workerRequests: 20000`).
+
+| Layer | Fields |
+| --- | --- |
+| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `framework` (informational) |
+| `backend` | `runtime` (`node-edge` or `node`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`) |
+| `database` | `engine` (`postgres` or `sqlite`), `expectedSizeMB` |
+| `storage` | `expectedSizeGB` |
+
+## Wiring with `${component.output}`
+
+An `env` value can reference another component's output, e.g. `${db.url}` or `${api.url}`. Components deploy in
+dependency order, and references are resolved just before each deploy. Which outputs exist is listed on each
+[adapter page](/adapters/). Secret outputs (connection strings, passwords) come from the keychain and are passed as
+secrets; a frontend that would receive one is refused, because a frontend's env is public
+(`/__freeweave/env.json` next to its files).

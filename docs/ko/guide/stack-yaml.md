@@ -1,0 +1,62 @@
+# stack.yaml
+
+`stack.yaml`은 앱이 무엇으로 이루어졌는지 적습니다. 어느 서비스에 둘지는 적지 않습니다. 그건 planner가 정합니다.
+
+```yaml
+project: my-app
+usage: personal          # personal | commercial
+regionHint: ap-northeast
+
+components:
+  web:
+    layer: frontend
+    dist: ./apps/web/dist
+    spa: true
+    env:
+      VITE_API_URL: ${api.url}
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./apps/api/src/index.ts
+    env:
+      DATABASE_URL: ${db.url}
+  db:
+    layer: database
+    engine: postgres
+    expectedSizeMB: 200
+  files:
+    layer: storage
+    expectedSizeGB: 1
+
+policy:
+  warnAt: 0.8
+  autoRelocate: none
+```
+
+## 최상위 필드
+
+| 필드 | 뜻 |
+| --- | --- |
+| `project` | 리소스 이름에 씁니다: `<project>-<component>` |
+| `usage` | `commercial`이면 비상업용 무료 플랜과 약관 미검토 플랜을 뺍니다 |
+| `regionHint` | 사용자가 많은 곳. 예: `ap-northeast`, `us-east`, `eu-central` |
+| `policy.warnAt` | `status`·`watch`가 경고하는 한도 비율 (기본 `0.8`) |
+| `policy.autoRelocate` | `none`(기본) 또는 `stateless` |
+| `policy.weights` | planner 가중치: `headroom`, `latency`, `colocation`, `reliability` |
+
+## 컴포넌트
+
+모든 컴포넌트는 `layer`가 있고, 선택으로 `env`, `pin`(서비스 고정), `expectedUsage`(쿼터 키 → 예상량, 예: `workerRequests: 20000`)를 씁니다.
+
+| 레이어 | 필드 |
+| --- | --- |
+| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `framework`(참고용) |
+| `backend` | `runtime`(`node-edge` 또는 `node`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`) |
+| `database` | `engine`(`postgres` 또는 `sqlite`), `expectedSizeMB` |
+| `storage` | `expectedSizeGB` |
+
+## `${컴포넌트.출력}`으로 연결하기
+
+`env` 값에서 다른 컴포넌트의 출력을 참조할 수 있습니다. 예: `${db.url}`, `${api.url}`. 의존 순서대로 배포하고, 배포 직전에
+값을 채웁니다. 어떤 출력이 있는지는 [어댑터 페이지](/ko/adapters/)에 있습니다. 비밀 출력(접속 문자열, 비밀번호)은 키체인에서
+읽어 비밀값으로 넘깁니다. 프론트엔드의 env는 공개(`/__freeweave/env.json`)라서, 비밀값을 받게 되는 프론트엔드는 거부합니다.
