@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { all } from "./fixtures.test-helpers.js";
+import { plan } from "./planner.js";
+import { stackSchema } from "./stack.js";
+import { buildTopology } from "./topology.js";
+
+const stack = stackSchema.parse({
+  project: "demo",
+  usage: "personal",
+  regionHint: "ap-northeast",
+  components: {
+    web: { layer: "frontend", env: { API_URL: "${api.url}" } },
+    api: { layer: "backend", runtime: "node-edge", env: { DATABASE_URL: "${db.url}", DB_HOST: "${db.host}", FILES: "${files.endpoint}" } },
+    db: { layer: "database", engine: "postgres" },
+    files: { layer: "storage" },
+    mail: { layer: "backend", runtime: "python" },
+  },
+});
+
+describe("buildTopology", () => {
+  const { placements } = plan({ stack, adapters: all, registered: new Set(all.map((a) => a.id)) });
+  const resources = {
+    db: { provider: "pg", layer: "database" as const, resourceId: "pg-1", outputs: { host: "h" }, at: "2026-12-04T00:00:00Z" },
+  };
+  const snapshots = {
+    pg: { provider: "pg", takenAt: "x", confidence: "official" as const, usages: [{ key: "storageMB", used: 250, limit: 500 }] },
+  };
+  const topo = buildTopology({ stack, adapters: all, resources, placements, snapshots });
+
+  it("groups components into one cluster per provider, front of the stack first", () => {
+    expect(topo.clusters.map((c) => [c.provider, c.components])).toEqual([
+      ["edge", ["web", "api", "files"]],
+      ["pg", ["db"]],
+    ]);
+    expect(topo.clusters[1]?.usages).toEqual([{ key: "storageMB", used: 250, limit: 500, ratio: 0.5 }]);
+  });
+
+  it("marks deployed, planned and unplaced components", () => {
+    expect(topo.nodes.db).toMatchObject({ status: "deployed", resourceId: "pg-1", outputs: { host: "h" } });
+    expect(topo.nodes.api?.status).toBe("planned");
+    expect(topo.nodes.mail).toMatchObject({ status: "unplaced", provider: null });
+    expect(topo.unplaced).toEqual(["mail"]);
+  });
+
+  it("merges env keys per dependency and flags cross-cloud wiring", () => {
+    expect(topo.edges).toEqual([
+      { from: "web", to: "api", keys: ["API_URL"], crossCloud: false },
+      { from: "api", to: "db", keys: ["DATABASE_URL", "DB_HOST"], crossCloud: true },
+      { from: "api", to: "files", keys: ["FILES"], crossCloud: false },
+    ]);
+    expect(topo.summary).toEqual({ deployed: 1, planned: 3, unplaced: 1, crossCloudEdges: 1 });
+  });
+});

@@ -10,6 +10,8 @@ First npm release: `npx freeweave`.
 - Database passwords and connection strings are stored in the OS keychain only; `up` refuses to create anything
   if the keychain is unavailable.
 - `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.
+- `freeweave graph`: the stack as provider clusters with live usage bars and its wiring, as a self-contained HTML
+  dashboard (`--open`) or a Mermaid flowchart (`--format mermaid`); cross-cloud links are highlighted.
 - `freeweave --version`.
 
 ## 0.3.0

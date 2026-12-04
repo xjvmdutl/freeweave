@@ -10,6 +10,7 @@ import { KeychainStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
+import { graphCommand } from "./graph/command.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -29,6 +30,8 @@ Usage:
                                           Show where each component would go and why
   freeweave up [-f stack.yaml] [--live] [--yes]
                                           Create databases/storage/backends and wire them together
+  freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
+                                          See the stack as provider clusters with its wiring
   freeweave doctor                        Check ToS reviews and unverified limits
   freeweave --version                     Print the version
   freeweave watch | relocate              (not implemented yet)
@@ -202,6 +205,9 @@ async function main(argv: string[]): Promise<number> {
             }
           : undefined,
       });
+
+    case "graph":
+      return graphCommand(rest, { adapters, store: new KeychainStore(), cwd });
 
     case "watch":
     case "relocate":
