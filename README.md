@@ -30,6 +30,7 @@ These rules are enforced in code and cannot be turned off:
 | No ping-pong | A component can't return to a provider it left within 30 days |
 | Intent clauses | Providers whose terms forbid "avoiding limits" are never moved automatically |
 | Stale reviews | `freeweave doctor` flags terms not reviewed in 90 days and unverified limits |
+| Changed pages | A monthly workflow re-reads every limits/terms page an adapter cites and opens a `terms-change` issue when one changes |
 
 Unreviewed adapters use conservative defaults: non-commercial, intent clause on.
 **You remain responsible for following each provider's terms.**

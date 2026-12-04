@@ -35,4 +35,8 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-04",
   },
   usageApi: "none",
+  sources: {
+    limits: ["https://vercel.com/docs/limits/fair-use-guidelines"],
+    terms: ["https://vercel.com/legal/terms"],
+  },
 };

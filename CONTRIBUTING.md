@@ -22,6 +22,8 @@ An adapter is one package under `packages/adapters/<id>` that exports a `Provide
    - `tos.reviewedAt` — today's date. Link the clauses you relied on in the PR description.
    Until reviewed, keep the conservative defaults (`false`, `true`, `null`).
 4. **Limits.** Check the provider's pricing page and set `limitsVerified: true` in the same PR, with links.
+   List the pages you read in `sources: { limits: [...], terms: [...] }`: the monthly terms-watch workflow
+   re-reads them and opens a `terms-change` issue when the numbers or the terms change.
 5. Implement `verify` (must return the real account id — the one-account guard depends on it),
    `quota` (set `confidence: "estimated"` when there is no official usage API), `deploy`, `destroy`.
 6. `deploy(input, cred)` returns `{ resourceId, outputs, secrets }`. Put anything sensitive (passwords,

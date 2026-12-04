@@ -1,0 +1,64 @@
+name: Terms watch
+
+# Monthly: re-read the pages each adapter's limits and terms come from, and open an
+# issue (label: terms-change) when they changed. The last snapshot lives on the
+# `terms-snapshot` branch; the first run only records a baseline.
+on:
+  schedule:
+    - cron: "17 3 1 * *" # 03:17 UTC on the 1st
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the snapshot branch
+  issues: write
+
+concurrency: terms-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Load the last snapshot
+        run: |
+          if git fetch --depth=1 origin terms-snapshot; then
+            git show FETCH_HEAD:terms-snapshot.json > "$RUNNER_TEMP/previous.json"
+          else
+            echo '{}' > "$RUNNER_TEMP/previous.json"
+          fi
+
+      - name: Check the pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/terms-watch.mjs --snapshot "$RUNNER_TEMP/previous.json" --out "$RUNNER_TEMP/next.json"
+
+      - name: Save the snapshot
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/next.json" ] || { echo "No snapshot written."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          dir="$RUNNER_TEMP/snapshot"
+          if git fetch origin terms-snapshot:terms-snapshot 2>/dev/null; then
+            git worktree add "$dir" terms-snapshot
+          else
+            git worktree add --detach "$dir"
+            git -C "$dir" checkout --orphan terms-snapshot
+            git -C "$dir" rm -rfq .
+          fi
+          cp "$RUNNER_TEMP/next.json" "$dir/terms-snapshot.json"
+          git -C "$dir" add terms-snapshot.json
+          if git -C "$dir" diff --cached --quiet; then
+            echo "Snapshot unchanged."
+          else
+            git -C "$dir" commit -qm "terms snapshot $(date -u +%F)"
+            git -C "$dir" push origin terms-snapshot
+          fi

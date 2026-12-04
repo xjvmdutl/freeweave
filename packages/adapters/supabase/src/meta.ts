@@ -37,4 +37,8 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-04",
   },
   usageApi: "official",
+  sources: {
+    limits: ["https://supabase.com/docs/guides/platform/billing-on-supabase"],
+    terms: ["https://supabase.com/terms", "https://supabase.com/aup"],
+  },
 };

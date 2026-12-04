@@ -45,4 +45,8 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-04",
   },
   usageApi: "official",
+  sources: {
+    limits: ["https://developers.cloudflare.com/workers/platform/limits/", "https://developers.cloudflare.com/d1/platform/limits/", "https://developers.cloudflare.com/d1/platform/pricing/", "https://developers.cloudflare.com/r2/pricing/"],
+    terms: ["https://www.cloudflare.com/terms/"],
+  },
 };
