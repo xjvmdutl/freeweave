@@ -3,6 +3,7 @@
 ```bash
 pnpm install
 pnpm build
+pnpm typecheck   # sources and tests
 pnpm test
 ```
 

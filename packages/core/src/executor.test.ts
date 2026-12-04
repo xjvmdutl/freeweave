@@ -3,7 +3,7 @@ import { apply, planDestroy, previewActions, resourceNameFor, type ResourceRecor
 import { plan } from "./planner.js";
 import { stackSchema } from "./stack.js";
 import { createStubAdapter } from "./stub.js";
-import type { AdapterMeta, DeployInput, Layer, ProviderAdapter } from "./types.js";
+import type { AdapterMeta, DeployInput, DeployResult, Layer, ProviderAdapter } from "./types.js";
 
 const meta = (id: string, layers: Layer[]): AdapterMeta => ({
   id,
@@ -26,7 +26,7 @@ function fakeAdapter(id: string, layers: Layer[], deployable: Layer[], fail?: st
     ...createStubAdapter(meta(id, layers)),
     implemented: { verify: true, quota: false, deploy: deployable },
     inputs,
-    deploy: async (input) => {
+    deploy: async (input): Promise<DeployResult> => {
       inputs.push(input);
       if (input.component === fail) throw new Error("boom");
       if (input.spec.layer === "database") {

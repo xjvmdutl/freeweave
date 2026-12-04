@@ -8,9 +8,11 @@ type Route = (url: string, body?: string) => { status?: number; json: unknown } 
 function fakeFetch(routes: Route[]) {
   const calls: { url: string; auth: string; body?: string }[] = [];
   const fetch: FetchLike = async (url, init) => {
-    calls.push({ url, auth: init.headers.Authorization ?? "", body: init.body });
+    // This adapter's REST calls send JSON strings.
+    const body = init.body as string | undefined;
+    calls.push({ url, auth: init.headers.Authorization ?? "", body });
     for (const r of routes) {
-      const hit = r(url, init.body);
+      const hit = r(url, body);
       if (hit) return { ok: (hit.status ?? 200) < 400, status: hit.status ?? 200, json: async () => hit.json };
     }
     throw new Error(`unexpected request ${url}`);

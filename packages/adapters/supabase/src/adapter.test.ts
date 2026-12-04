@@ -7,8 +7,10 @@ type Reply = { status?: number; json: unknown; headers?: Record<string, string> 
 function fake(handler: (url: string, body?: string) => Reply) {
   const calls: { url: string; body?: string }[] = [];
   const fetch: FetchLike = async (url, init) => {
-    calls.push({ url, body: init.body });
-    const r = handler(url, init.body);
+    // The Management API takes JSON strings.
+    const body = init.body as string | undefined;
+    calls.push({ url, body });
+    const r = handler(url, body);
     return {
       ok: (r.status ?? 200) < 400,
       status: r.status ?? 200,
@@ -83,6 +85,7 @@ describe("supabase deploy", () => {
     regionHint: "ap-northeast",
     baseDir: "/tmp",
     readFile: async () => new Uint8Array(),
+    listFiles: async () => [],
     log: () => {},
   };
 

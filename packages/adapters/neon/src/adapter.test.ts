@@ -73,6 +73,7 @@ describe("neon deploy", () => {
       regionHint: "ap-northeast",
       baseDir: "/tmp",
       readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
       log: () => {},
       ...overrides,
     }) as Parameters<ReturnType<typeof createNeonAdapter>["deploy"]>[0];
