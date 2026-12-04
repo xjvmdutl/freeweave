@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
+import { createStubAdapter, type AdapterMeta, type DeployResult, type Layer, type ProviderAdapter } from "@freeweave/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Exec } from "./pgcopy.js";
 import { relocateCommand, type RelocateDeps } from "./relocate.js";
@@ -33,7 +33,7 @@ function world(neonUsed = 0) {
       calls.push(`quota:${cred.provider}`);
       return { provider: m.id, takenAt: "2026-12-04T00:00:00Z", confidence: "official", usages: [{ key: "activeProjects", used, limit: 1 }] };
     },
-    deploy: async (input) => {
+    deploy: async (input): Promise<DeployResult> => {
       calls.push(`deploy:${m.id}:${input.component}:${JSON.stringify(input.env)}`);
       if (input.spec.layer === "database") {
         return { resourceId: `${m.id}-${input.component}`, outputs: { host: m.id }, secrets: { url: `postgres://u:pw@${m.id}/db` } };
