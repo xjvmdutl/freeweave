@@ -23,6 +23,8 @@ First npm release: `npx freeweave`.
   alerts at `warnAt`, at the limit, or when the trend runs out before the reset; Discord/Slack webhooks, 6-hour de-dupe.
 - Planner counts quotas a new component takes just by existing (`perComponent`): a new Supabase database needs one of
   the two free projects. Rejections name the quota (`activeProjects 3/2`). `up` plans on live usage by default (`--offline`).
+- Cloudflare usage now includes D1 rows read/written today (5M / 100k per day) and R2 Class A/B operations this
+  month (1M / 10M).
 - `freeweave --version`.
 
 ## 0.3.0
