@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -103,6 +103,16 @@ export async function rowCounts(exec: Exec, url: string, schemas?: readonly stri
   return counts;
 }
 
+/** Session settings newer pg_dump versions write that older servers do not know; all are at their defaults. */
+const NEW_SETTINGS = ["transaction_timeout"];
+
+export function stripNewSettings(sql: string): string {
+  return sql
+    .split("\n")
+    .filter((line) => !NEW_SETTINGS.some((name) => line.startsWith(`SET ${name} = `)))
+    .join("\n");
+}
+
 export interface CopyOptions {
   /** Only these schemas (e.g. ["public"] out of Supabase). All user schemas when absent. */
   schemas?: readonly string[];
@@ -120,7 +130,12 @@ export async function copyDatabase(exec: Exec, sourceUrl: string, targetUrl: str
   try {
     const scope = (opts.schemas ?? []).map((s) => `--schema=${s}`);
     await exec("pg_dump", ["--format=custom", "--no-owner", "--no-privileges", "--no-publications", "--no-subscriptions", ...scope, "--file", file, "-d", src.url], src.env);
-    await exec("pg_restore", ["--no-owner", "--no-privileges", "--clean", "--if-exists", "--exit-on-error", "--single-transaction", "-d", dst.url, file], dst.env);
+    // Restore through a script: newer tools emit settings older servers reject (pg_dump 17+ writes
+    // `SET transaction_timeout`, unknown to PostgreSQL 16 and older), so drop those lines first.
+    const script = join(dir, "restore.sql");
+    await exec("pg_restore", ["--no-owner", "--no-privileges", "--clean", "--if-exists", "--file", script, file], {});
+    await writeFile(script, stripNewSettings(await readFile(script, "utf8")));
+    await exec("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-d", dst.url, "-f", script], dst.env);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

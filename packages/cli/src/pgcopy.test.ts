@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connOf, copyDatabase, execTool, freeze, rowCounts, unfreeze } from "./pgcopy.js";
+import { connOf, copyDatabase, execTool, freeze, rowCounts, stripNewSettings, unfreeze } from "./pgcopy.js";
 
 describe("connOf", () => {
   it("keeps the password off the command line", () => {
@@ -8,6 +8,13 @@ describe("connOf", () => {
       env: { PGPASSWORD: "p@ss" },
       database: "shop",
     });
+  });
+});
+
+describe("stripNewSettings", () => {
+  it("drops settings older servers reject and keeps everything else", () => {
+    const sql = "SET statement_timeout = 0;\nSET transaction_timeout = 0;\nSET lock_timeout = 0;\nCOPY public.t (x) FROM stdin;\n1\n\\.\n";
+    expect(stripNewSettings(sql)).toBe("SET statement_timeout = 0;\nSET lock_timeout = 0;\nCOPY public.t (x) FROM stdin;\n1\n\\.\n");
   });
 });
 
