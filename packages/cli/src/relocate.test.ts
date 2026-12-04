@@ -82,6 +82,7 @@ function fakePg(rows: Record<string, number> = { supa: 5, neon: 5 }) {
     if (cmd === "psql" && sql.includes("count(*)")) return `public.orders|${rows[host]}\n`;
     ran.push(`${cmd}${cmd === "psql" ? `:${host}:${sql.split(" ").slice(0, 2).join(" ")}` : `:${args.filter((a) => a.startsWith("--schema")).join(",")}`}${env.PGPASSWORD ? ":pw" : ""}`);
     if (args.some((a) => a.includes(":pw@"))) throw new Error("password on the command line");
+    if (cmd === "pg_restore") writeFileSync(args[args.indexOf("--file") + 1]!, "SET transaction_timeout = 0;\n");
     return "";
   };
   return { exec, ran };
@@ -240,7 +241,7 @@ describe("relocate", () => {
       const pg = fakePg();
       answers = ["db"];
       expect(await run(["db", "--to", "neon", "--apply", "--offline"], { pg: pg.exec })).toBe(0);
-      expect(pg.ran).toEqual(["psql:supa:ALTER DATABASE:pw", "pg_dump:--schema=public:pw", "pg_restore::pw"]);
+      expect(pg.ran).toEqual(["psql:supa:ALTER DATABASE:pw", "pg_dump:--schema=public:pw", "pg_restore:", expect.stringMatching(/^psql:neon:.*restore\.sql:pw$/)]);
       expect(w.calls).toEqual([
         "deploy:neon:db:{}",
         'deploy:cloudflare:api:{"DATABASE_URL":"postgres://u:pw@neon/db","WEB_URL":"https://web.workers.dev"}',
