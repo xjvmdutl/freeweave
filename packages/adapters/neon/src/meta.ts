@@ -38,4 +38,8 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-04",
   },
   usageApi: "official",
+  sources: {
+    limits: ["https://neon.com/docs/introduction/plans"],
+    terms: ["https://neon.com/terms-of-service", "https://neon.com/docs/security/acceptable-use-policy", "https://www.databricks.com/legal/acceptable-use-policy"],
+  },
 };

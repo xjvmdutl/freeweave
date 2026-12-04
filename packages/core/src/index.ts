@@ -11,3 +11,4 @@ export * from "./topology.js";
 export * from "./alerts.js";
 export * from "./relocate.js";
 export * from "./relocate-run.js";
+export * from "./terms.js";

@@ -60,6 +60,8 @@ export interface AdapterMeta {
   limitsVerified: boolean;
   tos: TosMeta;
   usageApi: UsageApi;
+  /** Pages the limits and terms were read from; a monthly job reports when they change. */
+  sources?: { limits: string[]; terms: string[] };
 }
 
 export interface AccountIdentity {
