@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apply, previewActions, resourceNameFor, type ResourceRecord } from "./executor.js";
+import { apply, planDestroy, previewActions, resourceNameFor, type ResourceRecord } from "./executor.js";
 import { plan } from "./planner.js";
 import { stackSchema } from "./stack.js";
 import { createStubAdapter } from "./stub.js";
@@ -139,5 +139,33 @@ describe("apply", () => {
     expect(results.find((r) => r.component === "api")).toMatchObject({ status: "failed", detail: "boom" });
     expect(results.find((r) => r.component === "web")?.status).toBe("skipped");
     expect(Object.keys(saved)).toEqual(["db"]);
+  });
+});
+
+describe("planDestroy", () => {
+  const rec = (provider: string, layer: Layer): ResourceRecord => ({ provider, layer, resourceId: `${provider}-${layer}`, outputs: {}, at: "x" });
+  const resources = {
+    db: rec("pg", "database"),
+    api: rec("edge", "backend"),
+    old: rec("edge", "backend"),
+  };
+
+  it("deletes dependents first and orphans before everything", () => {
+    const { targets } = planDestroy(stack, resources);
+    expect(targets.map((t) => [t.component, t.stateful])).toEqual([
+      ["old", false],
+      ["api", false],
+      ["db", true],
+    ]);
+  });
+
+  it("keeps data with keepData and reports what still points at a target", () => {
+    const keep = planDestroy(stack, resources, { keepData: true });
+    expect(keep.targets.map((t) => t.component)).toEqual(["old", "api"]);
+    expect(keep.skipped).toEqual([{ component: "db", reason: "kept (--keep-data)" }]);
+
+    const onlyDb = planDestroy(stack, resources, { only: ["db", "web"] });
+    expect(onlyDb.targets).toEqual([{ component: "db", record: resources.db, stateful: true, dependents: ["api"] }]);
+    expect(onlyDb.skipped).toEqual([{ component: "web", reason: "not deployed" }]);
   });
 });

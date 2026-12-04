@@ -1,0 +1,115 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
+import { beforeEach, describe, expect, it } from "vitest";
+import { downCommand } from "./down.js";
+import { MemoryStore } from "./secrets.js";
+import { loadState, saveState } from "./state.js";
+import { secretKey } from "./up.js";
+
+const meta = (id: string, layers: Layer[]): AdapterMeta => ({
+  id,
+  displayName: id,
+  network: id,
+  layers,
+  runtimes: ["node-edge"],
+  engines: ["postgres"],
+  regions: ["global-edge"],
+  quotas: [],
+  limitsVerified: true,
+  tos: { url: "https://example.com", commercialAllowed: true, intentClause: false, reviewedAt: "2026-12-04" },
+  usageApi: "official",
+});
+
+function adapters(failOn?: string) {
+  const deleted: string[] = [];
+  const make = (id: string, layers: Layer[]): ProviderAdapter => ({
+    ...createStubAdapter(meta(id, layers)),
+    implemented: { verify: true, quota: false, deploy: layers },
+    destroy: async (r) => {
+      if (r.resourceId === failOn) throw new Error("boom");
+      deleted.push(`${id}:${r.layer}:${r.resourceId}`);
+    },
+  });
+  return { list: [make("pg", ["database"]), make("edge", ["backend"])], deleted };
+}
+
+const STACK = `project: demo
+usage: personal
+components:
+  api: { layer: backend, runtime: node-edge, env: { DATABASE_URL: "\${db.url}" } }
+  db: { layer: database, engine: postgres }
+`;
+
+describe("down", () => {
+  let cwd: string;
+  let store: MemoryStore;
+  let out: string[];
+  const env = { FREEWEAVE_PG_TOKEN: "t1", FREEWEAVE_EDGE_TOKEN: "t2" };
+
+  beforeEach(async () => {
+    cwd = mkdtempSync(join(tmpdir(), "fw-down-"));
+    writeFileSync(join(cwd, "stack.yaml"), STACK);
+    store = new MemoryStore();
+    await store.set(secretKey("demo", "db"), JSON.stringify({ url: "postgres://u:pw@h/db" }));
+    out = [];
+    saveState(cwd, {
+      ...loadState(cwd),
+      accounts: { pg: "a1", edge: "a2" },
+      resources: {
+        db: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: {}, at: "x" },
+        api: { provider: "edge", layer: "backend", resourceId: "w-1", outputs: {}, at: "x" },
+      },
+    });
+  });
+
+  const run = (args: string[], a = adapters(), ask?: (q: string) => Promise<string>) =>
+    downCommand(args, { adapters: a.list, store, cwd, env, ask, log: (m) => out.push(m), error: (m) => out.push(m) });
+
+  it("deletes dependents first, clears state and keychain secrets", async () => {
+    const a = adapters();
+    expect(await run([], a, async () => "demo")).toBe(0);
+    expect(a.deleted).toEqual(["edge:backend:w-1", "pg:database:pg-1"]);
+    expect(loadState(cwd).resources).toEqual({});
+    expect(await store.get(secretKey("demo", "db"))).toBeNull();
+  });
+
+  it("needs the project name typed to delete data", async () => {
+    const a = adapters();
+    expect(await run([], a, async () => "yes")).toBe(1);
+    expect(a.deleted).toEqual([]);
+  });
+
+  it("needs --delete-data with --yes when data would go", async () => {
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(1);
+    expect(out.at(-1)).toMatch(/--delete-data/);
+    expect(await run(["--yes", "--delete-data"], a)).toBe(0);
+    expect(a.deleted).toHaveLength(2);
+  });
+
+  it("--keep-data deletes code only and asks a plain yes", async () => {
+    const a = adapters();
+    expect(await run(["--keep-data"], a, async () => "y")).toBe(0);
+    expect(a.deleted).toEqual(["edge:backend:w-1"]);
+    expect(Object.keys(loadState(cwd).resources)).toEqual(["db"]);
+  });
+
+  it("warns when something kept still uses a deleted component", async () => {
+    await run(["db", "--yes", "--delete-data"]);
+    expect(out.join("\n")).toMatch(/api still use db and will break/);
+  });
+
+  it("stops at the first failure and keeps the rest in state", async () => {
+    const a = adapters("w-1");
+    expect(await run(["--yes", "--delete-data"], a)).toBe(1);
+    expect(a.deleted).toEqual([]);
+    expect(Object.keys(loadState(cwd).resources).sort()).toEqual(["api", "db"]);
+  });
+
+  it("refuses when not interactive and no --yes", async () => {
+    expect(await run([])).toBe(1);
+    expect(out.at(-1)).toMatch(/Not interactive/);
+  });
+});

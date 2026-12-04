@@ -54,9 +54,6 @@ export interface CloudflareAdapterOptions {
 export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}): ProviderAdapter {
   const now = options.now ?? (() => new Date());
   const client = (cred: Credential) => new CloudflareClient(cred.token, options.fetch);
-  const notYet = (method: string) => async (): Promise<never> => {
-    throw new NotImplementedError(meta.id, method);
-  };
 
   return {
     meta,
@@ -164,7 +161,22 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           throw new NotImplementedError(meta.id, `deploy(${input.spec.layer})`);
       }
     },
-    destroy: notYet("destroy"),
+    /** D1 database, R2 bucket (must be empty) or Worker, by the layer it was deployed for. */
+    async destroy(resource, cred) {
+      if (!cred.accountId) throw new Error("destroy() needs the account id from verify().");
+      const api = client(cred);
+      const base = `/accounts/${cred.accountId}`;
+      try {
+        if (resource.layer === "database") await api.request("DELETE", `${base}/d1/database/${resource.resourceId}`);
+        else if (resource.layer === "storage") await api.request("DELETE", `${base}/r2/buckets/${resource.resourceId}`);
+        else await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}`);
+      } catch (e) {
+        if (e instanceof CloudflareApiError && resource.layer === "storage" && /not empty/i.test(e.message)) {
+          throw new Error(`R2 bucket ${resource.resourceId} is not empty. Empty it in the dashboard (or with rclone/wrangler) and run down again.`);
+        }
+        throw e;
+      }
+    },
   };
 }
 

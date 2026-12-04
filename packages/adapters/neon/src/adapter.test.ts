@@ -95,3 +95,15 @@ describe("neon deploy", () => {
     });
   });
 });
+
+describe("neon destroy", () => {
+  it("deletes the project", async () => {
+    const calls: string[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      calls.push(`${init.method} ${url}`);
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    await createNeonAdapter({ fetch }).destroy({ resourceId: "np-1", layer: "database" }, cred);
+    expect(calls).toEqual(["DELETE https://console.neon.tech/api/v2/projects/np-1"]);
+  });
+});

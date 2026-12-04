@@ -137,7 +137,8 @@ export interface ProviderAdapter {
   quota(cred: Credential): Promise<QuotaSnapshot>;
   /** Create (or update, for code) the component's resource. Needs cred.accountId. */
   deploy(input: DeployInput, cred: Credential): Promise<DeployResult>;
-  destroy(resourceId: string, cred: Credential): Promise<void>;
+  /** Delete a resource that deploy() created. Layers in implemented.deploy can be destroyed. */
+  destroy(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<void>;
 }
 
 /** One past relocation, used by the ping-pong guard. */
