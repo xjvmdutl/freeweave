@@ -136,6 +136,15 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 
 ![FreeWeave graph](docs/graph.png)
 
+## Claude Code에서 쓰기: `mcp`
+
+```bash
+claude mcp add freeweave -- npx -y freeweave mcp
+```
+
+`freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
+토큰은 평소처럼 키체인에서 읽고 도구에는 넘기지 않습니다. `freeweave_up`은 `confirm: true`로 다시 호출하기 전까지 미리보기만 보여 줍니다.
+
 ## 기여하기
 
 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 주세요. 지금 가장 도움이 되는 기여는 새 서비스 어댑터

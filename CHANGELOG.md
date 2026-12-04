@@ -11,6 +11,8 @@ First npm release: `npx freeweave`.
   if the keychain is unavailable.
 - A Worker that reads a Neon or Supabase database gets a Hyperdrive config bound under the database's name
   (`env.PG.connectionString`); stale configs are removed on redeploy and with the Worker. `hyperdrive: false` opts out.
+- `freeweave mcp`: status, plan, up and doctor as MCP tools over stdio (`claude mcp add freeweave -- npx -y freeweave mcp`);
+  `freeweave_up` previews until called with `confirm: true`.
 - `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.
 - `freeweave graph`: the stack as provider clusters with live usage bars and its wiring, as a self-contained HTML
   dashboard (`--open`) or a Mermaid flowchart (`--format mermaid`); cross-cloud links are highlighted.
