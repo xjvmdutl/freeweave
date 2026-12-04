@@ -9,3 +9,6 @@ coverage/
 .freeweave/
 .env
 .env.*
+packages/cli/bundle/
+packages/cli/LICENSE
+*.tgz

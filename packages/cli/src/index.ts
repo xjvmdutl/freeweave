@@ -11,6 +11,9 @@ import { loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
 
+declare const __FREEWEAVE_VERSION__: string | undefined;
+const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
+
 const HELP = `freeweave — weave free-tier cloud services into one stack
 
 Usage:
@@ -27,6 +30,7 @@ Usage:
   freeweave up [-f stack.yaml] [--live] [--yes]
                                           Create databases/storage/backends and wire them together
   freeweave doctor                        Check ToS reviews and unverified limits
+  freeweave --version                     Print the version
   freeweave watch | relocate              (not implemented yet)
 `;
 
@@ -68,6 +72,11 @@ async function main(argv: string[]): Promise<number> {
   const cwd = process.cwd();
 
   switch (command) {
+    case "--version":
+    case "version":
+      console.log(VERSION);
+      return 0;
+
     case undefined:
     case "help":
     case "--help":
@@ -95,7 +104,7 @@ async function main(argv: string[]): Promise<number> {
         writeFileSync("stack.yaml", TEMPLATE);
         console.log("Wrote stack.yaml");
       }
-      console.log("Next: freeweave keys add <provider> --account <id>, then freeweave plan");
+      console.log("Next: freeweave keys add <provider>, then freeweave status and freeweave plan");
       return 0;
     }
 
