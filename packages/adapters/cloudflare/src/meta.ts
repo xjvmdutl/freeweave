@@ -13,6 +13,9 @@ import type { AdapterMeta } from "@freeweave/core";
  * - R2: 10 GB-month storage, 1M Class A / 10M Class B operations per month
  *   https://developers.cloudflare.com/r2/pricing/ (the page does not say when the month
  *   starts; FreeWeave counts the calendar month in UTC)
+ * - Hyperdrive: 10 configs per account, 100,000 queries/day, reset 00:00 UTC
+ *   https://developers.cloudflare.com/hyperdrive/platform/limits/
+ *   https://developers.cloudflare.com/hyperdrive/platform/pricing/
  *
  * Terms reviewed 2026-12-04 (https://www.cloudflare.com/terms/):
  * - No non-commercial restriction on free services; reselling access is barred (§2.2.1(a)).
@@ -36,6 +39,9 @@ export const meta: AdapterMeta = {
     { key: "d1RowsWritten", unit: "rows", period: "day", limit: 100_000, layers: ["database"] },
     { key: "r2ClassA", unit: "ops", period: "month", limit: 1_000_000, layers: ["storage"] },
     { key: "r2ClassB", unit: "ops", period: "month", limit: 10_000_000, layers: ["storage"] },
+    // A Worker reading an outside Postgres takes one config per database and spends queries on it.
+    { key: "hyperdriveConfigs", unit: "count", period: "none", limit: 10, layers: ["backend"] },
+    { key: "hyperdriveQueries", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
   ],
   limitsVerified: true,
   tos: {
@@ -46,7 +52,7 @@ export const meta: AdapterMeta = {
   },
   usageApi: "official",
   sources: {
-    limits: ["https://developers.cloudflare.com/workers/platform/limits/", "https://developers.cloudflare.com/d1/platform/limits/", "https://developers.cloudflare.com/d1/platform/pricing/", "https://developers.cloudflare.com/r2/pricing/"],
+    limits: ["https://developers.cloudflare.com/workers/platform/limits/", "https://developers.cloudflare.com/d1/platform/limits/", "https://developers.cloudflare.com/d1/platform/pricing/", "https://developers.cloudflare.com/r2/pricing/", "https://developers.cloudflare.com/hyperdrive/platform/limits/", "https://developers.cloudflare.com/hyperdrive/platform/pricing/"],
     terms: ["https://www.cloudflare.com/terms/"],
   },
 };
