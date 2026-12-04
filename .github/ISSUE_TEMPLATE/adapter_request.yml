@@ -1,0 +1,38 @@
+name: New provider adapter
+description: Suggest (or offer to build) support for another free-tier provider
+labels: [adapter]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+      placeholder: e.g. Netlify, Render, Turso, Upstash
+    validations:
+      required: true
+  - type: checkboxes
+    id: layers
+    attributes:
+      label: Layers it would serve
+      options:
+        - label: frontend
+        - label: backend
+        - label: database
+        - label: storage
+  - type: textarea
+    id: limits
+    attributes:
+      label: Free-tier limits
+      description: Link the provider's official pricing or limits page.
+    validations:
+      required: true
+  - type: textarea
+    id: terms
+    attributes:
+      label: Terms of service
+      description: Does the free plan allow commercial use? Any clause about multiple accounts or working around limits? Link the clauses.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to build this adapter (see CONTRIBUTING.md)

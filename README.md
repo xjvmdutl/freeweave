@@ -2,6 +2,11 @@
 
 **Weave free-tier cloud services into one stack — without breaking anyone's terms.**
 
+[![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+English · [한국어](README.ko.md)
+
 Register one account per provider, describe what your app needs in `stack.yaml`, and FreeWeave decides
 where the frontend, backend, database and storage should live based on live quota headroom, region,
 colocation and how reliably each provider reports usage. It then wires the pieces together
@@ -131,7 +136,7 @@ it never makes the placement decision.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The most valuable contributions right now: implementing an adapter,
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. The most valuable contributions right now: implementing an adapter,
 and verifying a provider's free-tier limits and terms (set `limitsVerified` / `tos.reviewedAt`).
 
 ## License
