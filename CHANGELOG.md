@@ -27,7 +27,10 @@ First npm release: `npx freeweave`.
   month (1M / 10M).
 - `freeweave relocate <component> --to <provider>`: dry-run plan for moving a deployed component — steps,
   approval (typed name for data), components to redeploy, and every blocker at once (no key, commercial, quota from
-  live usage, layer/engine, pinned, 30-day ping-pong). Running the move comes next.
+  live usage, layer/engine, pinned, 30-day ping-pong).
+- `relocate --apply` for frontends and backends: create on the target, health-check its url (retried), redeploy
+  the components that read it; the original stays until `--finish` (deletes it, starts the 30-day window);
+  `--rollback` and `--resume` work from any saved step; `up`/`down` wait while a move is under way.
 - Vercel frontend deploys: the static build goes out as a production deployment (only files Vercel lacks are
   uploaded), with the same `/__freeweave/env.json` and `spa:` rewrites as Cloudflare; `down` deletes the project.
 - Workers are bundled with esbuild during `up`: `main:` can point at TypeScript or JavaScript source with npm imports;

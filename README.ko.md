@@ -103,7 +103,17 @@ freeweave relocate db --to neon      # 계획만 출력(dry run), 아무것도 �
 
 배포된 컴포넌트를 다른 서비스로 옮길 때 단계, 승인 방식, 막히는 이유를 한 번에 보여줍니다. 이전은 항상 사람이
 승인하고, 키 없음·상업용 불가·한도 부족(실시간 사용량)·레이어/엔진 미지원·30일 안에 떠난 서비스로 복귀는
-거부합니다. v1은 프론트, 백엔드, Postgres DB를 옮기고, 실제 실행(`--apply`)은 다음 릴리스에 들어갑니다.
+거부합니다.
+
+```bash
+freeweave relocate web --to vercel --apply   # 새 서비스에 생성 → url 확인 → 이걸 읽는 컴포넌트 재배포
+freeweave relocate web --finish              # 원본 삭제, 30일 복귀 금지 시작
+freeweave relocate web --rollback            # 원래대로 되돌리고 새 쪽은 삭제
+freeweave relocate web --resume              # 실패한 단계부터 이어가기
+```
+
+`--finish` 전까지 원본은 건드리지 않고, 단계마다 `.freeweave/state.json`에 저장해서 언제든 이어가거나 되돌릴 수
+있습니다. 이전 중에는 `up`과 `down`이 기다립니다. 지금은 프론트와 백엔드만 옮기고, Postgres DB 이전은 다음 PR입니다.
 
 ## 한눈에 보기: `graph`
 
