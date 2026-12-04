@@ -103,6 +103,11 @@ export interface DeployedDependency {
   provider: string;
   resourceId: string;
   outputs: Outputs;
+  /**
+   * The dependency's secret outputs (connection strings). An adapter may hand them
+   * to its provider, e.g. as a Hyperdrive origin, but never logs or returns them.
+   */
+  secrets?: Outputs;
 }
 
 export interface DeployInput {

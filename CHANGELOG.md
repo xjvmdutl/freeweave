@@ -9,6 +9,8 @@ First npm release: `npx freeweave`.
 - Stateful resources are reused, never recreated; a plan that would move something already deployed stops instead.
 - Database passwords and connection strings are stored in the OS keychain only; `up` refuses to create anything
   if the keychain is unavailable.
+- A Worker that reads a Neon or Supabase database gets a Hyperdrive config bound under the database's name
+  (`env.PG.connectionString`); stale configs are removed on redeploy and with the Worker. `hyperdrive: false` opts out.
 - `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.
 - `freeweave graph`: the stack as provider clusters with live usage bars and its wiring, as a self-contained HTML
   dashboard (`--open`) or a Mermaid flowchart (`--format mermaid`); cross-cloud links are highlighted.

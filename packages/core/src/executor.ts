@@ -201,7 +201,8 @@ async function deployWith(
   const wired: DeployedDependency[] = (dependencies(ctx.stack)[name] ?? []).map((d) => {
     const r = records[d];
     if (!r) throw new Error(`${name} needs ${d}, which is not deployed`);
-    return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs };
+    const secrets = Object.fromEntries([...(secretKeys[d] ?? [])].flatMap((k) => (values[d]?.[k] === undefined ? [] : [[k, values[d]![k]!]])));
+    return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
   return adapter.deploy(
     {

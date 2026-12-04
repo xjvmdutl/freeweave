@@ -2,15 +2,16 @@ import { stackSchema, type DeployInput, type FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
 import { createCloudflareAdapter } from "./adapter.js";
 import { r2LocationHint } from "./deploy.js";
+import { parsePostgresUrl } from "./hyperdrive.js";
 
 type Call = { method: string; url: string; body?: string | FormData | Uint8Array };
 
-function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }) {
+function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }, handlesHyperdrive = false) {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init) => {
     const call = { method: init.method, url, body: init.body };
     calls.push(call);
-    const r = handler(call);
+    const r = call.method === "GET" && /\/hyperdrive\/configs\?/.test(url) && !handlesHyperdrive ? { result: [] } : handler(call);
     const status = r.status ?? 200;
     return { ok: status < 400, status, json: async () => ({ success: status < 400, errors: r.errors ?? [], result: r.result }) };
   };
@@ -142,6 +143,7 @@ describe("cloudflare destroy", () => {
     expect(calls.map((c) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`)).toEqual([
       "DELETE /accounts/acc1/d1/database/d1-uuid",
       "DELETE /accounts/acc1/workers/scripts/p-api",
+      "GET /accounts/acc1/hyperdrive/configs?page=1&per_page=50",
     ]);
     await expect(cf.destroy({ resourceId: "p-files", layer: "storage" }, cred)).rejects.toThrow(/not empty.*run down again/);
   });
@@ -184,5 +186,80 @@ describe("cloudflare worker bundling", () => {
     expect(called).toBe(false);
     const metadata = JSON.parse(await ((calls.find((c) => c.method === "PUT")!.body as FormData).get("metadata") as Blob).text());
     expect(metadata.compatibility_flags).toBeUndefined();
+  });
+});
+
+describe("cloudflare hyperdrive", () => {
+  const pgUrl = "postgresql://postgres.ref:p%40ss@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres";
+  const api = (extra: Partial<DeployInput> = {}, spec: Record<string, unknown> = {}) =>
+    input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js", ...spec }, {
+      env: { DATABASE_URL: pgUrl },
+      secretEnvKeys: ["DATABASE_URL"],
+      dependencies: [{ component: "pg", layer: "database", provider: "supabase", resourceId: "ref", outputs: {}, secrets: { url: pgUrl } }],
+      ...extra,
+    });
+  const metadataOf = async (calls: Call[]) =>
+    JSON.parse(await ((calls.find((c) => c.method === "PUT" && c.url.includes("/workers/scripts/"))!.body as FormData).get("metadata") as Blob).text());
+
+  it("creates a config for an outside Postgres and binds it under the component name", async () => {
+    const { fetch, calls } = fake((c) => {
+      if (c.url.includes("/hyperdrive/configs?")) return { result: [{ id: "other", name: "p-apix--pg" }] };
+      if (c.method === "POST" && c.url.endsWith("/hyperdrive/configs")) return { result: { id: "hd-1", name: "p-api--pg" } };
+      if (c.url.endsWith("/workers/subdomain")) return { result: { subdomain: "junho" } };
+      return { result: {} };
+    }, true);
+    const res = await createCloudflareAdapter({ fetch }).deploy(api(), cred);
+
+    const create = calls.find((c) => c.method === "POST" && c.url.endsWith("/hyperdrive/configs"))!;
+    expect(JSON.parse(create.body as string)).toEqual({
+      name: "p-api--pg",
+      origin: { scheme: "postgresql", host: "aws-0-ap-northeast-2.pooler.supabase.com", port: 5432, database: "postgres", user: "postgres.ref", password: "p@ss" },
+    });
+    expect((await metadataOf(calls)).bindings).toContainEqual({ type: "hyperdrive", name: "PG", id: "hd-1" });
+    expect(res.outputs).toMatchObject({ hyperdrive_PG: "hd-1" });
+    // another Worker's config with a similar name is left alone
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("replaces the origin of an existing config and removes configs for databases it no longer reads", async () => {
+    const { fetch, calls } = fake((c) => {
+      if (c.url.includes("/hyperdrive/configs?")) return { result: [{ id: "hd-1", name: "p-api--pg" }, { id: "hd-old", name: "p-api--legacy" }] };
+      return { result: {} };
+    }, true);
+    await createCloudflareAdapter({ fetch }).deploy(api(), cred);
+    const paths = calls.map((c) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`);
+    expect(paths).toContain("PUT /accounts/acc1/hyperdrive/configs/hd-1");
+    expect(paths.indexOf("DELETE /accounts/acc1/hyperdrive/configs/hd-old")).toBeGreaterThan(paths.findIndex((p) => p.startsWith("PUT /accounts/acc1/workers/scripts/")));
+    expect(paths).not.toContain("DELETE /accounts/acc1/hyperdrive/configs/hd-1");
+  });
+
+  it("keeps the plain connection string when the token cannot use Hyperdrive", async () => {
+    const logs: string[] = [];
+    const { fetch, calls } = fake((c) => (c.url.includes("/hyperdrive/") ? { status: 403, errors: [{ code: 10000, message: "Authentication error" }] } : { result: {} }), true);
+    await createCloudflareAdapter({ fetch }).deploy(api({ log: (m) => logs.push(m) }), cred);
+    const bindings = (await metadataOf(calls)).bindings;
+    expect(bindings).toEqual([{ type: "secret_text", name: "DATABASE_URL", text: pgUrl }]);
+    expect(logs.join("\n")).toMatch(/Hyperdrive skipped.*Hyperdrive Edit/);
+  });
+
+  it("does nothing with hyperdrive: false", async () => {
+    const { fetch, calls } = fake(() => ({ result: {} }), true);
+    await createCloudflareAdapter({ fetch }).deploy(api({}, { hyperdrive: false }), cred);
+    expect(calls.some((c) => c.url.includes("/hyperdrive/"))).toBe(false);
+  });
+
+  it("deletes a Worker's configs with it", async () => {
+    const { fetch, calls } = fake((c) => (c.url.includes("/hyperdrive/configs?") ? { result: [{ id: "hd-1", name: "p-api--pg" }] } : { result: {} }), true);
+    await createCloudflareAdapter({ fetch }).destroy({ resourceId: "p-api", layer: "backend" }, cred);
+    expect(calls.map((c) => c.method + " " + c.url.replace(/^.*\/client\/v4/, "")).at(-1)).toBe("DELETE /accounts/acc1/hyperdrive/configs/hd-1");
+  });
+});
+
+describe("parsePostgresUrl", () => {
+  it("reads the origin and refuses what Hyperdrive cannot take", () => {
+    expect(parsePostgresUrl("postgres://u:pw@[2600::1]/db")).toEqual({ scheme: "postgres", host: "2600::1", port: 5432, database: "db", user: "u", password: "pw" });
+    expect(parsePostgresUrl("mysql://u:pw@h/db")).toBeNull();
+    expect(parsePostgresUrl("postgres://u@h/db")).toBeNull();
+    expect(parsePostgresUrl("not a url")).toBeNull();
   });
 });
