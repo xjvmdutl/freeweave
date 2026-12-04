@@ -47,6 +47,10 @@ importers:
 
   packages/cli:
     dependencies:
+      '@napi-rs/keyring':
+        specifier: ^2.1.2
+        version: 2.1.2
+    devDependencies:
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../adapters/cloudflare
@@ -62,10 +66,6 @@ importers:
       '@freeweave/core':
         specifier: workspace:*
         version: link:../core
-      '@napi-rs/keyring':
-        specifier: ^2.1.2
-        version: 2.1.2
-    devDependencies:
       esbuild:
         specifier: ^0.24.0
         version: 0.24.2
