@@ -1,6 +1,9 @@
 import type { Stack } from "./stack.js";
 import type { Outputs } from "./types.js";
 
+/** Where every adapter publishes a frontend's public env, next to its static files. */
+export const FRONTEND_ENV_PATH = "/__freeweave/env.json";
+
 const REF = /\$\{([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}/g;
 
 /** Every ${component.output} reference inside one value. */

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import type { Credential, DeployInput, DeployResult, FetchLike } from "@freeweave/core";
+import { FRONTEND_ENV_PATH, type Credential, type DeployInput, type DeployResult, type FetchLike } from "@freeweave/core";
 import { CloudflareApiError, CloudflareClient } from "./api.js";
 import { COMPATIBILITY_DATE } from "./deploy.js";
 
 /** Public env for the static site, served next to its files. */
-export const ENV_PATH = "/__freeweave/env.json";
+export const ENV_PATH = FRONTEND_ENV_PATH;
 
 /** Workers Free static-asset limits. */
 export const MAX_FILES = 20_000;

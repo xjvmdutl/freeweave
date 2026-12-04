@@ -3,26 +3,27 @@ import {
   NotImplementedError,
   type AccountIdentity,
   type Credential,
+  type DeployInput,
+  type DeployResult,
   type FetchLike,
+  type Layer,
   type ProviderAdapter,
 } from "@freeweave/core";
+import { deployFrontend, VERCEL_API, vercelApi } from "./frontend.js";
 import { meta } from "./meta.js";
 
-export const VERCEL_API = "https://api.vercel.com";
+export { VERCEL_API };
 
 export interface VercelAdapterOptions {
   fetch?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
 }
 
-/** Vercel: token verify only. No public usage API exists, so quota() stays unimplemented. */
+/** Vercel: token verify and static frontends. No public usage API exists, so quota() stays unimplemented. */
 export function createVercelAdapter(options: VercelAdapterOptions = {}): ProviderAdapter {
-  const notYet = (method: string) => async (): Promise<never> => {
-    throw new NotImplementedError(meta.id, method);
-  };
-
   return {
     meta,
-    implemented: { verify: true, quota: false, deploy: [] },
+    implemented: { verify: true, quota: false, deploy: ["frontend"] },
 
     /** GET /v2/user — the Vercel user is the account. */
     async verify(cred: Credential): Promise<AccountIdentity> {
@@ -33,8 +34,18 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Provide
       return { provider: meta.id, accountId: data.user.id, label: data.user.username ?? data.user.email };
     },
 
-    quota: notYet("quota"),
-    deploy: notYet("deploy"),
-    destroy: notYet("destroy"),
+    async quota(): Promise<never> {
+      throw new NotImplementedError(meta.id, "quota");
+    },
+
+    deploy(input: DeployInput, cred: Credential): Promise<DeployResult> {
+      return deployFrontend(input, cred.token, { fetch: options.fetch, sleep: options.sleep });
+    },
+
+    /** Deleting the project removes its deployments and *.vercel.app aliases. */
+    async destroy({ resourceId, layer }: { resourceId: string; layer: Layer }, cred: Credential): Promise<void> {
+      if (layer !== "frontend") throw new Error(`Vercel cannot destroy ${layer}`);
+      await vercelApi(cred.token, options.fetch)("DELETE", `/v9/projects/${encodeURIComponent(resourceId)}`);
+    },
   };
 }

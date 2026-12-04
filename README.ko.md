@@ -53,7 +53,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Cloudflare | ✓ | Workers 요청 수, D1, R2 | 정적 프론트(Workers static assets), Worker, D1, R2 |
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
-| Vercel | ✓ | 공개 사용량 API 없음 | 예정 |
+| Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
 - 비밀번호와 접속 정보는 OS 키체인에만 저장하고 `state.json`에는 남기지 않습니다.

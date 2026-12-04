@@ -104,7 +104,7 @@ freeweave up                       # shows the plan and each action, asks before
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
-| Vercel | — (planned) | |
+| Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 
 **Frontends** are static builds (`dist:` points at the build folder; `spa: true` serves `index.html` for client-side
 routes). A static build can't read env at runtime, so `up` publishes the frontend's `env` as `/__freeweave/env.json`
@@ -191,7 +191,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
-| `@freeweave/adapter-vercel` | Token verify |
+| `@freeweave/adapter-vercel` | Token verify, static frontend deploy |
 
 ## Roadmap
 
@@ -199,7 +199,7 @@ it never makes the placement decision.
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
-- **next** — frontend deploys (Cloudflare Pages / Vercel), `down`, Gate 1 run on real accounts
+- **next** — Gate 1 run on real accounts, `relocate`
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged
