@@ -30,6 +30,9 @@ An adapter is one package under `packages/adapters/<id>` that exports a `Provide
    connection strings) in `secrets` — it goes to the keychain, never to `state.json` or the terminal.
    List the layers you can deploy in `implemented.deploy`; the executor skips the rest.
 7. Test against a fake `fetch` (see any `*.test.ts` in `packages/adapters`) — CI never calls real APIs.
+8. Add `src/contract.test.ts` (copy one from another adapter). It runs only when `FREEWEAVE_<PROVIDER>_TOKEN`
+   is set: locally with your own throwaway account, and nightly in the API contract workflow
+   (secret `CONTRACT_<PROVIDER>_TOKEN`). Creating resources is gated behind `FREEWEAVE_CONTRACT_WRITE=1`.
 
 ## Ground rules
 
