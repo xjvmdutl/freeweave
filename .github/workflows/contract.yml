@@ -1,0 +1,57 @@
+name: API contract
+
+# Nightly: run each adapter against its real API with a dedicated test account, so a
+# provider changing a response shape shows up before a user hits it. Every provider is
+# optional: a missing secret skips that adapter's tests. Set the repository variable
+# FREEWEAVE_CONTRACT_WRITE=1 to also create and delete throwaway resources
+# (Cloudflare D1 + R2, a Neon project); Supabase and Vercel stay read-only.
+on:
+  schedule:
+    - cron: "41 18 * * *" # 03:41 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: contract
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Run contract tests
+        env:
+          FREEWEAVE_CLOUDFLARE_TOKEN: ${{ secrets.CONTRACT_CLOUDFLARE_TOKEN }}
+          FREEWEAVE_SUPABASE_TOKEN: ${{ secrets.CONTRACT_SUPABASE_TOKEN }}
+          FREEWEAVE_NEON_TOKEN: ${{ secrets.CONTRACT_NEON_TOKEN }}
+          FREEWEAVE_VERCEL_TOKEN: ${{ secrets.CONTRACT_VERCEL_TOKEN }}
+          FREEWEAVE_CONTRACT_WRITE: ${{ vars.FREEWEAVE_CONTRACT_WRITE }}
+        run: pnpm vitest run contract.test
+
+      - name: Open an issue on failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --label contract-failure --state open --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh label create contract-failure --color B60205 --description "Nightly API contract test failed" 2>/dev/null || true
+            gh issue create --label contract-failure \
+              --title "API contract test failed ($(date -u +%F))" \
+              --body "A provider API no longer matches what an adapter expects. Run: $RUN_URL"
+          else
+            num=$(gh issue list --label contract-failure --state open --json number --jq '.[0].number')
+            gh issue comment "$num" --body "Failed again: $RUN_URL"
+          fi
