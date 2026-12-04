@@ -217,6 +217,16 @@ The page is a single self-contained file: no server, no external scripts, no sec
 
 ![FreeWeave graph: a Cloudflare cluster with web, api and files as round nodes, a Supabase cluster with db, quota rings, and a dashed cross-cloud link](docs/graph.png)
 
+## Use it from Claude Code: `mcp`
+
+```bash
+claude mcp add freeweave -- npx -y freeweave mcp
+```
+
+`freeweave mcp` serves `freeweave_status`, `freeweave_plan`, `freeweave_up` and `freeweave_doctor` over stdio, in the
+directory it starts in. Tokens come from the keychain as usual; the tools never see them. `freeweave_up` only previews
+until it is called again with `confirm: true`, so the agent has to show you what it will create first.
+
 ## How placement works
 
 1. **Hard filters** — layer/runtime/engine support, key registered, commercial rule, quota fits, ping-pong rule.
@@ -246,7 +256,7 @@ it never makes the placement decision.
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
 - **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
 - **Gate 1** — deploy the example stack end-to-end on four providers
-- **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
+- **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, stateless auto-relocation, AI agent, adapter kit
 - **Gate 2** — first community adapter merged
 - **v2** — approved database/storage migration, community adapters
 
