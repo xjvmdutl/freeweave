@@ -9,8 +9,13 @@ import type { AdapterMeta } from "@freeweave/core";
  *
  * Terms reviewed 2026-12-04:
  * - https://neon.com/terms-of-service: no commercial-use restriction and no clause on limits.
- * - https://neon.com/docs/security/acceptable-use-policy defers to the Databricks Acceptable Use
- *   Policy, which has NOT been reviewed yet → intent clause kept on (conservative).
+ * - https://neon.com/docs/security/acceptable-use-policy defers to the Databricks AUP
+ *   (https://www.databricks.com/legal/acceptable-use-policy). Item 2(c) forbids using
+ *   "any means to bypass usage limitations" → intent clause. It says nothing about
+ *   commercial use of free plans.
+ * - https://neon.com/docs/security/security-overview ("Abuse of resources"): no use outside
+ *   "the intended resource usage and limits of the applicable Neon plan".
+ * - Multiple accounts: no explicit clause; the one-account guard applies regardless.
  *
  * Regions are not verified.
  */
@@ -27,7 +32,7 @@ export const meta: AdapterMeta = {
   ],
   limitsVerified: true,
   tos: {
-    url: "https://neon.com/terms-of-service",
+    url: "https://www.databricks.com/legal/acceptable-use-policy",
     commercialAllowed: true,
     intentClause: true,
     reviewedAt: "2026-12-04",
