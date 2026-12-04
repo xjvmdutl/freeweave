@@ -26,9 +26,9 @@ jobs:
       FREEWEAVE_PG_TEST_SOURCE: postgresql://postgres:freeweave@localhost:5433/postgres
       FREEWEAVE_PG_TEST_TARGET: postgresql://postgres:freeweave@localhost:5434/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
