@@ -18,6 +18,10 @@ export interface RelocationRun {
   new?: ResourceRecord;
   /** Deployed components that read this one's outputs: redeployed at the switch. */
   redeploy: string[];
+  /** Databases: make the source read-only before copying (default). false = the user stopped writes. */
+  freeze?: boolean;
+  /** The source database was made read-only; --rollback undoes it. */
+  readOnly?: boolean;
 }
 
 /** Secret outputs of one component: the live set, the new resource's, and the old one's after the switch. */
@@ -34,6 +38,12 @@ export interface RelocationIO extends DeployContext {
   addHistory(record: RelocationRecord): Promise<void>;
   /** HTTP status of a GET to the url (health check). */
   check(url: string): Promise<number>;
+  /** Databases: refuse new writes on the source (old) database. */
+  freezeSource?(run: RelocationRun): Promise<void>;
+  /** Databases: allow writes on the source again (rollback). */
+  unfreezeSource?(run: RelocationRun): Promise<void>;
+  /** Databases: copy the source into the new database and compare row counts; throws on a mismatch. */
+  copyData?(run: RelocationRun): Promise<{ tables: number; rows: number }>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }
@@ -70,9 +80,8 @@ export async function advanceRelocation(start: RelocationRun, io: RelocationIO):
   const name = run.component;
 
   if (run.stage === "started") {
-    if (run.layer === "database" || run.layer === "storage") {
-      throw new RelocationError(`moving ${run.layer} data is not available yet`, run);
-    }
+    if (run.layer === "storage") throw new RelocationError("moving storage objects is not available yet", run);
+    if (run.layer === "database" && !io.copyData) throw new RelocationError("no way to copy database data here", run);
     const target = io.adapters.find((a) => a.meta.id === run.to);
     io.log(`Creating ${name} on ${target?.meta.displayName ?? run.to}…`);
     const result = await deployComponent(io, name, run.to, io.records(), (c) => io.loadSecrets(c, "current"));
@@ -82,6 +91,28 @@ export async function advanceRelocation(start: RelocationRun, io: RelocationIO):
       stage: "created",
       new: { provider: run.to, layer: run.layer, resourceId: result.resourceId, outputs: result.outputs, at: iso(io) },
     });
+  }
+
+  if (run.stage === "created" && run.layer === "database") {
+    if (run.freeze !== false && !run.readOnly) {
+      io.log(`Making ${name} on ${run.from} read-only…`);
+      try {
+        await io.freezeSource!(run);
+      } catch (e) {
+        throw new RelocationError(
+          `could not make the source read-only (${e instanceof Error ? e.message : String(e)}). ` +
+            "Stop every app that writes to it, then run --resume --no-freeze",
+          run,
+        );
+      }
+      await save({ ...run, readOnly: true });
+    }
+    io.log(`Copying ${name}…`);
+    const { tables, rows } = await io.copyData!(run).catch((e: Error) => {
+      throw new RelocationError(e.message, run);
+    });
+    io.log(`${tables} table(s), ${rows} row(s) copied; counts match`);
+    await save({ ...run, stage: "verified" });
   }
 
   if (run.stage === "created") {
@@ -160,8 +191,13 @@ export async function finishRelocation(run: RelocationRun, io: RelocationIO): Pr
   return { deleted };
 }
 
-/** --rollback: back to the original. The original was never touched, so nothing is lost. */
-export async function rollbackRelocation(run: RelocationRun, io: RelocationIO): Promise<void> {
+/** --rollback: back to the original. The original's data was never changed, so nothing is lost. */
+export async function rollbackRelocation(start: RelocationRun, io: RelocationIO): Promise<void> {
+  let run = start;
+  const save = async (next: RelocationRun) => {
+    run = next;
+    await io.saveRun(run);
+  };
   const name = run.component;
   if (run.stage === "switched") {
     await io.saveSecrets(name, "next", await io.loadSecrets(name, "current"));
@@ -169,7 +205,12 @@ export async function rollbackRelocation(run: RelocationRun, io: RelocationIO): 
     await io.dropSecrets(name, "previous");
     await io.setRecord(name, run.old);
     await redeployDependents(run, io);
-    await io.saveRun({ ...run, stage: "created" });
+    await save({ ...run, stage: "created" });
+  }
+  if (run.readOnly) {
+    io.log(`Allowing writes on ${name} at ${run.from} again…`);
+    await io.unfreezeSource!(run);
+    await save({ ...run, readOnly: false });
   }
   if (run.new) {
     const target = io.adapters.find((a) => a.meta.id === run.to)!;

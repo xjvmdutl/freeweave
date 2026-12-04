@@ -113,7 +113,12 @@ freeweave relocate web --resume              # 실패한 단계부터 이어가�
 ```
 
 `--finish` 전까지 원본은 건드리지 않고, 단계마다 `.freeweave/state.json`에 저장해서 언제든 이어가거나 되돌릴 수
-있습니다. 이전 중에는 `up`과 `down`이 기다립니다. 지금은 프론트와 백엔드만 옮기고, Postgres DB 이전은 다음 PR입니다.
+있습니다. 이전 중에는 `up`과 `down`이 기다립니다.
+
+**Postgres DB**도 옮깁니다. 컴포넌트 이름을 입력해 승인하면 원본을 읽기 전용으로 바꾸고, `pg_dump` → `pg_restore`로
+복사한 뒤 테이블별 행 수가 같을 때만 백엔드를 새 DB로 연결합니다. Supabase에서는 `public` 스키마만 옮기고,
+`--rollback`하면 원본에 다시 쓸 수 있습니다. PostgreSQL 클라이언트 도구(`brew install libpq`)가 필요합니다.
+원본을 읽기 전용으로 못 바꾸면(DB 소유자가 아님) 앱 쓰기를 멈춘 뒤 `--resume --no-freeze`로 이어가세요.
 
 ## 한눈에 보기: `graph`
 

@@ -21,6 +21,7 @@ import {
 } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { listFilesUnder } from "./files.js";
+import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, saveState, type State } from "./state.js";
 import { collectSnapshots } from "./status.js";
@@ -37,14 +38,18 @@ export interface RelocateDeps {
   /** HTTP status of a GET (health check). Defaults to fetch. */
   check?: (url: string) => Promise<number>;
   sleep?: (ms: number) => Promise<void>;
+  /** Runs pg_dump / pg_restore / psql. Defaults to the installed client tools. */
+  pg?: Exec;
   log?: (s: string) => void;
   error?: (s: string) => void;
 }
 
 const USAGE = `Usage:
   freeweave relocate <component> --to <provider> [--offline]   plan only (dry run)
-  freeweave relocate <component> --to <provider> --apply [--yes]
-  freeweave relocate <component> --resume | --rollback | --finish [--yes]`;
+  freeweave relocate <component> --to <provider> --apply [--yes] [--no-freeze]
+  freeweave relocate <component> --resume [--no-freeze] | --rollback | --finish [--yes]
+
+  --no-freeze   databases: do not make the source read-only (you stopped writes yourself)`;
 
 /** Human-readable relocation plan. */
 export function renderRelocation(p: RelocationPlan, names: (id: string) => string): string {
@@ -95,6 +100,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       rollback: { type: "boolean" },
       finish: { type: "boolean" },
       yes: { type: "boolean", short: "y" },
+      "no-freeze": { type: "boolean" },
     },
   });
   const [component] = positionals;
@@ -111,11 +117,12 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
 
   // --resume / --rollback / --finish work on the saved run.
   if (values.resume || values.rollback || values.finish) {
-    const run = state.relocations[component];
-    if (!run) {
+    const saved = state.relocations[component];
+    if (!saved) {
       error(`No relocation of ${component} is under way.`);
       return 1;
     }
+    const run: RelocationRun = values["no-freeze"] ? { ...saved, freeze: false } : saved;
     const io = await makeIO(stack, file, state, run, deps);
     if (typeof io === "string") return fail(error, io);
     if (values.finish) {
@@ -167,20 +174,30 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
     log(`Dry run: nothing changed. Run it with \`freeweave relocate ${component} --to ${to} --apply\`.`);
     return 0;
   }
-  if (result.layer === "database" || result.layer === "storage") {
-    error(`Moving ${result.layer} data lands in the next release; only frontends and backends can be moved now.`);
-    return 1;
-  }
   const others = Object.keys(state.relocations).filter((c) => c !== component);
   if (others.length) {
     error(`Finish the relocation of ${others.join(", ")} first (--finish or --rollback).`);
     return 1;
   }
 
-  const run = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
+  const started = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
+  const run: RelocationRun = values["no-freeze"] ? { ...started, freeze: false } : started;
   const io = await makeIO(stack, file, state, run, deps);
   if (typeof io === "string") return fail(error, io);
-  if (!(await approve(deps, values.yes, `Create ${component} on ${names(to)} and switch to it? The original stays until --finish. [y/N] `))) {
+  if (run.layer === "database") {
+    // The copy needs the client tools and the source's address before anything is created.
+    const source = (await io.loadSecrets(component, "current")).url;
+    if (!source) return fail(error, `No connection string for ${component} in the keychain; cannot copy its data.`);
+    try {
+      await checkTools(deps.pg ?? execTool, source);
+    } catch (e) {
+      return fail(error, e instanceof Error ? e.message : String(e));
+    }
+    const what = run.freeze === false ? "copy its data" : `make it read-only on ${names(run.from)} and copy its data`;
+    if (!(await approveTyped(deps, values.yes, component, `Type "${component}" to ${what} to ${names(to)} (the original is kept until --finish): `))) {
+      return cancelled(log);
+    }
+  } else if (!(await approve(deps, values.yes, `Create ${component} on ${names(to)} and switch to it? The original stays until --finish. [y/N] `))) {
     return cancelled(log);
   }
   await io.saveRun(run);
@@ -231,6 +248,16 @@ async function approve(deps: RelocateDeps, yes: boolean | undefined, question: s
   return /^y(es)?$/i.test((await deps.ask(question)).trim());
 }
 
+/** Data moves: the component's name typed, like `down` for data. --yes counts for scripts. */
+async function approveTyped(deps: RelocateDeps, yes: boolean | undefined, name: string, question: string): Promise<boolean> {
+  if (yes) return true;
+  if (!deps.ask) {
+    (deps.error ?? console.error)("Not interactive: re-run with --yes.");
+    return false;
+  }
+  return (await deps.ask(question)).trim() === name;
+}
+
 const cancelled = (log: (s: string) => void) => {
   log("Cancelled. Nothing changed.");
   return 1;
@@ -264,6 +291,13 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
 
   const baseDir = dirname(file);
   let stage: string = run.stage;
+  const pg = deps.pg ?? execTool;
+  const secretUrl = async (c: string, slot: SecretSlot) => {
+    const raw = await deps.store.get(slotKey(stack.project, c, slot));
+    const url = raw ? (JSON.parse(raw) as Outputs).url : undefined;
+    if (!url) throw new Error(`no ${slot === "next" ? "new" : "current"} connection string for ${c} in the keychain`);
+    return url;
+  };
   const persist = () => saveState(deps.cwd, state);
   return {
     stack,
@@ -309,6 +343,13 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
       persist();
     },
     check: deps.check ?? (async (url) => (await fetch(url, { method: "GET" })).status),
+    freezeSource: async (r) => freeze(pg, await secretUrl(r.component, "current")),
+    unfreezeSource: async (r) => unfreeze(pg, await secretUrl(r.component, "current")),
+    copyData: async (r) =>
+      copyDatabase(pg, await secretUrl(r.component, "current"), await secretUrl(r.component, "next"), {
+        // Supabase keeps auth/storage/realtime in their own schemas; only the app's tables move.
+        schemas: r.from === "supabase" ? ["public"] : undefined,
+      }),
     sleep: deps.sleep,
     now: deps.now ? () => deps.now! : undefined,
     stage: () => stage,
