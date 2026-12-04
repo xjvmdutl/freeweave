@@ -24,6 +24,8 @@ const componentSchema = z.discriminatedUnion("layer", [
     main: z.string().optional(),
     /** Bundle `main` and its imports with esbuild before uploading. false = upload the file as it is. */
     bundle: z.boolean().default(true),
+    /** On Cloudflare, reach an outside Postgres through Hyperdrive (pooled, bound as env.<DB>). */
+    hyperdrive: z.boolean().default(true),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

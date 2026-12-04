@@ -119,7 +119,7 @@ describe("apply", () => {
     expect(apiInput.env).toEqual({ DATABASE_URL: "postgres://u:pw@db.example/app", DB_HOST: "db.example" });
     expect(apiInput.secretEnvKeys).toEqual(["DATABASE_URL"]);
     expect(apiInput.dependencies).toEqual([
-      { component: "db", layer: "database", provider: "pg", resourceId: "pg-db-1", outputs: { host: "db.example" } },
+      { component: "db", layer: "database", provider: "pg", resourceId: "pg-db-1", outputs: { host: "db.example" }, secrets: { url: "postgres://u:pw@db.example/app" } },
     ]);
     expect(apiInput.resourceName).toBe("my-app-api");
     // Secrets go to onDeployed separately; the record never holds them.

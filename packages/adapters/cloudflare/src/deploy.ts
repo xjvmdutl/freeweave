@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { Credential, DeployInput, DeployResult } from "@freeweave/core";
 import { CloudflareApiError, type CloudflareClient } from "./api.js";
+import { deleteHyperdrive, hyperdriveName, listHyperdrives, parsePostgresUrl, upsertHyperdrive } from "./hyperdrive.js";
 
 /** Workers runtime date the uploaded module targets. Bump deliberately. */
 export const COMPATIBILITY_DATE = "2026-11-01";
@@ -24,7 +25,8 @@ type Binding =
   | { type: "plain_text"; name: string; text: string }
   | { type: "secret_text"; name: string; text: string }
   | { type: "d1"; name: string; database_id: string }
-  | { type: "r2_bucket"; name: string; bucket_name: string };
+  | { type: "r2_bucket"; name: string; bucket_name: string }
+  | { type: "hyperdrive"; name: string; id: string };
 
 /** D1 database. D1 has no network URL: Workers reach it through a binding named after the component. */
 export async function deployD1(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
@@ -62,7 +64,8 @@ export async function deployR2(api: CloudflareClient, input: DeployInput, cred: 
 /**
  * Worker from a pre-built ES module (spec.main). env becomes plain_text bindings,
  * secret-derived env becomes secret_text, and Cloudflare-hosted dependencies are
- * bound natively (D1 → d1, R2 → r2_bucket). Re-running uploads a new version.
+ * bound natively (D1 → d1, R2 → r2_bucket). An outside Postgres (Neon, Supabase)
+ * goes through Hyperdrive unless spec.hyperdrive is false. Re-running uploads a new version.
  */
 export async function deployWorker(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
   if (input.spec.layer !== "backend") throw new Error("deployWorker only handles backends");
@@ -91,6 +94,7 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     if (dep.layer === "database") bindings.push({ type: "d1", name, database_id: dep.resourceId });
     if (dep.layer === "storage") bindings.push({ type: "r2_bucket", name, bucket_name: dep.resourceId });
   }
+  const hyperdrives = input.spec.hyperdrive ? await bindHyperdrives(api, input, cred.accountId!, bindings) : null;
 
   const form = new FormData();
   form.append(
@@ -113,9 +117,11 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
   const accountPath = `/accounts/${cred.accountId}/workers`;
   await api.put(`${accountPath}/scripts/${input.resourceName}`, form);
   input.log(`Worker ${input.resourceName} uploaded (${bindings.length} bindings)`);
+  if (hyperdrives) await removeStaleHyperdrives(api, input, cred.accountId!, hyperdrives);
 
   // Expose it on workers.dev so other components can call it.
   const outputs: Record<string, string> = { script: input.resourceName };
+  for (const [component, id] of Object.entries(hyperdrives?.bound ?? {})) outputs[`hyperdrive_${bindingName(component)}`] = id;
   try {
     const { subdomain } = await api.get<{ subdomain: string }>(`${accountPath}/subdomain`);
     await api.post(`${accountPath}/scripts/${input.resourceName}/subdomain`, { enabled: true });
@@ -125,4 +131,64 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     input.log("no workers.dev subdomain on this account yet — open Workers & Pages once in the dashboard to create one");
   }
   return { resourceId: input.resourceName, outputs, secrets: {} };
+}
+
+/**
+ * One Hyperdrive config per outside Postgres the Worker reads. A failure (token
+ * without Hyperdrive Edit, the 10-config limit) is logged and the Worker keeps
+ * its plain connection string, so a deploy never breaks over the pool.
+ */
+async function bindHyperdrives(
+  api: CloudflareClient,
+  input: DeployInput,
+  accountId: string,
+  bindings: Binding[],
+): Promise<{ bound: Record<string, string>; existing: { id: string; name: string }[] } | null> {
+  const targets = input.dependencies.filter((d) => d.provider !== "cloudflare" && d.layer === "database");
+  let existing: { id: string; name: string }[];
+  try {
+    existing = await listHyperdrives(api, accountId, input.resourceName);
+  } catch (e) {
+    if (!(e instanceof CloudflareApiError)) throw e;
+    if (targets.length > 0) input.log(`Hyperdrive skipped: ${e.message} (the token needs Hyperdrive Edit)`);
+    return null;
+  }
+  const bound: Record<string, string> = {};
+  for (const dep of targets) {
+    const origin = parsePostgresUrl(dep.secrets?.url ?? "");
+    if (!origin) continue;
+    const name = bindingName(dep.component);
+    if (bindings.some((b) => b.name === name)) {
+      throw new Error(`Binding ${name} for ${dep.component} clashes with an env variable of the same name.`);
+    }
+    try {
+      const id = await upsertHyperdrive(api, accountId, hyperdriveName(input.resourceName, dep.component), origin, existing);
+      bindings.push({ type: "hyperdrive", name, id });
+      bound[dep.component] = id;
+      input.log(`Hyperdrive ${name} → ${dep.component} (${origin.host})`);
+    } catch (e) {
+      if (!(e instanceof CloudflareApiError)) throw e;
+      input.log(`Hyperdrive for ${dep.component} skipped: ${e.message}`);
+    }
+  }
+  return { bound, existing };
+}
+
+/** Configs this Worker made for databases it no longer reads. Runs after the upload drops their bindings. */
+async function removeStaleHyperdrives(
+  api: CloudflareClient,
+  input: DeployInput,
+  accountId: string,
+  hyperdrives: { bound: Record<string, string>; existing: { id: string; name: string }[] },
+): Promise<void> {
+  const keep = new Set(Object.values(hyperdrives.bound));
+  for (const c of hyperdrives.existing.filter((c) => !keep.has(c.id))) {
+    try {
+      await deleteHyperdrive(api, accountId, c.id);
+      input.log(`Hyperdrive ${c.name} removed`);
+    } catch (e) {
+      if (!(e instanceof CloudflareApiError)) throw e;
+      input.log(`could not remove Hyperdrive ${c.name}: ${e.message}`);
+    }
+  }
 }

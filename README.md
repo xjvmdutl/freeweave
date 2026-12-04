@@ -102,7 +102,7 @@ freeweave up                       # shows the plan and each action, asks before
 
 | Provider | Deploys | Outputs (`${component.output}`) |
 | --- | --- | --- |
-| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
+| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
@@ -114,6 +114,10 @@ secret (a database URL, a password) is refused; pass those through a backend.
 
 A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
 Cloudflare-hosted dependencies named after the component: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).
+A Neon or Supabase database goes through [Hyperdrive](https://developers.cloudflare.com/hyperdrive/), Cloudflare's
+connection pool: `pg` → `env.PG.connectionString`. The free plan allows 10 Hyperdrive configs per account and 100,000
+queries a day. This needs *Hyperdrive: Edit* on the deploy token; without it the Worker keeps the plain connection
+string from `env`. `hyperdrive: false` on the backend turns it off.
 
 ## Clean up with `down`
 

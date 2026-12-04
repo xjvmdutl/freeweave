@@ -9,6 +9,7 @@ import {
 import { CloudflareApiError, CloudflareClient, type FetchLike } from "./api.js";
 import { deployD1, deployR2, deployWorker } from "./deploy.js";
 import { deployFrontend } from "./frontend.js";
+import { deleteHyperdrive, listHyperdrives } from "./hyperdrive.js";
 import { meta } from "./meta.js";
 
 export class AccountSelectionError extends Error {
@@ -235,7 +236,17 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       try {
         if (resource.layer === "database") await api.request("DELETE", `${base}/d1/database/${resource.resourceId}`);
         else if (resource.layer === "storage") await api.request("DELETE", `${base}/r2/buckets/${resource.resourceId}`);
-        else await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}`);
+        else {
+          await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}`);
+          if (resource.layer === "backend") {
+            // A token without Hyperdrive access could not have made any configs.
+            const configs = await listHyperdrives(api, cred.accountId, resource.resourceId).catch((e: unknown) => {
+              if (e instanceof CloudflareApiError && (e.status === 401 || e.status === 403)) return [];
+              throw e;
+            });
+            for (const c of configs) await deleteHyperdrive(api, cred.accountId, c.id);
+          }
+        }
       } catch (e) {
         if (e instanceof CloudflareApiError && resource.layer === "storage" && /not empty/i.test(e.message)) {
           throw new Error(`R2 bucket ${resource.resourceId} is not empty. Empty it in the dashboard (or with rclone/wrangler) and run down again.`);
