@@ -19,6 +19,12 @@ export interface QuotaDef {
    * only the component's own expected usage counts against it.
    */
   scope?: "account" | "resource";
+  /**
+   * Each new component of these layers takes this much of the quota just by
+   * existing, e.g. one of Supabase's two free projects per database. A component
+   * already deployed on the provider is counted in live usage, not again.
+   */
+  perComponent?: number;
 }
 
 /** Terms-of-service facts the planner enforces. */

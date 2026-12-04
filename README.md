@@ -89,6 +89,8 @@ freeweave up                       # shows the plan and each action, asks before
 
 `up` deploys in dependency order and wires outputs into the next component's env:
 
+- **Plans on real usage.** `up` reads live usage first (`--offline` to skip), so a provider that is already full —
+  e.g. Supabase with both free projects in use — is not chosen for a new database.
 - **Stateful resources are never recreated.** A database or bucket that already exists is reused on every later run;
   only code (Worker backends) is redeployed.
 - **No silent moves.** If the plan now prefers another provider for something already deployed, `up` stops and

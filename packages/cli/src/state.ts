@@ -30,3 +30,7 @@ export function saveState(cwd: string, state: State): void {
   mkdirSync(stateDir(cwd), { recursive: true });
   writeFileSync(statePath(cwd), JSON.stringify(state, null, 2) + "\n");
 }
+
+/** component → provider it is deployed on, for the planner. */
+export const deployedMap = (state: State): Record<string, string> =>
+  Object.fromEntries(Object.entries(state.resources).map(([c, r]) => [c, r.provider]));

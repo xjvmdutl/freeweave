@@ -52,6 +52,8 @@ export interface PlanInput {
   history?: readonly RelocationRecord[];
   /** Providers to exclude for specific components, e.g. the one being relocated away from. */
   exclude?: Readonly<Record<string, readonly string[]>>;
+  /** component → provider it is already deployed on (from state.json). */
+  deployed?: Readonly<Record<string, string>>;
   now?: Date;
 }
 
@@ -88,7 +90,7 @@ export function plan(input: PlanInput): PlanResult {
     const spec = stack.components[name]!;
     const expected = expectedUsageOf(spec);
     const rejected: { provider: string; reason: string }[] = [];
-    const eligible: { meta: AdapterMeta; candidate: Candidate; minHeadroom: number }[] = [];
+    const eligible: { meta: AdapterMeta; candidate: Candidate; minHeadroom: number; usage: Record<string, number> }[] = [];
 
     const pool = spec.pin ? adapters.filter((a) => a.id === spec.pin) : adapters;
     if (spec.pin && pool.length === 0) {
@@ -107,9 +109,10 @@ export function plan(input: PlanInput): PlanResult {
         continue;
       }
 
-      const headroom = headroomOf(meta, spec.layer, expected, snapshots[meta.id], planned[meta.id] ?? {});
+      const usage = withPerComponent(meta, spec.layer, expected, input.deployed?.[name] === meta.id);
+      const { headroom, tightest } = headroomDetail(meta, spec.layer, usage, snapshots[meta.id], planned[meta.id] ?? {});
       if (headroom < 0) {
-        rejected.push({ provider: meta.id, reason: "not enough free-tier quota left" });
+        rejected.push({ provider: meta.id, reason: `not enough free-tier quota left (${tightest})` });
         continue;
       }
 
@@ -124,7 +127,7 @@ export function plan(input: PlanInput): PlanResult {
         weights.latency * breakdown.latency +
         weights.colocation * breakdown.colocation +
         weights.reliability * breakdown.reliability;
-      eligible.push({ meta, candidate: { provider: meta.id, score, breakdown }, minHeadroom: headroom });
+      eligible.push({ meta, candidate: { provider: meta.id, score, breakdown }, minHeadroom: headroom, usage });
     }
 
     if (eligible.length === 0) {
@@ -146,7 +149,7 @@ export function plan(input: PlanInput): PlanResult {
 
     // Commit this placement's expected usage so later components see it.
     const committed = (planned[best.meta.id] ??= {});
-    for (const [k, v] of Object.entries(expected)) committed[k] = (committed[k] ?? 0) + v;
+    for (const [k, v] of Object.entries(best.usage)) committed[k] = (committed[k] ?? 0) + v;
     placedOn[name] = best.meta;
 
     result.placements.push({
@@ -176,10 +179,57 @@ function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string | null 
   return null;
 }
 
+/** Expected usage plus what a new component takes just by existing on this provider. */
+function withPerComponent(meta: AdapterMeta, layer: Layer, expected: Readonly<Record<string, number>>, alreadyHere: boolean): Record<string, number> {
+  const usage = { ...expected };
+  if (alreadyHere) return usage;
+  for (const q of meta.quotas) {
+    if (q.perComponent && (!q.layers || q.layers.includes(layer))) usage[q.key] = (usage[q.key] ?? 0) + q.perComponent;
+  }
+  return usage;
+}
+
 /**
- * 1 − the tightest quota's projected usage ratio for this layer.
- * Negative means the component would not fit.
+ * 1 − the tightest quota's projected usage ratio for this layer, and which quota
+ * that is ("activeProjects 3/2"). Negative headroom means the component would not fit.
  */
+export function headroomDetail(
+  meta: AdapterMeta,
+  layer: Layer,
+  expected: Readonly<Record<string, number>>,
+  snapshot: QuotaSnapshot | undefined,
+  alreadyPlanned: Readonly<Record<string, number>>,
+): { headroom: number; tightest: string } {
+  const quotas = meta.quotas.filter((q) => !q.layers || q.layers.includes(layer));
+  let worst = -Infinity;
+  let tightest = "";
+  const fmt = (n: number) => String(Math.round(n * 100) / 100);
+  for (const q of quotas) {
+    const own = expected[q.key] ?? 0;
+    let ratio: number;
+    let label: string;
+    if (q.scope === "resource") {
+      // Per-resource cap: only this component's own size counts.
+      if (q.limit <= 0) continue;
+      ratio = own / q.limit;
+      label = `${q.key} ${fmt(own)}/${fmt(q.limit)} ${q.unit} per resource`;
+    } else {
+      const live = snapshot?.usages.find((u) => u.key === q.key);
+      const limit = live?.limit ?? q.limit;
+      if (limit <= 0) continue;
+      const used = (live?.used ?? 0) + (alreadyPlanned[q.key] ?? 0) + own;
+      ratio = used / limit;
+      label = `${q.key} ${fmt(used)}/${fmt(limit)}`;
+    }
+    if (ratio > worst) {
+      worst = ratio;
+      tightest = label;
+    }
+  }
+  return { headroom: 1 - Math.max(0, worst), tightest };
+}
+
+/** 1 − the tightest quota's projected usage ratio for this layer. Negative = would not fit. */
 export function headroomOf(
   meta: AdapterMeta,
   layer: Layer,
@@ -187,23 +237,7 @@ export function headroomOf(
   snapshot: QuotaSnapshot | undefined,
   alreadyPlanned: Readonly<Record<string, number>>,
 ): number {
-  const quotas = meta.quotas.filter((q) => !q.layers || q.layers.includes(layer));
-  if (quotas.length === 0) return 1;
-  let worst = 0;
-  for (const q of quotas) {
-    const own = expected[q.key] ?? 0;
-    if (q.scope === "resource") {
-      // Per-resource cap: only this component's own size counts.
-      if (q.limit > 0) worst = Math.max(worst, own / q.limit);
-      continue;
-    }
-    const live = snapshot?.usages.find((u) => u.key === q.key);
-    const limit = live?.limit ?? q.limit;
-    if (limit <= 0) continue;
-    const used = (live?.used ?? 0) + (alreadyPlanned[q.key] ?? 0) + own;
-    worst = Math.max(worst, used / limit);
-  }
-  return 1 - worst;
+  return headroomDetail(meta, layer, expected, snapshot, alreadyPlanned).headroom;
 }
 
 /** 1 for a matching region or a global edge, 0.6 same continent, 0.2 otherwise. */

@@ -7,7 +7,7 @@ import { adapters, metas } from "./adapters.js";
 import { renderPlan, table } from "./format.js";
 import { keysCommand } from "./keys.js";
 import { KeychainStore } from "./secrets.js";
-import { loadState, saveState } from "./state.js";
+import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
 import { graphCommand } from "./graph/command.js";
@@ -30,7 +30,7 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
-  freeweave up [-f stack.yaml] [--live] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--yes]
                                           Create databases/storage/backends and wire them together
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
@@ -175,7 +175,7 @@ async function main(argv: string[]): Promise<number> {
         snapshots = live.snapshots;
         for (const p of live.problems) console.log(`- ${p}`);
       }
-      const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history });
+      const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) });
       console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true));
