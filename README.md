@@ -107,6 +107,19 @@ freeweave up                       # shows the plan and each action, asks before
 A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
 Cloudflare-hosted dependencies named after the component: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).
 
+## Clean up with `down`
+
+```bash
+freeweave down                     # everything up created, dependents first
+freeweave down api                 # one component
+freeweave down --keep-data         # code only; databases and buckets stay
+freeweave down --yes --delete-data # non-interactive, including data
+```
+
+Deleting a database or bucket asks you to type the project name. `down` warns when a component that stays still
+uses one being deleted, removes each deleted resource from `state.json` and its secrets from the keychain, and stops at
+the first failure. R2 buckets must be empty before Cloudflare lets them go.
+
 ## See your stack: `graph`
 
 ```bash

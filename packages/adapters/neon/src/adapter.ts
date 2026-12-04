@@ -29,9 +29,6 @@ export interface NeonAdapterOptions {
 export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAdapter {
   const now = options.now ?? (() => new Date());
   const api = (cred: Credential) => jsonClient({ provider: "Neon", baseUrl: NEON_API, token: cred.token, fetch: options.fetch });
-  const notYet = (method: string) => async (): Promise<never> => {
-    throw new NotImplementedError(meta.id, method);
-  };
 
   /** All projects the key can see: personal ones plus each organization's, de-duplicated. */
   async function listProjects(cred: Credential): Promise<NeonProject[]> {
@@ -126,7 +123,10 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
       input.log(`Neon project ${data.project.id} created in ${data.project.region_id}`);
       return { resourceId: data.project.id, outputs: { projectId: data.project.id, region: data.project.region_id }, secrets: { url } };
     },
-    destroy: notYet("destroy"),
+    /** Deletes the whole Neon project (all its branches and data). */
+    async destroy(resource, cred) {
+      await api(cred).del(`/projects/${encodeURIComponent(resource.resourceId)}`);
+    },
   };
 }
 

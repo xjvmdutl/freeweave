@@ -46,9 +46,6 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions = {}): Pro
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const readyTimeoutMs = options.readyTimeoutMs ?? 6 * 60_000;
   const api = (cred: Credential) => jsonClient({ provider: "Supabase", baseUrl: SUPABASE_API, token: cred.token, fetch: options.fetch });
-  const notYet = (method: string) => async (): Promise<never> => {
-    throw new NotImplementedError(meta.id, method);
-  };
 
   return {
     meta,
@@ -150,7 +147,10 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions = {}): Pro
         secrets: { url: pooler ?? directUrl, directUrl, password },
       };
     },
-    destroy: notYet("destroy"),
+    /** Deletes the whole Supabase project (database, storage, auth). */
+    async destroy(resource, cred) {
+      await api(cred).del(`/v1/projects/${encodeURIComponent(resource.resourceId)}`);
+    },
   };
 }
 

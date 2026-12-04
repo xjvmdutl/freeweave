@@ -201,3 +201,44 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
 
   return { ok: !failed, results };
 }
+
+export interface DestroyTarget {
+  component: string;
+  record: ResourceRecord;
+  /** Holds data: a database or a bucket. Deleting it loses that data. */
+  stateful: boolean;
+  /** Deployed components that stay and still reference this one. */
+  dependents: string[];
+}
+
+/**
+ * What `down` would delete, dependents before what they depend on.
+ * Components no longer in stack.yaml (orphans) go first. Pure.
+ */
+export function planDestroy(
+  stack: Stack,
+  resources: Readonly<Record<string, ResourceRecord>>,
+  options: { only?: readonly string[]; keepData?: boolean } = {},
+): { targets: DestroyTarget[]; skipped: { component: string; reason: string }[] } {
+  const skipped: { component: string; reason: string }[] = [];
+  const wanted = new Set<string>();
+  for (const name of options.only ?? Object.keys(resources)) {
+    const record = resources[name];
+    if (!record) skipped.push({ component: name, reason: "not deployed" });
+    else if (options.keepData && STATEFUL.has(record.layer)) skipped.push({ component: name, reason: "kept (--keep-data)" });
+    else wanted.add(name);
+  }
+
+  const inStack = (n: string) => n in stack.components;
+  const deps = dependencies(stack);
+  const order = [
+    ...[...wanted].filter((n) => !inStack(n)).sort(),
+    ...deployOrder(stack).reverse().filter((n) => wanted.has(n)),
+  ];
+  const targets = order.map((name) => {
+    const record = resources[name]!;
+    const dependents = Object.keys(resources).filter((other) => !wanted.has(other) && (deps[other] ?? []).includes(name));
+    return { component: name, record, stateful: STATEFUL.has(record.layer), dependents };
+  });
+  return { targets, skipped };
+}

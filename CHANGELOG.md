@@ -14,6 +14,8 @@ First npm release: `npx freeweave`.
   dashboard (`--open`) or a Mermaid flowchart (`--format mermaid`); cross-cloud links are highlighted.
 - Supabase `url` is the shared-pooler address from the Management API, which works over IPv4; the direct address
   (IPv6-only on the free plan) is kept as `directUrl`. A project that boots slowly is recorded instead of orphaned.
+- `freeweave down`: deletes what `up` created (D1, R2, Workers, Neon and Supabase projects), dependents first;
+  data needs the project name typed, or `--yes --delete-data`; `--keep-data` deletes code only.
 - `freeweave --version`.
 
 ## 0.3.0

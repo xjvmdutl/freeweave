@@ -129,3 +129,19 @@ describe("r2LocationHint", () => {
     expect(r2LocationHint(undefined)).toBeUndefined();
   });
 });
+
+describe("cloudflare destroy", () => {
+  it("deletes by layer, and explains a non-empty bucket", async () => {
+    const { fetch, calls } = fake((c) =>
+      c.url.includes("/r2/buckets/") ? { status: 409, errors: [{ code: 10008, message: "The bucket you tried to delete is not empty" }] } : { result: {} },
+    );
+    const cf = createCloudflareAdapter({ fetch });
+    await cf.destroy({ resourceId: "d1-uuid", layer: "database" }, cred);
+    await cf.destroy({ resourceId: "p-api", layer: "backend" }, cred);
+    expect(calls.map((c) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`)).toEqual([
+      "DELETE /accounts/acc1/d1/database/d1-uuid",
+      "DELETE /accounts/acc1/workers/scripts/p-api",
+    ]);
+    await expect(cf.destroy({ resourceId: "p-files", layer: "storage" }, cred)).rejects.toThrow(/not empty.*run down again/);
+  });
+});

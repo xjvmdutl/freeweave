@@ -140,3 +140,11 @@ describe("supabase deploy", () => {
     expect(logs.join("\n")).toMatch(/still COMING_UP; recorded anyway/);
   });
 });
+
+describe("supabase destroy", () => {
+  it("deletes the project", async () => {
+    const { fetch, calls } = fake(() => ({ json: {} }));
+    await createSupabaseAdapter({ fetch }).destroy({ resourceId: "abcd", layer: "database" }, cred);
+    expect(calls.map((c) => c.url)).toEqual(["https://api.supabase.com/v1/projects/abcd"]);
+  });
+});

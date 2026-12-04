@@ -11,6 +11,7 @@ import { loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
 import { graphCommand } from "./graph/command.js";
+import { downCommand } from "./down.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -30,6 +31,8 @@ Usage:
                                           Show where each component would go and why
   freeweave up [-f stack.yaml] [--live] [--yes]
                                           Create databases/storage/backends and wire them together
+  freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
+                                          Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
   freeweave doctor                        Check ToS reviews and unverified limits
@@ -202,6 +205,21 @@ async function main(argv: string[]): Promise<number> {
               const answer = await rl.question(q);
               rl.close();
               return /^y(es)?$/i.test(answer.trim());
+            }
+          : undefined,
+      });
+
+    case "down":
+      return downCommand(rest, {
+        adapters,
+        store: new KeychainStore(),
+        cwd,
+        ask: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return answer;
             }
           : undefined,
       });
