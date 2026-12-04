@@ -72,7 +72,7 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 - 정적 빌드는 실행 중에 env를 읽을 수 없어서, 프론트엔드의 env를 `/__freeweave/env.json`으로 함께 올립니다.
   이 파일은 공개되므로 비밀 값이 섞인 env는 거부합니다.
 - Worker에는 같은 Cloudflare의 D1·R2가 컴포넌트 이름으로 바인딩됩니다(`db` → `env.DB`).
-- Neon·Supabase DB는 Cloudflare 커넥션 풀인 Hyperdrive를 거쳐 바인딩됩니다(`pg` → `env.PG.connectionString`). 무료 플랜은 계정당 설정 10개, 하루 10만 쿼리. 배포 토큰에 *Hyperdrive: Edit* 권한이 없으면 `env`의 접속 문자열을 그대로 씁니다. 끄려면 backend에 `hyperdrive: false`.
+- Neon·Supabase DB는 Cloudflare 커넥션 풀인 Hyperdrive를 거쳐 바인딩됩니다(`pg` → `env.PG.connectionString`). 무료 플랜은 계정당 설정 10개, 하루 10만 쿼리. 배포 토큰에 *Hyperdrive: Edit* 권한이 없으면 `env`의 접속 문자열을 그대로 씁니다. 끄려면 backend에 `hyperdrive: false`. `status`는 설정 개수와 오늘 쿼리 수도 보여 줍니다(읽기 토큰에 *Hyperdrive: Read*).
 - 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
 
 ## 정리: `down`
