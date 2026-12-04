@@ -20,8 +20,10 @@ const componentSchema = z.discriminatedUnion("layer", [
     layer: z.literal("backend"),
     runtime: z.string().default("node"),
     path: z.string().optional(),
-    /** Built entry module to upload, relative to stack.yaml (e.g. ./apps/api/dist/index.js). */
+    /** Entry module, relative to stack.yaml: TS or JS source (bundled during up) or a built file. */
     main: z.string().optional(),
+    /** Bundle `main` and its imports with esbuild before uploading. false = upload the file as it is. */
+    bundle: z.boolean().default(true),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

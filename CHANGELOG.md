@@ -25,6 +25,8 @@ First npm release: `npx freeweave`.
   the two free projects. Rejections name the quota (`activeProjects 3/2`). `up` plans on live usage by default (`--offline`).
 - Cloudflare usage now includes D1 rows read/written today (5M / 100k per day) and R2 Class A/B operations this
   month (1M / 10M).
+- Workers are bundled with esbuild during `up`: `main:` can point at TypeScript or JavaScript source with npm imports;
+  `node:*` imports turn on `nodejs_compat`; `bundle: false` uploads a built file as it is.
 - `freeweave --version`.
 
 ## 0.3.0

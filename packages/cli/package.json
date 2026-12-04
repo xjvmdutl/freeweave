@@ -47,14 +47,14 @@
     "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {
-    "@napi-rs/keyring": "^2.1.2"
+    "@napi-rs/keyring": "^2.1.2",
+    "esbuild": "^0.24.0"
   },
   "devDependencies": {
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
-    "@freeweave/core": "workspace:*",
-    "esbuild": "^0.24.0"
+    "@freeweave/core": "workspace:*"
   }
 }

@@ -108,6 +108,7 @@ export interface ApplyOptions {
   baseDir: string;
   readFile(path: string): Promise<Uint8Array>;
   listFiles(dir: string): Promise<string[]>;
+  bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
   log(message: string): void;
   now?: () => Date;
 }
@@ -184,6 +185,7 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
           baseDir: opts.baseDir,
           readFile: opts.readFile,
           listFiles: opts.listFiles,
+          bundle: opts.bundle,
           log: (m) => opts.log(`  ${name}: ${m}`),
         },
         opts.credentialFor(provider),

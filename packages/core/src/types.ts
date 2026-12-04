@@ -122,6 +122,12 @@ export interface DeployInput {
   readFile(path: string): Promise<Uint8Array>;
   /** Every file under a directory relative to baseDir, as paths relative to that directory with "/" separators. */
   listFiles(dir: string): Promise<string[]>;
+  /**
+   * Bundle an entry (relative to baseDir) and its imports into one ES module for an
+   * edge runtime. `nodeBuiltins` is true when the bundle imports node:* modules.
+   * Absent when no bundler is available; adapters then upload the file as it is.
+   */
+  bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
   log(message: string): void;
 }
 

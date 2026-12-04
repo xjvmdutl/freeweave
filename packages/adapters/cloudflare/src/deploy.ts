@@ -69,8 +69,16 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
   if (!input.spec.main) {
     throw new Error(`Set components.${input.component}.main to the built Worker module (e.g. ./apps/api/dist/index.js).`);
   }
-  const code = await input.readFile(input.spec.main);
-  const moduleName = basename(input.spec.main);
+  // Bundle the entry and its imports when we can; otherwise upload the file as it is.
+  let code: Uint8Array;
+  let nodeBuiltins = false;
+  if (input.spec.bundle && input.bundle) {
+    ({ code, nodeBuiltins } = await input.bundle(input.spec.main));
+    input.log(`bundled ${input.spec.main} (${Math.round(code.byteLength / 1024)} KB)`);
+  } else {
+    code = await input.readFile(input.spec.main);
+  }
+  const moduleName = basename(input.spec.main).replace(/\.(c|m)?tsx?$/, ".js");
 
   const bindings: Binding[] = Object.entries(input.env).map(([name, text]) =>
     input.secretEnvKeys.includes(name) ? { type: "secret_text", name, text } : { type: "plain_text", name, text },
@@ -87,7 +95,18 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
   const form = new FormData();
   form.append(
     "metadata",
-    new Blob([JSON.stringify({ main_module: moduleName, compatibility_date: COMPATIBILITY_DATE, bindings })], { type: "application/json" }),
+    new Blob(
+      [
+        JSON.stringify({
+          main_module: moduleName,
+          compatibility_date: COMPATIBILITY_DATE,
+          // node:* imports need the Node.js compatibility layer.
+          ...(nodeBuiltins ? { compatibility_flags: ["nodejs_compat"] } : {}),
+          bindings,
+        }),
+      ],
+      { type: "application/json" },
+    ),
   );
   form.append(moduleName, new Blob([new Uint8Array(code)], { type: "application/javascript+module" }), moduleName);
 
