@@ -2,8 +2,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { deployOrder, parseStack, plan, tosReviewIssues } from "@freeweave/core";
-import { adapters, metas } from "./adapters.js";
+import { deployOrder, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
+import { builtInAdapters } from "./adapters.js";
+import { loadAdapters } from "./plugins.js";
 import { renderPlan, table } from "./format.js";
 import { keysCommand } from "./keys.js";
 import { KeychainStore } from "./secrets.js";
@@ -22,7 +23,7 @@ const HELP = `freeweave — weave free-tier cloud services into one stack
 
 Usage:
   freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml template
-  freeweave adapters                      List adapters, their layers and ToS facts
+  freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
   freeweave keys add <provider> [--account <id>] [--token-stdin]
                                           Verify a token and store it in the OS keychain
                                           (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
@@ -49,7 +50,7 @@ Usage:
   freeweave --version                     Print the version
 `;
 
-const NOTICE = `FreeWeave combines the free plans of different providers, one account each.
+const notice = (metas: readonly AdapterMeta[]) => `FreeWeave combines the free plans of different providers, one account each.
 It does not create accounts, and it refuses a second account on the same provider.
 You are responsible for following every provider's terms of service.
 Review each provider's terms:
@@ -85,23 +86,18 @@ policy:
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   const cwd = process.cwd();
+  if (command === undefined || ["--version", "version", "help", "--help", "-h"].includes(command)) {
+    console.log(command === "--version" || command === "version" ? VERSION : HELP);
+    return 0;
+  }
+  const { adapters, origins, problems } = await loadAdapters(builtInAdapters, cwd);
+  for (const p of problems) console.error(`note: ${p}`);
+  const metas = adapters.map((a) => a.meta);
 
   switch (command) {
-    case "--version":
-    case "version":
-      console.log(VERSION);
-      return 0;
-
-    case undefined:
-    case "help":
-    case "--help":
-    case "-h":
-      console.log(HELP);
-      return 0;
-
     case "init": {
       const { values } = parseArgs({ args: rest, options: { "accept-tos": { type: "boolean" } } });
-      console.log(NOTICE + "\n");
+      console.log(notice(metas) + "\n");
       let accepted = values["accept-tos"] === true;
       if (!accepted && process.stdin.isTTY) {
         const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -126,9 +122,10 @@ async function main(argv: string[]): Promise<number> {
     case "adapters": {
       console.log(
         table(
-          ["id", "layers", "commercial", "intent-clause", "tos-reviewed", "limits", "verify", "usage"],
+          ["id", "source", "layers", "commercial", "intent-clause", "tos-reviewed", "limits", "verify", "usage"],
           adapters.map(({ meta: m, implemented }) => [
             m.id,
+            origins[m.id] ?? "?",
             m.layers.join(","),
             m.tos.commercialAllowed ? "allowed" : "no",
             m.tos.intentClause ? "yes" : "no",
