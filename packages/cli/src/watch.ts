@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { dedupeAlerts, evaluateAlerts, parseStack, toRecords, type Alert, type FetchLike, type ProviderAdapter, type UsageRecord } from "@freeweave/core";
+import { dedupeAlerts, evaluateAlerts, parseStack, relocationHint, toRecords, type Alert, type FetchLike, type ProviderAdapter, type UsageRecord } from "@freeweave/core";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, stateDir, type State } from "./state.js";
 import { collectSnapshots } from "./status.js";
@@ -118,7 +118,22 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
 
     const sentFile = alertsPath(deps.cwd);
     const prev = existsSync(sentFile) ? (JSON.parse(readFileSync(sentFile, "utf8")) as Record<string, string>) : {};
-    const { toSend, sent } = dedupeAlerts(alerts, prev, t);
+    const deduped = dedupeAlerts(alerts, prev, t);
+    const { sent } = deduped;
+    // Point over/forecast alerts at a move the user could plan (never run here).
+    const toSend = stack
+      ? deduped.toSend.map((a) => {
+          const hint = relocationHint(a, {
+            stack,
+            adapters: deps.adapters.map((x) => x.meta),
+            registered: new Set(Object.keys(accounts)),
+            resources: state.resources,
+            history: state.history,
+            now: t,
+          });
+          return hint ? { ...a, message: `${a.message} — ${hint}` } : a;
+        })
+      : deduped.toSend;
     writeFileSync(sentFile, JSON.stringify(sent, null, 2) + "\n");
 
     const readings = Object.values(snapshots).reduce((n, s) => n + s.usages.length, 0);

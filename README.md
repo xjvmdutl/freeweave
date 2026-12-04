@@ -138,7 +138,8 @@ freeweave watch --once             # one reading, for cron
 Each reading goes to `.freeweave/usage.jsonl` (35 days kept). `watch` alerts when a quota crosses `policy.warnAt`,
 hits its limit, or is **on track to run out before it resets** (a linear trend over the current period). Alerts print
 to the terminal and go to the webhook; the same alert is not re-sent for 6 hours. Adapter notes (e.g. a D1 database near
-its 500 MB cap) are passed on too.
+its 500 MB cap) are passed on too. When a limit is over or about to run out, the alert names a move you could plan,
+e.g. `freeweave relocate api --to vercel` — `watch` never moves anything itself.
 
 No machine running all the time? Run it from GitHub Actions — the cache keeps the usage log between runs so forecasts work:
 

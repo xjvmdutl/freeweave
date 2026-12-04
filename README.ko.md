@@ -93,7 +93,8 @@ freeweave watch --once    # 한 번만 (cron, GitHub Actions용)
 ```
 
 사용량을 `.freeweave/usage.jsonl`에 쌓고, `warnAt`을 넘거나, 한도에 닿거나, **초기화 전에 바닥날 추세**면 알립니다.
-같은 알림은 6시간 동안 다시 보내지 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
+같은 알림은 6시간 동안 다시 보내지 않습니다. 한도를 넘었거나 곧 넘을 때는 옮길 컴포넌트와 대상을 알려주지만
+(`freeweave relocate api --to vercel`), 직접 옮기지는 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
 
 ## 이전: `relocate`
 

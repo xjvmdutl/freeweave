@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ResourceRecord } from "./executor.js";
 import { edge, hobby, pg } from "./fixtures.test-helpers.js";
-import { planRelocation, type RelocationPlanInput } from "./relocate.js";
+import { planRelocation, relocationHint, type HintContext, type RelocationPlanInput } from "./relocate.js";
 import { parseStack } from "./stack.js";
 import type { AdapterMeta, Layer } from "./types.js";
 
@@ -124,5 +124,31 @@ describe("planRelocation", () => {
     expect(p.ok).toBe(true);
     expect(p.redeploy).toEqual([]);
     expect(p.warnings).toEqual(expect.arrayContaining(["PG Cloud usage not checked (run without --offline)", "api not deployed yet; `up` will wire it later"]));
+  });
+});
+
+describe("relocationHint", () => {
+  const ctx = (over: Partial<HintContext> = {}): HintContext => ({
+    stack: stack(),
+    adapters: [edge, hobby, pg, supa],
+    registered: new Set(["edge", "hobby", "pg", "supabase"]),
+    resources: deployed,
+    now: new Date("2026-12-04T00:00:00Z"),
+    ...over,
+  });
+  const alert = (provider: string, key: string, kind: "over" | "forecast" | "warn" = "forecast") => ({ id: `${provider}:${key}:${kind}`, kind, provider, key, message: "m" });
+
+  it("names the component using the quota and a provider it could move to", () => {
+    expect(relocationHint(alert("supabase", "activeProjects"), ctx())).toBe("`freeweave relocate db --to pg` plans moving db to PG Cloud");
+    // A request quota on the edge provider: the frontend/backend are easiest to move.
+    expect(relocationHint(alert("edge", "requests", "over"), ctx())).toBe("`freeweave relocate api --to hobby` plans moving api to Hobby Host");
+  });
+
+  it("stays quiet for warnings, storage, and when nothing fits", () => {
+    expect(relocationHint(alert("supabase", "activeProjects", "warn"), ctx())).toBeNull();
+    expect(relocationHint(alert("edge", "storageGB"), ctx())).toBeNull();
+    expect(relocationHint(alert("supabase", "activeProjects"), ctx({ registered: new Set(["supabase"]) }))).toBeNull();
+    const history = [{ component: "db", from: "pg", to: "supabase", at: "2026-11-30T00:00:00Z" }];
+    expect(relocationHint(alert("supabase", "activeProjects"), ctx({ history }))).toBeNull();
   });
 });

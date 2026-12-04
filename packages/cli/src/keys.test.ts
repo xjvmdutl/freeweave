@@ -23,7 +23,7 @@ const meta: AdapterMeta = {
 /** Verifying adapter: token "tok-A" belongs to account A, "tok-B" to account B. */
 const verifying: ProviderAdapter = {
   ...createStubAdapter(meta),
-  implemented: { verify: true, quota: false, deploy: false },
+  implemented: { verify: true, quota: false, deploy: [] },
   verify: async (cred) => {
     if (!cred.token.startsWith("tok-")) throw new Error("Invalid token");
     return { provider: "cf", accountId: cred.token.slice(4), label: "me" };

@@ -71,7 +71,7 @@ export function previewActions(
         layer,
         provider,
         kind: "blocked-moved",
-        reason: `already on ${record.provider}; moving it to ${placement.provider} is a relocation`,
+        reason: `already on ${record.provider}; to move it: freeweave relocate ${name} --to ${placement.provider}`,
       };
     } else if (record && STATEFUL.has(layer)) {
       action = { component: name, layer, provider, kind: "reuse" };

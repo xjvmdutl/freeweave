@@ -1,3 +1,4 @@
+import type { Alert } from "./alerts.js";
 import { commercialCheck, PING_PONG_DAYS, pingPongCheck } from "./compliance.js";
 import type { ResourceRecord } from "./executor.js";
 import { capabilityCheck, headroomDetail, withPerComponent } from "./planner.js";
@@ -154,4 +155,43 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
   steps.push({ step: "finish", description: `--finish: delete it on ${fromName} and start the ${PING_PONG_DAYS}-day no-return window` });
 
   return { component, layer, from, to, ok: blockers.length === 0, blockers, warnings, steps, redeploy: rewire, approval };
+}
+
+export interface HintContext {
+  stack: Stack;
+  adapters: readonly AdapterMeta[];
+  registered: ReadonlySet<string>;
+  resources: Readonly<Record<string, ResourceRecord>>;
+  history?: readonly RelocationRecord[];
+  now?: Date;
+}
+
+/** Easiest to move first: no data to copy. */
+const MOVE_ORDER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3 };
+
+/**
+ * For a limit that is over or about to run out: which deployed component uses that
+ * quota and one registered provider it could move to. Only a suggestion — the
+ * command it names plans the move and changes nothing.
+ */
+export function relocationHint(alert: Alert, ctx: HintContext): string | null {
+  if (alert.kind !== "over" && alert.kind !== "forecast") return null;
+  const meta = ctx.adapters.find((a) => a.id === alert.provider);
+  if (!meta) return null;
+  const quota = meta.quotas.find((q) => q.key === alert.key);
+  const now = ctx.now ?? new Date();
+  const candidates = Object.entries(ctx.resources)
+    .filter(([c, r]) => r.provider === alert.provider && ctx.stack.components[c] && (!quota?.layers || quota.layers.includes(r.layer)))
+    .sort(([a, ra], [b, rb]) => MOVE_ORDER[ra.layer] - MOVE_ORDER[rb.layer] || a.localeCompare(b));
+  for (const [component] of candidates) {
+    const spec = ctx.stack.components[component]!;
+    if (spec.pin) continue;
+    if (spec.layer === "storage" || (spec.layer === "database" && spec.engine !== "postgres")) continue;
+    const target = ctx.adapters
+      .filter((a) => a.id !== alert.provider && ctx.registered.has(a.id))
+      .filter((a) => !capabilityCheck(a, spec) && !commercialCheck(a, ctx.stack.usage) && !pingPongCheck(component, a.id, ctx.history ?? [], now))
+      .sort((a, b) => a.id.localeCompare(b.id))[0];
+    if (target) return `\`freeweave relocate ${component} --to ${target.id}\` plans moving ${component} to ${target.displayName}`;
+  }
+  return null;
 }
