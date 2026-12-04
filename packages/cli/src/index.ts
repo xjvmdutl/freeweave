@@ -45,6 +45,7 @@ Usage:
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
   freeweave doctor                        Check ToS reviews and unverified limits
+  freeweave mcp                           Serve status, plan, up and doctor as MCP tools over stdio
   freeweave --version                     Print the version
 `;
 
@@ -252,6 +253,10 @@ async function main(argv: string[]): Promise<number> {
             }
           : undefined,
       });
+
+    case "mcp":
+      // Loaded on demand: the MCP SDK is half the bundle.
+      return (await import("./mcp.js")).mcpCommand(main, VERSION);
 
     default:
       console.error(`Unknown command "${command}".\n\n${HELP}`);

@@ -1,0 +1,90 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { capturingRunner, createMcpServer, type RunCommand } from "./mcp.js";
+
+async function connect(run: RunCommand) {
+  const server = createMcpServer(run, "test");
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: "t", version: "0" });
+  await client.connect(b);
+  return client;
+}
+
+const textOf = (r: unknown) => ((r as { content: { text: string }[] }).content[0]!.text);
+
+describe("freeweave mcp", () => {
+  const calls: string[][] = [];
+  afterEach(() => (calls.length = 0));
+
+  it("lists the tools with read-only hints where they change nothing", async () => {
+    const client = await connect(async () => 0);
+    const { tools } = await client.listTools();
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    expect(Object.keys(byName).sort()).toEqual(["freeweave_doctor", "freeweave_plan", "freeweave_status", "freeweave_up"]);
+    expect(byName.freeweave_plan!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_up!.annotations?.readOnlyHint).toBe(false);
+  });
+
+  it("maps arguments to CLI flags and returns the printed output", async () => {
+    const client = await connect(async (argv) => {
+      calls.push(argv);
+      console.log("Plan for my-app");
+      return 2;
+    });
+    const r = await client.callTool({ name: "freeweave_plan", arguments: { file: "s.yaml", live: true, providers: ["neon", "vercel"], verbose: true } });
+    expect(calls).toEqual([["plan", "-f", "s.yaml", "--live", "--providers", "neon,vercel", "-v"]]);
+    expect(textOf(r)).toBe("Plan for my-app");
+    expect(r.isError).toBeFalsy(); // 2 = something unplaced, still a valid plan
+  });
+
+  it("previews up without confirm and deploys only with it", async () => {
+    const client = await connect(async (argv) => {
+      calls.push(argv);
+      if (argv.includes("--yes")) {
+        console.log("Deployed 2 component(s).");
+        return 0;
+      }
+      console.log("db  neon  create");
+      console.error("Not interactive: re-run with --yes to deploy.");
+      return 1;
+    });
+    const preview = await client.callTool({ name: "freeweave_up", arguments: {} });
+    expect(calls.at(-1)).toEqual(["up"]);
+    expect(preview.isError).toBeFalsy();
+    expect(textOf(preview)).toMatch(/db {2}neon {2}create\n\nPreview only — nothing was created/);
+    expect(textOf(preview)).not.toMatch(/re-run with --yes/);
+
+    const done = await client.callTool({ name: "freeweave_up", arguments: { confirm: true, offline: true } });
+    expect(calls.at(-1)).toEqual(["up", "--offline", "--yes"]);
+    expect(textOf(done)).toBe("Deployed 2 component(s).");
+  });
+
+  it("reports a failing command as a tool error", async () => {
+    const client = await connect(async () => {
+      throw new Error("stack.yaml: components.api.main is missing");
+    });
+    const r = await client.callTool({ name: "freeweave_status", arguments: { warnAt: 0.5 } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/main is missing/);
+  });
+});
+
+describe("capturingRunner", () => {
+  it("keeps commands off the real console and runs them one at a time", async () => {
+    const real = console.log;
+    const order: string[] = [];
+    const exec = capturingRunner(async (argv) => {
+      order.push(`start ${argv[0]}`);
+      await new Promise((r) => setTimeout(r, 5));
+      console.log(argv[0]);
+      order.push(`end ${argv[0]}`);
+      return 0;
+    });
+    const [a, b] = await Promise.all([exec(["a"]), exec(["b"])]);
+    expect([a.output, b.output]).toEqual(["a", "b"]);
+    expect(order).toEqual(["start a", "end a", "start b", "end b"]);
+    expect(console.log).toBe(real);
+  });
+});
