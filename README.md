@@ -125,6 +125,37 @@ Deleting a database or bucket asks you to type the project name. `down` warns wh
 uses one being deleted, removes each deleted resource from `state.json` and its secrets from the keychain, and stops at
 the first failure. R2 buckets must be empty before Cloudflare lets them go.
 
+## Stay under the limits: `watch`
+
+```bash
+export FREEWEAVE_WEBHOOK_URL=https://discord.com/api/webhooks/...   # or a Slack incoming webhook
+freeweave watch                    # every 60 min (--interval, at least 5)
+freeweave watch --once             # one reading, for cron
+```
+
+Each reading goes to `.freeweave/usage.jsonl` (35 days kept). `watch` alerts when a quota crosses `policy.warnAt`,
+hits its limit, or is **on track to run out before it resets** (a linear trend over the current period). Alerts print
+to the terminal and go to the webhook; the same alert is not re-sent for 6 hours. Adapter notes (e.g. a D1 database near
+its 500 MB cap) are passed on too.
+
+No machine running all the time? Run it from GitHub Actions — the cache keeps the usage log between runs so forecasts work:
+
+```yaml
+on:
+  schedule: [{ cron: "17 * * * *" }]
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@v4
+        with: { path: .freeweave, key: "freeweave-${{ github.run_id }}", restore-keys: freeweave- }
+      - run: npx freeweave watch --once --providers cloudflare,neon
+        env:
+          FREEWEAVE_CLOUDFLARE_TOKEN: ${{ secrets.FREEWEAVE_CLOUDFLARE_TOKEN }}
+          FREEWEAVE_NEON_TOKEN: ${{ secrets.FREEWEAVE_NEON_TOKEN }}
+          FREEWEAVE_WEBHOOK_URL: ${{ secrets.FREEWEAVE_WEBHOOK_URL }}
+```
+
 ## See your stack: `graph`
 
 ```bash
