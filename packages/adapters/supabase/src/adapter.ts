@@ -122,21 +122,32 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions = {}): Pro
       const ref = created.ref ?? created.id;
       input.log(`Supabase project ${ref} created in ${region}; waiting for it to boot`);
 
+      // Never throw after the project exists: it would be orphaned and the next `up` would create another.
       const deadline = Date.now() + readyTimeoutMs;
+      let healthy = false;
       for (;;) {
         const { data: p } = await client.get<{ status: string }>(`/v1/projects/${ref}`);
-        if (p.status === "ACTIVE_HEALTHY") break;
+        if (p.status === "ACTIVE_HEALTHY") {
+          healthy = true;
+          break;
+        }
         if (Date.now() >= deadline) {
-          throw new Error(`Supabase project ${ref} is still ${p.status}; run \`freeweave up\` again once it is healthy.`);
+          input.log(`project ${ref} is still ${p.status}; recorded anyway — it becomes reachable once healthy`);
+          break;
         }
         await sleep(10_000);
       }
 
       const host = `db.${ref}.supabase.co`;
+      const pw = encodeURIComponent(password);
+      const directUrl = `postgresql://postgres:${pw}@${host}:5432/postgres`;
+      const pooler = healthy ? await poolerUrl(client, ref, pw, sleep) : null;
+      if (!pooler) input.log("pooler address not available yet; DATABASE_URL uses the direct (IPv6-only) address");
       return {
         resourceId: ref,
         outputs: { ref, host, apiUrl: `https://${ref}.supabase.co`, region },
-        secrets: { url: `postgresql://postgres:${encodeURIComponent(password)}@${host}:5432/postgres`, password },
+        // url: shared pooler (works over IPv4). directUrl: IPv6-only on the free plan.
+        secrets: { url: pooler ?? directUrl, directUrl, password },
       };
     },
     destroy: notYet("destroy"),
@@ -154,6 +165,38 @@ export function supabaseRegion(hint?: string): string {
     "eu-central": "eu-central-1",
   };
   return (hint && map[hint]) ?? "us-east-1";
+}
+
+interface PoolerConfig {
+  database_type?: string;
+  db_user: string;
+  db_host: string;
+  db_port: number;
+  db_name: string;
+}
+
+/**
+ * Shared-pooler (Supavisor) connection string. The pooler host can't be derived
+ * from the region, so it comes from GET /v1/projects/{ref}/config/database/pooler.
+ * It may take a moment after the project turns healthy, so retry a few times.
+ */
+async function poolerUrl(
+  client: ReturnType<typeof jsonClient>,
+  ref: string,
+  encodedPassword: string,
+  sleep: (ms: number) => Promise<void>,
+): Promise<string | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { data } = await client.get<PoolerConfig[]>(`/v1/projects/${ref}/config/database/pooler`);
+      const p = (data ?? []).find((c) => c.database_type === "PRIMARY") ?? data?.[0];
+      if (p?.db_host) return `postgresql://${p.db_user}:${encodedPassword}@${p.db_host}:${p.db_port}/${p.db_name}`;
+    } catch (e) {
+      if (!(e instanceof ProviderApiError)) throw e;
+    }
+    await sleep(5_000);
+  }
+  return null;
 }
 
 const round = (n: number, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
