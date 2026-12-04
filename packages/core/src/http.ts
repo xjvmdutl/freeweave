@@ -9,7 +9,7 @@ export interface HttpResponse {
 
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string | FormData },
+  init: { method: string; headers: Record<string, string>; body?: string | FormData | Uint8Array },
 ) => Promise<HttpResponse>;
 
 export class ProviderApiError extends Error {
