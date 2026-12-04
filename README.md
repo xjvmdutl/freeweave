@@ -14,7 +14,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
 > All four adapters verify tokens; Cloudflare, Supabase and Neon read live usage (Vercel has no usage API).
-> Frontend deploys, `watch` and `relocate` are on the roadmap.
+> `relocate` plans moves today; running them is next.
 
 ## Compliance by design
 
@@ -158,6 +158,30 @@ jobs:
           FREEWEAVE_WEBHOOK_URL: ${{ secrets.FREEWEAVE_WEBHOOK_URL }}
 ```
 
+## Move a component: `relocate`
+
+```bash
+freeweave relocate db --to neon      # dry run: steps, approvals and every blocker; changes nothing
+```
+
+```
+Relocate db (database): Supabase → Neon
+
+Steps
+  1. create db on Neon (supabase stays untouched)
+  2. make Supabase read-only, copy with pg_dump → pg_restore, compare row counts per table
+  3. redeploy api with the new outputs
+  4. --finish: delete it on Supabase and start the 30-day no-return window
+
+Approval: you will type "db" (data is copied; the original is kept until --finish)
+```
+
+Every move is approved by you. It is refused when the target has no key, is non-commercial for a `usage: commercial`
+stack, is out of free-tier quota (live usage unless `--offline`), cannot host the layer or engine, or is a provider
+the component left less than 30 days ago. v1 moves frontends, backends and Postgres databases; storage and
+SQLite data stay put. Running the move (`--apply`, `--resume`, `--rollback`, `--finish`) lands next
+([#17](https://github.com/xjvmdutl/freeweave/issues/17)).
+
 ## See your stack: `graph`
 
 ```bash
@@ -199,7 +223,7 @@ it never makes the placement decision.
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
-- **next** — Gate 1 run on real accounts, `relocate`
+- **next** — Gate 1 run on real accounts, `relocate --apply` (plan ✅)
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged
