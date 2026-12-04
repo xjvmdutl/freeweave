@@ -1,0 +1,17 @@
+{
+  "name": "@freeweave/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "node scripts/gen-adapters.mjs",
+    "dev": "node scripts/gen-adapters.mjs && vitepress dev",
+    "docs:build": "node scripts/gen-adapters.mjs && vitepress build"
+  },
+  "devDependencies": {
+    "@freeweave/adapter-cloudflare": "workspace:*",
+    "@freeweave/adapter-neon": "workspace:*",
+    "@freeweave/adapter-supabase": "workspace:*",
+    "@freeweave/adapter-vercel": "workspace:*",
+    "vitepress": "^1"
+  }
+}

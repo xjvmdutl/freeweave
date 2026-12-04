@@ -1,0 +1,61 @@
+{
+  "cloudflare": {
+    "token": {
+      "en": "Custom API token, scoped to one account.",
+      "ko": "계정 하나로 범위를 제한한 Custom API 토큰."
+    },
+    "read": ["Account Settings: Read", "Account Analytics: Read", "D1: Read", "Hyperdrive: Read"],
+    "deploy": ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit"],
+    "outputs": {
+      "frontend": ["url", "script"],
+      "backend": ["url", "script", "hyperdrive_<DB>"],
+      "database": ["id", "name", "binding"],
+      "storage": ["bucket", "endpoint", "binding"]
+    },
+    "notes": {
+      "en": [
+        "A Worker gets native bindings named after its Cloudflare dependencies: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).",
+        "A Neon or Supabase database is reached through Hyperdrive: `pg` → `env.PG.connectionString`. Set `hyperdrive: false` on the backend to turn it off.",
+        "Frontends are Workers static assets; `dist:` is the build folder and `spa: true` serves `index.html` for unknown paths."
+      ],
+      "ko": [
+        "Worker에는 Cloudflare 의존 리소스가 컴포넌트 이름으로 바인딩됩니다: `db` → `env.DB`(D1), `files` → `env.FILES`(R2).",
+        "Neon·Supabase DB는 Hyperdrive를 거칩니다: `pg` → `env.PG.connectionString`. 끄려면 backend에 `hyperdrive: false`.",
+        "프론트엔드는 Workers static assets로 배포됩니다. `dist:`는 빌드 폴더, `spa: true`는 모르는 경로에 `index.html`을 돌려줍니다."
+      ]
+    }
+  },
+  "supabase": {
+    "token": { "en": "Personal access token (Account → Access Tokens).", "ko": "개인 액세스 토큰 (Account → Access Tokens)." },
+    "read": ["Personal access token (no scopes to choose)"],
+    "deploy": ["Same token"],
+    "outputs": { "database": ["ref", "host", "apiUrl", "region", "url (secret)", "directUrl (secret)", "password (secret)"] },
+    "notes": {
+      "en": [
+        "`url` is the shared pooler address, which works over IPv4. The direct address is IPv6-only on the free plan and is kept as `directUrl`.",
+        "The free plan allows two active projects per organization; the planner counts each new database against it."
+      ],
+      "ko": [
+        "`url`은 IPv4로도 접속되는 공유 pooler 주소입니다. 무료 플랜의 직접 주소는 IPv6 전용이라 `directUrl`로 따로 둡니다.",
+        "무료 플랜은 조직당 활성 프로젝트 2개까지라, planner가 새 DB마다 하나씩 셉니다."
+      ]
+    }
+  },
+  "neon": {
+    "token": { "en": "Personal API key. Organization keys can't identify the account.", "ko": "개인 API 키. 조직 키로는 계정을 식별할 수 없습니다." },
+    "read": ["Personal API key"],
+    "deploy": ["Same key"],
+    "outputs": { "database": ["projectId", "region", "url (secret)"] },
+    "notes": { "en": [], "ko": [] }
+  },
+  "vercel": {
+    "token": { "en": "Account token.", "ko": "계정 토큰." },
+    "read": ["Account token (Vercel publishes no usage API)"],
+    "deploy": ["Same token"],
+    "outputs": { "frontend": ["url", "project"] },
+    "notes": {
+      "en": ["Hobby is non-commercial, so `usage: commercial` stacks never land here."],
+      "ko": ["Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다."]
+    }
+  }
+}

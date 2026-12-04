@@ -12,3 +12,9 @@ coverage/
 packages/cli/bundle/
 packages/cli/LICENSE
 *.tgz
+
+# docs: generated adapter pages and build output
+docs/adapters/
+docs/ko/adapters/
+docs/.vitepress/dist/
+docs/.vitepress/cache/

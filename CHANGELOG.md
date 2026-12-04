@@ -14,6 +14,8 @@ First npm release: `npx freeweave`.
   `status` tracks Hyperdrive configs (10 per account) and queries today (100,000).
 - `freeweave mcp`: status, plan, up and doctor as MCP tools over stdio (`claude mcp add freeweave -- npx -y freeweave mcp`);
   `freeweave_up` previews until called with `confirm: true`.
+- Documentation site (English and Korean) at https://xjvmdutl.github.io/freeweave/; adapter pages are generated from
+  each `meta.ts`, so the limits and terms shown are the ones the planner enforces.
 - `freeweave detect` and `init`: draft `stack.yaml` from the repository (frameworks, wrangler, Prisma, Drizzle,
   `.env.example`), with a comment per guess and notes on what a static deploy can't do; also the `freeweave_detect` MCP tool.
 - Community adapters: `freeweave-adapter-*` packages listed in the project's `package.json` are loaded at startup,
