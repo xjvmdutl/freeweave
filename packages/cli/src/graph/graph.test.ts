@@ -84,11 +84,18 @@ describe("renderHtml", () => {
     expect(html).toContain("api.example/&lt;script&gt;");
   });
 
+  it("draws components as round nodes in aligned rows", () => {
+    expect(html.match(/class="tier"/g)?.length).toBe(3 * 2); // 3 rows in each of the 2 clusters
+    expect(html).toContain('class="node layer-backend status-deployed"');
+    expect(html).toContain('class="node layer-frontend status-planned"');
+  });
+
   it("shows clusters, usage and the summary", () => {
     expect(html).toContain("<h2>EDGE</h2>");
     expect(html).toContain("demo-db · Database storage (MB)");
-    expect(html).toContain('class="fill hot" style="width:90%"');
-    expect(html).toMatch(/<b>2<\/b> deployed/);
+    expect(html).toContain('class="arc hot"');
+    expect(html).toContain(">90%</div>");
+    expect(html).toMatch(/<b>2<\/b> running/);
     expect(html).toMatch(/<b>1<\/b> cross-cloud link</);
   });
 });
