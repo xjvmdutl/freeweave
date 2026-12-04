@@ -1,0 +1,84 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { buildTopology, parseStack, plan, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import type { SecretStore } from "../secrets.js";
+import { loadState, stateDir } from "../state.js";
+import { collectSnapshots } from "../status.js";
+import { renderHtml } from "./html.js";
+import { renderMermaid } from "./mermaid.js";
+
+export interface GraphDeps {
+  adapters: readonly ProviderAdapter[];
+  store: SecretStore;
+  cwd: string;
+  env?: NodeJS.ProcessEnv;
+  now?: () => Date;
+  log?: (s: string) => void;
+  error?: (s: string) => void;
+  /** Open a file in the default browser (injected in tests). */
+  openFile?: (path: string) => void;
+}
+
+function openWithSystem(path: string): void {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+  const args = process.platform === "win32" ? ["/c", "start", "", path] : [path];
+  spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+}
+
+/**
+ * freeweave graph — the stack as provider clusters with its wiring.
+ * Deployed components come from state.json; the rest from the current plan.
+ */
+export async function graphCommand(args: string[], deps: GraphDeps): Promise<number> {
+  const log = deps.log ?? console.log;
+  const error = deps.error ?? console.error;
+  const { values } = parseArgs({
+    args,
+    options: {
+      file: { type: "string", short: "f", default: "stack.yaml" },
+      format: { type: "string", default: "html" },
+      out: { type: "string", short: "o" },
+      live: { type: "boolean" },
+      open: { type: "boolean" },
+    },
+  });
+  if (values.format !== "html" && values.format !== "mermaid") {
+    error(`--format must be html or mermaid (got "${values.format}")`);
+    return 1;
+  }
+
+  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  const state = loadState(deps.cwd);
+  const metas = deps.adapters.map((a) => a.meta);
+  const registered = new Set(Object.keys(state.accounts));
+  let snapshots: Record<string, QuotaSnapshot> = {};
+  if (values.live) {
+    const live = await collectSnapshots(state, deps.adapters, deps.store, deps.env);
+    snapshots = live.snapshots;
+    for (const p of live.problems) error(`- ${p}`);
+  }
+  const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history }).placements : [];
+  const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots });
+
+  if (values.format === "mermaid") {
+    const text = renderMermaid(topology);
+    if (values.out) {
+      writeFileSync(resolve(deps.cwd, values.out), text);
+      log(`Wrote ${values.out}`);
+    } else {
+      process.stdout.write(text);
+    }
+    return 0;
+  }
+
+  const out = resolve(deps.cwd, values.out ?? `${relative(deps.cwd, stateDir(deps.cwd))}/graph.html`);
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, renderHtml(topology, (deps.now ?? (() => new Date()))()));
+  const s = topology.summary;
+  log(`${topology.clusters.length} clusters · ${s.deployed} deployed · ${s.planned} planned · ${s.unplaced} unplaced · ${s.crossCloudEdges} cross-cloud links`);
+  log(`Wrote ${relative(deps.cwd, out) || out}${values.open ? "" : " — open it in a browser, or re-run with --open"}`);
+  if (values.open) (deps.openFile ?? openWithSystem)(out);
+  return 0;
+}

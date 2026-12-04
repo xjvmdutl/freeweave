@@ -102,6 +102,19 @@ freeweave up                       # shows the plan and each action, asks before
 A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
 Cloudflare-hosted dependencies named after the component: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).
 
+## See your stack: `graph`
+
+```bash
+freeweave graph --live --open           # HTML dashboard in .freeweave/graph.html
+freeweave graph --format mermaid        # paste into a README or issue; GitHub renders it
+```
+
+One cluster per provider with its live free-tier usage, every component inside it (deployed, planned or unplaced),
+and the wiring between them. Links that cross providers are dashed: they add latency and may cost egress.
+The page is a single self-contained file: no server, no external scripts, no secrets.
+
+![FreeWeave graph: a Cloudflare cluster with web, api and files, a Supabase cluster with db, and a dashed cross-cloud link](docs/graph.png)
+
 ## How placement works
 
 1. **Hard filters** — layer/runtime/engine support, key registered, commercial rule, quota fits, ping-pong rule.
