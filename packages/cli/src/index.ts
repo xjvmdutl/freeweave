@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { deployOrder, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
 import { loadAdapters } from "./plugins.js";
+import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
 import { keysCommand } from "./keys.js";
 import { KeychainStore } from "./secrets.js";
@@ -22,7 +23,8 @@ const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION_
 const HELP = `freeweave — weave free-tier cloud services into one stack
 
 Usage:
-  freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml template
+  freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml (drafted from the repo when it can)
+  freeweave detect [dir] [--write]        Draft a stack.yaml from the repository (frameworks, wrangler, Prisma, Drizzle)
   freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
   freeweave keys add <provider> [--account <id>] [--token-stdin]
                                           Verify a token and store it in the OS keychain
@@ -112,8 +114,10 @@ async function main(argv: string[]): Promise<number> {
       state.tosAcceptedAt = new Date().toISOString();
       saveState(cwd, state);
       if (!existsSync("stack.yaml")) {
-        writeFileSync("stack.yaml", TEMPLATE);
-        console.log("Wrote stack.yaml");
+        const { draft, yaml } = detect(cwd);
+        const found = Object.keys(draft.components);
+        writeFileSync("stack.yaml", found.length > 0 ? yaml : TEMPLATE);
+        console.log(found.length > 0 ? `Wrote stack.yaml from this repository (${found.join(", ")}) — check the comments` : "Wrote stack.yaml (template)");
       }
       console.log("Next: freeweave keys add <provider>, then freeweave status and freeweave plan");
       return 0;
@@ -185,6 +189,22 @@ async function main(argv: string[]): Promise<number> {
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true));
       return result.unplaced.length > 0 ? 2 : 0;
+    }
+
+    case "detect": {
+      const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { write: { type: "boolean" } } });
+      const { draft, yaml } = detect(positionals[0] ?? cwd);
+      if (!values.write) {
+        console.log(yaml.trimEnd());
+        return Object.keys(draft.components).length > 0 ? 0 : 2;
+      }
+      if (existsSync("stack.yaml")) {
+        console.error("stack.yaml already exists; run without --write to print the draft and compare.");
+        return 1;
+      }
+      writeFileSync("stack.yaml", yaml);
+      console.log(`Wrote stack.yaml (${Object.keys(draft.components).join(", ") || "no components found"})`);
+      return 0;
     }
 
     case "doctor": {

@@ -56,6 +56,12 @@ freeweave status                         # live usage per provider
 freeweave plan --live -v
 ```
 
+**In your own repo**, `freeweave init` drafts `stack.yaml` from what it finds: Vite/Next/Astro/SvelteKit/Nuxt
+frontends, Workers (wrangler, Hono) or Node (Express, Fastify, Nest) backends, Postgres or SQLite from Prisma, Drizzle
+or the driver, R2/S3 storage, and env names from `.env.example`. Each guess carries a comment saying why, and what it
+can't deploy as-is (a Next.js app without static export, MySQL) is listed at the top. `freeweave detect` prints the
+draft without writing anything; the MCP server offers it as `freeweave_detect`, so an agent can refine it from the code.
+
 **Which token to create**
 
 | Provider | Token | What FreeWeave reads |

@@ -1,0 +1,83 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { parseStack } from "@freeweave/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { detect } from "./detect.js";
+
+let root: string;
+const write = (rel: string, text: string) => {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
+};
+const pkg = (rel: string, body: Record<string, unknown>) => write(join(rel, "package.json"), JSON.stringify(body));
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "fw-detect-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("freeweave detect", () => {
+  it("drafts a Vite app, a Hono Worker with D1 and R2 from a monorepo", () => {
+    pkg(".", { name: "@acme/shop", private: true, workspaces: ["apps/*"] });
+    pkg("apps/web", { name: "web", dependencies: { react: "19" }, devDependencies: { vite: "6", "@vitejs/plugin-react": "4" } });
+    write("apps/web/.env.example", "VITE_API_BASE_URL=http://localhost:8787\n");
+    pkg("apps/api", { name: "api", dependencies: { hono: "4" }, devDependencies: { wrangler: "4" } });
+    write("apps/api/wrangler.toml", 'name = "api"\nmain = "src/worker.ts"\n[[d1_databases]]\nbinding = "DB"\n[[r2_buckets]]\nbinding = "FILES"\n');
+
+    const { draft, yaml } = detect(root);
+    const stack = parseStack(yaml);
+    expect(stack.project).toBe("shop");
+    expect(stack.components).toMatchObject({
+      web: { layer: "frontend", framework: "react", dist: "./apps/web/dist", spa: true, env: { VITE_API_BASE_URL: "${api.url}" } },
+      api: { layer: "backend", runtime: "node-edge", main: "./apps/api/src/worker.ts" },
+      db: { layer: "database", engine: "sqlite" },
+      files: { layer: "storage" },
+    });
+    expect(yaml).toMatch(/api: {2}# edge backend in apps\/api \(wrangler config\)/);
+    expect(draft.notes).toEqual([]);
+  });
+
+  it("drafts Express + Prisma Postgres and wires DATABASE_URL from .env.example", () => {
+    pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
+    write("src/index.ts", "");
+    write("prisma/schema.prisma", 'datasource db {\n  provider = "postgresql"\n  url = env("POSTGRES_URL")\n}\n');
+    write(".env.example", "POSTGRES_URL=\nPORT=3000\n");
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components).toEqual({
+      api: expect.objectContaining({ layer: "backend", runtime: "node", main: "./src/index.ts", env: { POSTGRES_URL: "${db.url}" } }),
+      db: expect.objectContaining({ layer: "database", engine: "postgres" }),
+    });
+  });
+
+  it("flags what a static deploy cannot do instead of guessing", () => {
+    pkg(".", { name: "blog", dependencies: { next: "15", "drizzle-orm": "1" } });
+    write("next.config.mjs", "export default {}");
+    write("drizzle.config.ts", 'export default { dialect: "mysql" }');
+
+    const { draft, yaml } = detect(root);
+    expect(draft.notes.join("\n")).toMatch(/Next.js without `output: "export"`/);
+    expect(draft.notes.join("\n")).toMatch(/MySQL; no free MySQL adapter/);
+    expect(yaml).toMatch(/# NOTE: .*Next\.js/);
+    expect(parseStack(yaml).components.web).toMatchObject({ framework: "nextjs", dist: "./out" });
+  });
+
+  it("names several frontends after their folders and skips node_modules", () => {
+    pkg(".", { name: "multi", private: true });
+    pkg("apps/admin", { dependencies: { vue: "3" }, devDependencies: { vite: "6" } });
+    pkg("apps/site", { dependencies: { astro: "5" } });
+    pkg("node_modules/next", { name: "next", dependencies: { react: "19" } });
+    const stack = parseStack(detect(root).yaml);
+    expect(Object.keys(stack.components).sort()).toEqual(["admin", "site"]);
+    expect(stack.components.admin).toMatchObject({ framework: "vue" });
+    expect(stack.components.site).toMatchObject({ framework: "astro", spa: false });
+  });
+
+  it("says so when it finds nothing", () => {
+    pkg(".", { name: "lib", dependencies: { lodash: "4" } });
+    const { draft, yaml } = detect(root);
+    expect(draft.components).toEqual({});
+    expect(yaml).toMatch(/# NOTE: Found no frontend/);
+  });
+});
