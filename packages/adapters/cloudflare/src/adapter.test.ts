@@ -51,6 +51,32 @@ describe("quota", () => {
   const now = () => new Date("2026-12-04T15:30:00Z");
   const routes: Route[] = [
     (url, body) =>
+      url.endsWith("/graphql") && body?.includes("d1AnalyticsAdaptiveGroups")
+        ? { json: { data: { viewer: { accounts: [{ d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 1_200_000, rowsWritten: 40_000 } }, { sum: { rowsRead: 300_000, rowsWritten: 5_000 } }] }] } }, errors: null } }
+        : undefined,
+    (url, body) =>
+      url.endsWith("/graphql") && body?.includes("r2OperationsAdaptiveGroups")
+        ? {
+            json: {
+              data: {
+                viewer: {
+                  accounts: [
+                    {
+                      r2OperationsAdaptiveGroups: [
+                        { sum: { requests: 1000 }, dimensions: { actionType: "PutObject" } },
+                        { sum: { requests: 50 }, dimensions: { actionType: "ListObjects" } },
+                        { sum: { requests: 9000 }, dimensions: { actionType: "GetObject" } },
+                        { sum: { requests: 77 }, dimensions: { actionType: "DeleteObject" } },
+                      ],
+                    },
+                  ],
+                },
+              },
+              errors: null,
+            },
+          }
+        : undefined,
+    (url, body) =>
       url.endsWith("/graphql") && body?.includes("workersInvocationsAdaptive")
         ? { json: { data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 42_000 } }] }] } }, errors: null } }
         : undefined,
@@ -88,10 +114,18 @@ describe("quota", () => {
     const { fetch, calls } = fakeFetch(routes);
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
     expect(snap.usages).toEqual([
+      { key: "d1RowsRead", used: 1_500_000, limit: 5_000_000, resetsAt: "2026-12-05T00:00:00.000Z" },
+      { key: "d1RowsWritten", used: 45_000, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
+      { key: "r2ClassA", used: 1050, limit: 1_000_000, resetsAt: "2027-01-01T00:00:00.000Z" },
+      { key: "r2ClassB", used: 9000, limit: 10_000_000, resetsAt: "2027-01-01T00:00:00.000Z" },
       { key: "storageGB", used: 3.5, limit: 10 },
       { key: "storageMB", used: 500, limit: 5000 },
       { key: "workerRequests", used: 42_000, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
     ]);
+    const d1Call = calls.find((c) => c.body?.includes("d1AnalyticsAdaptiveGroups"))!;
+    expect(JSON.parse(d1Call.body!).variables).toMatchObject({ start: "2026-12-04", end: "2026-12-04" });
+    const r2Call = calls.find((c) => c.body?.includes("r2OperationsAdaptiveGroups"))!;
+    expect(JSON.parse(r2Call.body!).variables).toMatchObject({ start: "2026-12-01T00:00:00.000Z" });
     const workersCall = calls.find((c) => c.body?.includes("workersInvocationsAdaptive"))!;
     expect(JSON.parse(workersCall.body!).variables).toMatchObject({ accountTag: "acc1", start: "2026-12-04T00:00:00.000Z" });
     expect(snap.warnings).toEqual([expect.stringContaining('"main" is at 450 MB of the 500 MB per-database cap')]);
@@ -102,7 +136,7 @@ describe("quota", () => {
       url.includes("/d1/database") ? { status: 403, json: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } } : undefined;
     const { fetch } = fakeFetch([denied, ...routes]);
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
-    expect(snap.usages.map((u) => u.key)).toEqual(["storageGB", "workerRequests"]);
+    expect(snap.usages.map((u) => u.key)).toEqual(["d1RowsRead", "d1RowsWritten", "r2ClassA", "r2ClassB", "storageGB", "workerRequests"]);
     expect(snap.warnings?.[0]).toMatch(/D1 storage.*'D1: Read'/);
   });
 });

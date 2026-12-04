@@ -23,6 +23,10 @@ const QUOTA_LABEL: Record<string, string> = {
   egressGB: "Egress (GB / month)",
   functionInvocations: "Function invocations / month",
   activeCpuHours: "Active CPU (h / month)",
+  d1RowsRead: "D1 rows read today",
+  d1RowsWritten: "D1 rows written today",
+  r2ClassA: "R2 Class A ops / month",
+  r2ClassB: "R2 Class B ops / month",
 };
 
 /** "storageMB[my-db]" → "my-db · Database storage (MB)". */

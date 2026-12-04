@@ -8,8 +8,11 @@ import type { AdapterMeta } from "@freeweave/core";
  *   https://developers.cloudflare.com/workers/platform/limits/
  * - D1: 500 MB per database, 5 GB per account
  *   https://developers.cloudflare.com/d1/platform/limits/
- * - R2: 10 GB-month storage, 1M Class A / 10M Class B ops per month
- *   https://developers.cloudflare.com/r2/pricing/
+ * - D1: 5 million rows read and 100,000 rows written per day, reset 00:00 UTC
+ *   https://developers.cloudflare.com/d1/platform/pricing/
+ * - R2: 10 GB-month storage, 1M Class A / 10M Class B operations per month
+ *   https://developers.cloudflare.com/r2/pricing/ (the page does not say when the month
+ *   starts; FreeWeave counts the calendar month in UTC)
  *
  * Terms reviewed 2026-12-04 (https://www.cloudflare.com/terms/):
  * - No non-commercial restriction on free services; reselling access is barred (§2.2.1(a)).
@@ -29,6 +32,10 @@ export const meta: AdapterMeta = {
     { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },
     { key: "storageMB", unit: "MB", period: "none", limit: 5_000, layers: ["database"] },
     { key: "storageGB", unit: "GB", period: "month", limit: 10, layers: ["storage"] },
+    { key: "d1RowsRead", unit: "rows", period: "day", limit: 5_000_000, layers: ["database"] },
+    { key: "d1RowsWritten", unit: "rows", period: "day", limit: 100_000, layers: ["database"] },
+    { key: "r2ClassA", unit: "ops", period: "month", limit: 1_000_000, layers: ["storage"] },
+    { key: "r2ClassB", unit: "ops", period: "month", limit: 10_000_000, layers: ["storage"] },
   ],
   limitsVerified: true,
   tos: {

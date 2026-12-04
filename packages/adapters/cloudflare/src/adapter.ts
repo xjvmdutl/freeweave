@@ -42,6 +42,38 @@ const R2_QUERY = `query FreeWeaveR2($accountTag: string!, $start: Time, $end: Ti
   }
 }`;
 
+const D1_ROWS_QUERY = `query FreeWeaveD1Rows($accountTag: string!, $start: Date, $end: Date) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      d1AnalyticsAdaptiveGroups(limit: 10000, filter: { date_geq: $start, date_leq: $end }) {
+        sum { rowsRead rowsWritten }
+      }
+    }
+  }
+}`;
+
+const R2_OPS_QUERY = `query FreeWeaveR2Ops($accountTag: string!, $start: Time, $end: Time) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      r2OperationsAdaptiveGroups(limit: 10000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { requests }
+        dimensions { actionType }
+      }
+    }
+  }
+}`;
+
+/** R2 operation classes, from https://developers.cloudflare.com/r2/pricing/. Anything else is free. */
+export const R2_CLASS_A = new Set([
+  "ListBuckets", "PutBucket", "ListObjects", "PutObject", "CopyObject", "CompleteMultipartUpload", "CreateMultipartUpload",
+  "LifecycleStorageTierTransition", "ListMultipartUploads", "UploadPart", "UploadPartCopy", "ListParts",
+  "PutBucketEncryption", "PutBucketCors", "PutBucketLifecycleConfiguration",
+]);
+export const R2_CLASS_B = new Set([
+  "HeadBucket", "HeadObject", "GetObject", "UsageSummary", "GetBucketEncryption", "GetBucketLocation", "GetBucketCors",
+  "GetBucketLifecycleConfiguration",
+]);
+
 type Accounts<T> = { viewer: { accounts: T[] } };
 
 const MB = 1_000_000;
@@ -74,7 +106,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       return { provider: meta.id, accountId: chosen.id, label: chosen.name };
     },
 
-    /** Workers requests today, D1 storage, R2 storage. Each part fails independently. */
+    /** Workers requests today, D1 storage and rows today, R2 storage and operations this month. Each part fails independently. */
     async quota(cred: Credential): Promise<QuotaSnapshot> {
       if (!cred.accountId) throw new Error("quota() needs the account id from verify().");
       const api = client(cred);
@@ -99,7 +131,38 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
         }
       };
 
+      const monthStart = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 1));
+      const nextMonth = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 1));
+      const today = dayStart.toISOString().slice(0, 10);
+
       await Promise.all([
+        part("D1 rows", "Account Analytics: Read", async () => {
+          const data = await api.graphql<Accounts<{ d1AnalyticsAdaptiveGroups: { sum: { rowsRead: number; rowsWritten: number } }[] }>>(
+            D1_ROWS_QUERY,
+            { accountTag, start: today, end: today },
+          );
+          const rows = data.viewer.accounts[0]?.d1AnalyticsAdaptiveGroups ?? [];
+          const read = rows.reduce((n, r) => n + (r.sum.rowsRead ?? 0), 0);
+          const written = rows.reduce((n, r) => n + (r.sum.rowsWritten ?? 0), 0);
+          usages.push({ key: "d1RowsRead", used: read, limit: limitOf("d1RowsRead"), resetsAt: nextReset.toISOString() });
+          usages.push({ key: "d1RowsWritten", used: written, limit: limitOf("d1RowsWritten"), resetsAt: nextReset.toISOString() });
+        }),
+
+        part("R2 operations", "Account Analytics: Read", async () => {
+          const data = await api.graphql<Accounts<{ r2OperationsAdaptiveGroups: { sum: { requests: number }; dimensions: { actionType: string } }[] }>>(
+            R2_OPS_QUERY,
+            { accountTag, start: monthStart.toISOString(), end: t.toISOString() },
+          );
+          let a = 0;
+          let b = 0;
+          for (const r of data.viewer.accounts[0]?.r2OperationsAdaptiveGroups ?? []) {
+            if (R2_CLASS_A.has(r.dimensions.actionType)) a += r.sum.requests ?? 0;
+            else if (R2_CLASS_B.has(r.dimensions.actionType)) b += r.sum.requests ?? 0;
+          }
+          usages.push({ key: "r2ClassA", used: a, limit: limitOf("r2ClassA"), resetsAt: nextMonth.toISOString() });
+          usages.push({ key: "r2ClassB", used: b, limit: limitOf("r2ClassB"), resetsAt: nextMonth.toISOString() });
+        }),
+
         part("Workers requests", "Account Analytics: Read", async () => {
           const data = await api.graphql<Accounts<{ workersInvocationsAdaptive: { sum: { requests: number } }[] }>>(WORKERS_QUERY, {
             accountTag,
