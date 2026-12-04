@@ -168,7 +168,7 @@ export function plan(input: PlanInput): PlanResult {
   return result;
 }
 
-function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string | null {
+export function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string | null {
   if (!meta.layers.includes(spec.layer)) return `does not offer ${spec.layer}`;
   if (spec.layer === "backend" && !(meta.runtimes ?? []).includes(spec.runtime)) {
     return `no ${spec.runtime} runtime`;
@@ -180,7 +180,7 @@ function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string | null 
 }
 
 /** Expected usage plus what a new component takes just by existing on this provider. */
-function withPerComponent(meta: AdapterMeta, layer: Layer, expected: Readonly<Record<string, number>>, alreadyHere: boolean): Record<string, number> {
+export function withPerComponent(meta: AdapterMeta, layer: Layer, expected: Readonly<Record<string, number>>, alreadyHere: boolean): Record<string, number> {
   const usage = { ...expected };
   if (alreadyHere) return usage;
   for (const q of meta.quotas) {

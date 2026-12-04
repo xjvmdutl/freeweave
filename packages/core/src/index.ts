@@ -9,3 +9,4 @@ export * from "./http.js";
 export * from "./executor.js";
 export * from "./topology.js";
 export * from "./alerts.js";
+export * from "./relocate.js";

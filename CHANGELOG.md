@@ -25,6 +25,9 @@ First npm release: `npx freeweave`.
   the two free projects. Rejections name the quota (`activeProjects 3/2`). `up` plans on live usage by default (`--offline`).
 - Cloudflare usage now includes D1 rows read/written today (5M / 100k per day) and R2 Class A/B operations this
   month (1M / 10M).
+- `freeweave relocate <component> --to <provider>`: dry-run plan for moving a deployed component — steps,
+  approval (typed name for data), components to redeploy, and every blocker at once (no key, commercial, quota from
+  live usage, layer/engine, pinned, 30-day ping-pong). Running the move comes next.
 - Vercel frontend deploys: the static build goes out as a production deployment (only files Vercel lacks are
   uploaded), with the same `/__freeweave/env.json` and `spa:` rewrites as Cloudflare; `down` deletes the project.
 - Workers are bundled with esbuild during `up`: `main:` can point at TypeScript or JavaScript source with npm imports;

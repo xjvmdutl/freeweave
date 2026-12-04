@@ -13,6 +13,7 @@ import { upCommand } from "./up.js";
 import { graphCommand } from "./graph/command.js";
 import { downCommand } from "./down.js";
 import { watchCommand } from "./watch.js";
+import { relocateCommand } from "./relocate.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -36,9 +37,12 @@ Usage:
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
+  freeweave watch [--once] [--interval <min>] [--webhook <url>]
+                                          Log usage, forecast limits and alert before they run out
+  freeweave relocate <component> --to <provider> [--offline]
+                                          Plan moving a deployed component to another provider (dry run)
   freeweave doctor                        Check ToS reviews and unverified limits
   freeweave --version                     Print the version
-  freeweave watch | relocate              (not implemented yet)
 `;
 
 const NOTICE = `FreeWeave combines the free plans of different providers, one account each.
@@ -232,8 +236,7 @@ async function main(argv: string[]): Promise<number> {
       return watchCommand(rest, { adapters, store: new KeychainStore(), cwd });
 
     case "relocate":
-      console.error(`\`freeweave ${command}\` is not implemented yet — see the roadmap in README.md.`);
-      return 1;
+      return relocateCommand(rest, { adapters, store: new KeychainStore(), cwd });
 
     default:
       console.error(`Unknown command "${command}".\n\n${HELP}`);

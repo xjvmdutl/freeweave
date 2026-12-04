@@ -95,6 +95,16 @@ freeweave watch --once    # 한 번만 (cron, GitHub Actions용)
 사용량을 `.freeweave/usage.jsonl`에 쌓고, `warnAt`을 넘거나, 한도에 닿거나, **초기화 전에 바닥날 추세**면 알립니다.
 같은 알림은 6시간 동안 다시 보내지 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
 
+## 이전: `relocate`
+
+```bash
+freeweave relocate db --to neon      # 계획만 출력(dry run), 아무것도 바꾸지 않음
+```
+
+배포된 컴포넌트를 다른 서비스로 옮길 때 단계, 승인 방식, 막히는 이유를 한 번에 보여줍니다. 이전은 항상 사람이
+승인하고, 키 없음·상업용 불가·한도 부족(실시간 사용량)·레이어/엔진 미지원·30일 안에 떠난 서비스로 복귀는
+거부합니다. v1은 프론트, 백엔드, Postgres DB를 옮기고, 실제 실행(`--apply`)은 다음 릴리스에 들어갑니다.
+
 ## 한눈에 보기: `graph`
 
 ```bash
