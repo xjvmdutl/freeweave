@@ -25,6 +25,8 @@ First npm release: `npx freeweave`.
   the two free projects. Rejections name the quota (`activeProjects 3/2`). `up` plans on live usage by default (`--offline`).
 - Cloudflare usage now includes D1 rows read/written today (5M / 100k per day) and R2 Class A/B operations this
   month (1M / 10M).
+- `watch` alerts for a limit that is over or about to run out name a move to plan
+  (`freeweave relocate api --to vercel`); `up`'s "already on another provider" stop shows the same command.
 - `freeweave relocate <component> --to <provider>`: dry-run plan for moving a deployed component — steps,
   approval (typed name for data), components to redeploy, and every blocker at once (no key, commercial, quota from
   live usage, layer/engine, pinned, 30-day ping-pong).

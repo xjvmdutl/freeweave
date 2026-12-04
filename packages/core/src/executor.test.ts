@@ -98,8 +98,10 @@ describe("previewActions", () => {
       db: { provider: "pg", layer: "database" as const, resourceId: "pg-db-0", outputs: { host: "old" }, at: "x" },
       api: { provider: "other", layer: "backend" as const, resourceId: "w", outputs: {}, at: "x" },
     };
-    const kinds = Object.fromEntries(previewActions(stack, placements, adapters, existing).map((a) => [a.component, a.kind]));
+    const actions = previewActions(stack, placements, adapters, existing);
+    const kinds = Object.fromEntries(actions.map((a) => [a.component, a.kind]));
     expect(kinds).toEqual({ db: "reuse", api: "blocked-moved", web: "skip-dependency" });
+    expect(actions.find((a) => a.component === "api")!.reason).toMatch(/^already on other; to move it: freeweave relocate api --to \w+$/);
   });
 });
 
