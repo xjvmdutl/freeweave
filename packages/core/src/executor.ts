@@ -107,6 +107,7 @@ export interface ApplyOptions {
   onDeployed(component: string, record: ResourceRecord, secrets: Outputs): Promise<void>;
   baseDir: string;
   readFile(path: string): Promise<Uint8Array>;
+  listFiles(dir: string): Promise<string[]>;
   log(message: string): void;
   now?: () => Date;
 }
@@ -182,6 +183,7 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
           regionHint: opts.stack.regionHint,
           baseDir: opts.baseDir,
           readFile: opts.readFile,
+          listFiles: opts.listFiles,
           log: (m) => opts.log(`  ${name}: ${m}`),
         },
         opts.credentialFor(provider),

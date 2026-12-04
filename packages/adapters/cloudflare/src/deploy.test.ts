@@ -31,6 +31,7 @@ function input(component: string, spec: unknown, extra: Partial<DeployInput> = {
     dependencies: [],
     baseDir: "/tmp",
     readFile: async () => new TextEncoder().encode("export default { fetch() { return new Response('hi') } }"),
+    listFiles: async () => [],
     log: () => {},
     ...extra,
   };

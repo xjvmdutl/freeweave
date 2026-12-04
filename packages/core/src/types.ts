@@ -114,6 +114,8 @@ export interface DeployInput {
   baseDir: string;
   /** Read a file relative to baseDir (injected so adapters stay testable). */
   readFile(path: string): Promise<Uint8Array>;
+  /** Every file under a directory relative to baseDir, as paths relative to that directory with "/" separators. */
+  listFiles(dir: string): Promise<string[]>;
   log(message: string): void;
 }
 

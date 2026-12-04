@@ -8,6 +8,7 @@ import {
 } from "@freeweave/core";
 import { CloudflareApiError, CloudflareClient, type FetchLike } from "./api.js";
 import { deployD1, deployR2, deployWorker } from "./deploy.js";
+import { deployFrontend } from "./frontend.js";
 import { meta } from "./meta.js";
 
 export class AccountSelectionError extends Error {
@@ -57,7 +58,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
 
   return {
     meta,
-    implemented: { verify: true, quota: true, deploy: ["database", "storage", "backend"] },
+    implemented: { verify: true, quota: true, deploy: ["frontend", "backend", "database", "storage"] },
 
     /** Valid token + the account it belongs to (GET /accounts). */
     async verify(cred: Credential): Promise<AccountIdentity> {
@@ -146,7 +147,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       return { provider: meta.id, takenAt: t.toISOString(), confidence: "official", usages, warnings };
     },
 
-    /** D1 for databases, R2 for storage, a Worker for backends. */
+    /** D1 for databases, R2 for storage, a Worker for backends, Workers static assets for frontends. */
     async deploy(input, cred) {
       if (!cred.accountId) throw new Error("deploy() needs the account id from verify().");
       const api = client(cred);
@@ -157,8 +158,10 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           return deployR2(api, input, cred);
         case "backend":
           return deployWorker(api, input, cred);
+        case "frontend":
+          return deployFrontend(api, input, cred, options.fetch);
         default:
-          throw new NotImplementedError(meta.id, `deploy(${input.spec.layer})`);
+          throw new NotImplementedError(meta.id, `deploy(${(input.spec as { layer: string }).layer})`);
       }
     },
     /** D1 database, R2 bucket (must be empty) or Worker, by the layer it was deployed for. */

@@ -1,4 +1,4 @@
-# Gate 1 example: a Worker API with a D1 database and an R2 bucket,
+# Gate 1 example: a static web page, a Worker API, a D1 database and an R2 bucket,
 # all on Cloudflare's free plan. No build step and no npm packages needed.
 #
 #   freeweave init --accept-tos
@@ -11,6 +11,11 @@ usage: personal
 regionHint: ap-northeast
 
 components:
+  web:
+    layer: frontend
+    dist: ./web
+    env:
+      API_URL: ${api.url}
   api:
     layer: backend
     runtime: node-edge
