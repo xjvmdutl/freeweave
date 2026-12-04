@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { deployOrder, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
@@ -85,6 +85,17 @@ policy:
   autoRelocate: none      # none | stateless
 `;
 
+/** Create a file that must not exist yet; false if it does. One call, so nothing can slip in between. */
+function writeNew(path: string, text: string): boolean {
+  try {
+    writeFileSync(path, text, { flag: "wx" });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   const cwd = process.cwd();
@@ -113,10 +124,9 @@ async function main(argv: string[]): Promise<number> {
       const state = loadState(cwd);
       state.tosAcceptedAt = new Date().toISOString();
       saveState(cwd, state);
-      if (!existsSync("stack.yaml")) {
-        const { draft, yaml } = detect(cwd);
-        const found = Object.keys(draft.components);
-        writeFileSync("stack.yaml", found.length > 0 ? yaml : TEMPLATE);
+      const { draft, yaml } = detect(cwd);
+      const found = Object.keys(draft.components);
+      if (writeNew("stack.yaml", found.length > 0 ? yaml : TEMPLATE)) {
         console.log(found.length > 0 ? `Wrote stack.yaml from this repository (${found.join(", ")}) — check the comments` : "Wrote stack.yaml (template)");
       }
       console.log("Next: freeweave keys add <provider>, then freeweave status and freeweave plan");
@@ -198,11 +208,10 @@ async function main(argv: string[]): Promise<number> {
         console.log(yaml.trimEnd());
         return Object.keys(draft.components).length > 0 ? 0 : 2;
       }
-      if (existsSync("stack.yaml")) {
+      if (!writeNew("stack.yaml", yaml)) {
         console.error("stack.yaml already exists; run without --write to print the draft and compare.");
         return 1;
       }
-      writeFileSync("stack.yaml", yaml);
       console.log(`Wrote stack.yaml (${Object.keys(draft.components).join(", ") || "no components found"})`);
       return 0;
     }

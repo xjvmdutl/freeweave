@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseStack } from "@freeweave/core";
 
@@ -218,20 +218,36 @@ const SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", "out", "
 const CONFIG_FILES = ["wrangler.toml", "wrangler.jsonc", "wrangler.json", "next.config.js", "next.config.mjs", "next.config.ts", "drizzle.config.ts", "drizzle.config.js"];
 const ENTRY_FILES = ["src/index.ts", "src/index.js", "index.ts", "index.js"];
 
+/** A regular file under 256 KB, read through one descriptor (no check-then-read race), or null. */
+function readSmallFile(path: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const st = fstatSync(fd);
+    return st.isFile() && st.size < 256_000 ? readFileSync(fd, "utf8") : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function readPackage(root: string, dir: string): PackageInfo | null {
   const abs = join(root, dir);
-  const file = join(abs, "package.json");
-  if (!existsSync(file)) return null;
+  const manifest = readSmallFile(join(abs, "package.json"));
+  if (manifest === null) return null;
   let pkg: { name?: string; main?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   try {
-    pkg = JSON.parse(readFileSync(file, "utf8"));
+    pkg = JSON.parse(manifest);
   } catch {
     return null;
   }
   const files: Record<string, string> = {};
   const read = (rel: string, as = basename(rel)) => {
-    const f = join(abs, rel);
-    if (existsSync(f) && statSync(f).isFile() && statSync(f).size < 256_000) files[as] = readFileSync(f, "utf8");
+    const text = readSmallFile(join(abs, rel));
+    if (text !== null) files[as] = text;
   };
   for (const c of CONFIG_FILES) read(c);
   read("prisma/schema.prisma");
@@ -239,8 +255,7 @@ function readPackage(root: string, dir: string): PackageInfo | null {
   for (const e of ENTRY_FILES) if (existsSync(join(abs, e))) files[`exists:${e}`] = "";
   const envKeys: string[] = [];
   for (const e of [".env.example", ".env.sample", ".dev.vars.example"]) {
-    const f = join(abs, e);
-    if (existsSync(f)) for (const m of readFileSync(f, "utf8").matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=/gm)) envKeys.push(m[1]!);
+    for (const m of (readSmallFile(join(abs, e)) ?? "").matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=/gm)) envKeys.push(m[1]!);
   }
   return {
     dir,
@@ -268,7 +283,13 @@ export function scanRepo(root: string): PackageInfo[] {
     for (const e of entries.sort()) {
       if (SKIP.has(e) || e.startsWith(".")) continue;
       const rel = dir === "." ? e : `${dir}/${e}`;
-      if (!statSync(join(root, rel)).isDirectory()) continue;
+      let isDir = false;
+      try {
+        isDir = statSync(join(root, rel)).isDirectory();
+      } catch {
+        continue;
+      }
+      if (!isDir) continue;
       const p = readPackage(root, rel);
       if (p) out.push(p);
       walk(rel, depth + 1);
