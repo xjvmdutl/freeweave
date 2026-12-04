@@ -12,6 +12,8 @@ First npm release: `npx freeweave`.
 - `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.
 - `freeweave graph`: the stack as provider clusters with live usage bars and its wiring, as a self-contained HTML
   dashboard (`--open`) or a Mermaid flowchart (`--format mermaid`); cross-cloud links are highlighted.
+- Supabase `url` is the shared-pooler address from the Management API, which works over IPv4; the direct address
+  (IPv6-only on the free plan) is kept as `directUrl`. A project that boots slowly is recorded instead of orphaned.
 - `freeweave --version`.
 
 ## 0.3.0

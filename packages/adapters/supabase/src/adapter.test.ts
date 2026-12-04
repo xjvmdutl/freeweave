@@ -86,11 +86,14 @@ describe("supabase deploy", () => {
     log: () => {},
   };
 
-  it("creates a project with a generated password and waits until healthy", async () => {
+  const pooler = [{ database_type: "PRIMARY", db_user: "postgres.abcd", db_host: "aws-0-ap-northeast-2.pooler.supabase.com", db_port: 6543, db_name: "postgres" }];
+
+  it("creates a project, waits until healthy, and wires the IPv4 pooler URL", async () => {
     let polls = 0;
     const { fetch, calls } = fake((url) => {
       if (url.endsWith("/v1/organizations")) return { json: [{ id: "acme", name: "Acme" }] };
       if (url.endsWith("/v1/projects")) return { json: { id: "abcd", name: "p-db" } };
+      if (url.endsWith("/config/database/pooler")) return { json: pooler };
       polls++;
       return { json: { status: polls < 3 ? "COMING_UP" : "ACTIVE_HEALTHY" } };
     });
@@ -103,17 +106,37 @@ describe("supabase deploy", () => {
     expect(sleeps).toEqual([10_000, 10_000]);
     expect(res.resourceId).toBe("abcd");
     expect(res.outputs).toEqual({ ref: "abcd", host: "db.abcd.supabase.co", apiUrl: "https://abcd.supabase.co", region: "ap-northeast-2" });
-    expect(res.secrets.password).toBe(body.db_pass);
-    expect(res.secrets.url).toBe(`postgresql://postgres:${encodeURIComponent(body.db_pass)}@db.abcd.supabase.co:5432/postgres`);
+    const pw = encodeURIComponent(body.db_pass);
+    expect(res.secrets).toEqual({
+      url: `postgresql://postgres.abcd:${pw}@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres`,
+      directUrl: `postgresql://postgres:${pw}@db.abcd.supabase.co:5432/postgres`,
+      password: body.db_pass,
+    });
   });
 
-  it("gives up after the timeout with a retry hint", async () => {
+  it("falls back to the direct URL when the pooler config is unavailable", async () => {
+    const logs: string[] = [];
+    const { fetch } = fake((url) => {
+      if (url.endsWith("/v1/organizations")) return { json: [{ id: "acme" }] };
+      if (url.endsWith("/v1/projects")) return { json: { id: "abcd", name: "p-db" } };
+      if (url.endsWith("/config/database/pooler")) return { status: 404, json: { message: "not found" } };
+      return { json: { status: "ACTIVE_HEALTHY" } };
+    });
+    const res = await createSupabaseAdapter({ fetch, sleep: async () => {} }).deploy({ ...input, log: (m) => logs.push(m) }, cred);
+    expect(res.secrets.url).toBe(res.secrets.directUrl);
+    expect(logs.at(-1)).toMatch(/direct \(IPv6-only\)/);
+  });
+
+  it("records a project that is slow to boot instead of orphaning it", async () => {
+    const logs: string[] = [];
     const { fetch } = fake((url) => {
       if (url.endsWith("/v1/organizations")) return { json: [{ id: "acme" }] };
       if (url.endsWith("/v1/projects")) return { json: { id: "abcd", name: "p-db" } };
       return { json: { status: "COMING_UP" } };
     });
     const adapter = createSupabaseAdapter({ fetch, sleep: async () => {}, readyTimeoutMs: 0 });
-    await expect(adapter.deploy(input, cred)).rejects.toThrow(/still COMING_UP.*freeweave up/);
+    const res = await adapter.deploy({ ...input, log: (m) => logs.push(m) }, cred);
+    expect(res.resourceId).toBe("abcd");
+    expect(logs.join("\n")).toMatch(/still COMING_UP; recorded anyway/);
   });
 });

@@ -101,7 +101,7 @@ freeweave up                       # shows the plan and each action, asks before
 | --- | --- | --- |
 | Cloudflare | database → D1 (SQLite), storage → R2, backend → Worker from a built ES module (`main:`) | D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Worker: `url`, `script` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
-| Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url`, `password` |
+| Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | — (frontend deploys are next) | |
 
 A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
