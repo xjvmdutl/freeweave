@@ -101,7 +101,7 @@ freeweave up                       # shows the plan and each action, asks before
 
 | Provider | Deploys | Outputs (`${component.output}`) |
 | --- | --- | --- |
-| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from a built ES module (`main:`), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
+| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | — (planned) | |

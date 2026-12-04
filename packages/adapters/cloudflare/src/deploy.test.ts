@@ -146,3 +146,43 @@ describe("cloudflare destroy", () => {
     await expect(cf.destroy({ resourceId: "p-files", layer: "storage" }, cred)).rejects.toThrow(/not empty.*run down again/);
   });
 });
+
+describe("cloudflare worker bundling", () => {
+  const ok = (c: Call) => (c.url.endsWith("/workers/subdomain") ? { result: { subdomain: "junho" } } : { result: {} });
+
+  it("uploads the bundle under a .js name and turns on nodejs_compat for node:* imports", async () => {
+    const { fetch, calls } = fake(ok);
+    const bundled: string[] = [];
+    await createCloudflareAdapter({ fetch }).deploy(
+      input("api", { layer: "backend", runtime: "node-edge", main: "./src/index.ts" }, {
+        bundle: async (entry) => {
+          bundled.push(entry);
+          return { code: new TextEncoder().encode("export default {}"), nodeBuiltins: true };
+        },
+      }),
+      cred,
+    );
+    expect(bundled).toEqual(["./src/index.ts"]);
+    const form = calls.find((c) => c.method === "PUT")!.body as FormData;
+    const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+    expect(metadata).toMatchObject({ main_module: "index.js", compatibility_flags: ["nodejs_compat"] });
+    expect(await (form.get("index.js") as Blob).text()).toBe("export default {}");
+  });
+
+  it("uploads the file as it is with bundle: false", async () => {
+    const { fetch, calls } = fake(ok);
+    let called = false;
+    await createCloudflareAdapter({ fetch }).deploy(
+      input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js", bundle: false }, {
+        bundle: async () => {
+          called = true;
+          return { code: new Uint8Array(), nodeBuiltins: false };
+        },
+      }),
+      cred,
+    );
+    expect(called).toBe(false);
+    const metadata = JSON.parse(await ((calls.find((c) => c.method === "PUT")!.body as FormData).get("metadata") as Blob).text());
+    expect(metadata.compatibility_flags).toBeUndefined();
+  });
+});

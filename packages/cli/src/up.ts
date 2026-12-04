@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
+import { bundleWorker } from "./bundle.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { deployedMap, loadState, saveState } from "./state.js";
@@ -146,6 +147,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     },
     baseDir,
     readFile: (p) => readFile(resolve(baseDir, p)),
+    bundle: (entry) => bundleWorker(baseDir, entry),
     listFiles: async (dir) => {
       const root = resolve(baseDir, dir);
       const entries = await readdir(root, { recursive: true, withFileTypes: true });
