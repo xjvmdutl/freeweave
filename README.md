@@ -81,7 +81,7 @@ web        frontend  cloudflare  0.96   1.00      1.00     1.00   0.60    no
 ## Deploy with `up`
 
 ```bash
-cd examples/cloudflare-edge        # Worker + D1 + R2, all on Cloudflare's free plan
+cd examples/cloudflare-edge        # static site + Worker + D1 + R2, all on Cloudflare's free plan
 freeweave init --accept-tos
 freeweave keys add cloudflare
 freeweave up                       # shows the plan and each action, asks before creating anything
@@ -99,10 +99,15 @@ freeweave up                       # shows the plan and each action, asks before
 
 | Provider | Deploys | Outputs (`${component.output}`) |
 | --- | --- | --- |
-| Cloudflare | database → D1 (SQLite), storage → R2, backend → Worker from a built ES module (`main:`) | D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Worker: `url`, `script` |
+| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from a built ES module (`main:`), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
-| Vercel | — (frontend deploys are next) | |
+| Vercel | — (planned) | |
+
+**Frontends** are static builds (`dist:` points at the build folder; `spa: true` serves `index.html` for client-side
+routes). A static build can't read env at runtime, so `up` publishes the frontend's `env` as `/__freeweave/env.json`
+next to its files — fetch it at startup to find your API. That file is public, so a frontend whose env would carry a
+secret (a database URL, a password) is refused; pass those through a backend.
 
 A Worker gets every `env` entry as a binding (secret-derived values as `secret_text`), plus native bindings for
 Cloudflare-hosted dependencies named after the component: `db` → `env.DB` (D1), `files` → `env.FILES` (R2).

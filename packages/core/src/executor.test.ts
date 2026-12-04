@@ -67,6 +67,7 @@ function setup(opts: { existing?: Record<string, ResourceRecord>; fail?: string 
       },
       baseDir: "/tmp",
       readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
       log: (m) => logs.push(m),
       now: () => new Date("2026-12-04T00:00:00Z"),
     });

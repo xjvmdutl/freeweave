@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { renderPlan, table } from "./format.js";
@@ -133,6 +133,14 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     },
     baseDir,
     readFile: (p) => readFile(resolve(baseDir, p)),
+    listFiles: async (dir) => {
+      const root = resolve(baseDir, dir);
+      const entries = await readdir(root, { recursive: true, withFileTypes: true });
+      return entries
+        .filter((e) => e.isFile())
+        .map((e) => relative(root, resolve(e.parentPath ?? (e as unknown as { path: string }).path, e.name)).split(sep).join("/"))
+        .sort();
+    },
     log,
   });
 

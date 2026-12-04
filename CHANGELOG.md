@@ -16,6 +16,9 @@ First npm release: `npx freeweave`.
   (IPv6-only on the free plan) is kept as `directUrl`. A project that boots slowly is recorded instead of orphaned.
 - `freeweave down`: deletes what `up` created (D1, R2, Workers, Neon and Supabase projects), dependents first;
   data needs the project name typed, or `--yes --delete-data`; `--keep-data` deletes code only.
+- Frontend deploys on Cloudflare Workers static assets: `dist:` (static build folder) and `spa:`; the frontend's public
+  env is published as `/__freeweave/env.json`; secret-derived env is refused for frontends.
+- `examples/cloudflare-edge` is now a full stack: static web page → Worker API → D1 + R2.
 - `freeweave --version`.
 
 ## 0.3.0

@@ -8,6 +8,10 @@ const componentSchema = z.discriminatedUnion("layer", [
     layer: z.literal("frontend"),
     framework: z.string().optional(),
     path: z.string().optional(),
+    /** Static build output to upload, relative to stack.yaml (e.g. ./apps/web/dist). */
+    dist: z.string().optional(),
+    /** Serve index.html for unknown paths (client-side routing). */
+    spa: z.boolean().default(false),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

@@ -3,8 +3,11 @@
 //   env.FILES → R2 bucket   (component "files")
 //   env.APP_NAME, env.DB_NAME, env.FILES_ENDPOINT → plain-text env
 
+// The web component calls this API from another origin, so allow it (demo: any origin).
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, PUT, OPTIONS" };
+
 const json = (body, status = 200) =>
-  new Response(JSON.stringify(body, null, 2), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(body, null, 2), { status, headers: { "content-type": "application/json", ...CORS } });
 
 async function ensureSchema(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, at TEXT NOT NULL)").run();
@@ -13,6 +16,7 @@ async function ensureSchema(db) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
     if (url.pathname === "/") {
       await ensureSchema(env.DB);
