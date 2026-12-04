@@ -136,6 +136,17 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 
 ![FreeWeave graph](docs/graph.png)
 
+## 커뮤니티 어댑터
+
+```bash
+npm install -D freeweave-adapter-turso
+freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
+```
+
+프로젝트 `package.json`에 직접 넣은 `freeweave-adapter-*`(또는 `@scope/freeweave-adapter-*`) 패키지만 불러옵니다.
+어댑터는 토큰을 쓰기 때문에 `node_modules`의 다른 패키지는 보지 않습니다. 약관 검토일(`meta.tos.reviewedAt`)이 없는 어댑터는
+선언과 상관없이 비상업용·수동 이전 전용으로 취급하고, 불러오지 못하거나 내장 어댑터와 id가 겹치면 이유를 알려 주고 건너뜁니다.
+
 ## Claude Code에서 쓰기: `mcp`
 
 ```bash

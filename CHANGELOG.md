@@ -13,6 +13,8 @@ First npm release: `npx freeweave`.
   (`env.PG.connectionString`); stale configs are removed on redeploy and with the Worker. `hyperdrive: false` opts out.
 - `freeweave mcp`: status, plan, up and doctor as MCP tools over stdio (`claude mcp add freeweave -- npx -y freeweave mcp`);
   `freeweave_up` previews until called with `confirm: true`.
+- Community adapters: `freeweave-adapter-*` packages listed in the project's `package.json` are loaded at startup,
+  checked for shape, and held to conservative terms until reviewed. `freeweave adapters` shows each one's source.
 - Nightly API contract workflow: each adapter runs against its real API when its `CONTRACT_<PROVIDER>_TOKEN` secret
   is set, and opens a `contract-failure` issue when a response no longer fits.
 - `examples/cloudflare-edge`: Worker + D1 + R2 on Cloudflare's free plan, no build step.

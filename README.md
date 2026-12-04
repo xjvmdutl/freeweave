@@ -217,6 +217,19 @@ The page is a single self-contained file: no server, no external scripts, no sec
 
 ![FreeWeave graph: a Cloudflare cluster with web, api and files as round nodes, a Supabase cluster with db, quota rings, and a dashed cross-cloud link](docs/graph.png)
 
+## Community adapters
+
+```bash
+npm install -D freeweave-adapter-turso   # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
+freeweave adapters                        # the "source" column shows where each adapter came from
+```
+
+FreeWeave loads `freeweave-adapter-*` packages that your project's `package.json` lists, and nothing else from
+`node_modules`: an adapter runs with your tokens, so it has to be one you installed on purpose. The package's default
+export is a `ProviderAdapter` (see [CONTRIBUTING](CONTRIBUTING.md)). An adapter whose terms have no review date
+(`meta.tos.reviewedAt`) is treated as non-commercial with manual moves only, whatever it declares, and a package that
+fails to load or reuses a built-in id is skipped with a note.
+
 ## Use it from Claude Code: `mcp`
 
 ```bash
@@ -256,7 +269,7 @@ it never makes the placement decision.
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
 - **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
 - **Gate 1** — deploy the example stack end-to-end on four providers
-- **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, stateless auto-relocation, AI agent, adapter kit
+- **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
 - **Gate 2** — first community adapter merged
 - **v2** — approved database/storage migration, community adapters
 

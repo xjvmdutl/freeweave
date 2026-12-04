@@ -12,6 +12,11 @@ pnpm test
 An adapter is one package under `packages/adapters/<id>` that exports a `ProviderAdapter`
 (see `packages/core/src/types.ts`).
 
+You can also publish it on your own as `freeweave-adapter-<id>` (or `@scope/freeweave-adapter-<id>`): an ES module
+whose default export is the adapter. Users install it into their project and the CLI picks it up from their
+`package.json`. The steps below apply the same way; until a maintainer reviews your terms facts, leave
+`reviewedAt: null` (the CLI enforces the conservative defaults anyway).
+
 1. Fill in `meta`: layers, runtimes/engines, regions, quotas.
 2. Quotas consumed by a single layer must set `layers`, e.g. a database size quota → `["database"]`.
    Use the shared keys `storageMB` (database size) and `storageGB` (object storage) so size hints in
