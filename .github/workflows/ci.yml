@@ -35,4 +35,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pg_dump --version && psql --version
       - run: pnpm build
+      - run: pnpm typecheck   # sources and tests
       - run: pnpm test

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createCloudflareAdapter } from "./adapter.js";
 import { assetHash, ENV_PATH, mimeOf } from "./frontend.js";
 
-type Call = { method: string; url: string; auth: string; body?: string | FormData };
+type Call = { method: string; url: string; auth: string; body?: string | FormData | Uint8Array };
 
 const files: Record<string, string> = {
   "index.html": "<!doctype html><h1>hi</h1>",

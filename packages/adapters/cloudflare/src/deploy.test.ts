@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createCloudflareAdapter } from "./adapter.js";
 import { r2LocationHint } from "./deploy.js";
 
-type Call = { method: string; url: string; body?: string | FormData };
+type Call = { method: string; url: string; body?: string | FormData | Uint8Array };
 
 function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }) {
   const calls: Call[] = [];
