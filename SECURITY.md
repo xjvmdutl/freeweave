@@ -21,3 +21,8 @@ You will get a reply within 7 days.
 
 Things in scope: token or secret leaks (logs, files, errors), ways around the one-account-per-provider guard,
 and anything that makes FreeWeave act on an account the user did not register.
+
+## Automated checks
+
+- CodeQL (security-and-quality queries) runs on every pull request, on `main` and weekly.
+- Dependabot opens weekly update PRs for npm packages and GitHub Actions.

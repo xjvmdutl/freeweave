@@ -28,29 +28,85 @@ FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 
 ## 빠르게 시작하기
 
 ```bash
+npx freeweave --help            # npm에서 바로 (설치 없이)
+```
+
+소스에서:
+
+```bash
 git clone https://github.com/xjvmdutl/freeweave.git && cd freeweave
 pnpm install && pnpm build
 alias freeweave="node $(pwd)/packages/cli/dist/index.js"
 
-cd examples/cloudflare-edge     # Worker + D1 + R2, 전부 Cloudflare 무료 플랜
+cd examples/cloudflare-edge     # 정적 웹 + Worker + D1 + R2, 전부 Cloudflare 무료 플랜
 freeweave init --accept-tos
 freeweave keys add cloudflare   # 토큰 입력 → 계정 확인 → OS 키체인에 저장
 freeweave status                # 실시간 무료 한도 사용량
 freeweave up                    # 계획과 작업 목록을 보여 주고, 확인 후 배포
+freeweave graph --open          # 배포된 스택을 한눈에
 ```
 
 ## 할 수 있는 것
 
 | 서비스 | 토큰 확인 | 사용량 추적 | 배포 |
 | --- | --- | --- | --- |
-| Cloudflare | ✓ | Workers 요청 수, D1, R2 | D1, R2, Worker |
-| Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 |
+| Cloudflare | ✓ | Workers 요청 수, D1, R2 | 정적 프론트(Workers static assets), Worker, D1, R2 |
+| Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | Vercel | ✓ | 공개 사용량 API 없음 | 예정 |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
 - 비밀번호와 접속 정보는 OS 키체인에만 저장하고 `state.json`에는 남기지 않습니다.
 - 배치 결정은 결정적인 순수 함수입니다. 같은 입력이면 같은 결과가 나옵니다.
+
+## 배포: `up`
+
+```bash
+freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배포
+```
+
+의존 순서대로 배포하면서 앞 컴포넌트의 출력값(URL, DB 접속 정보)을 다음 컴포넌트의 env에 넣습니다.
+
+- 프론트엔드는 정적 빌드(`dist:`)를 올립니다. `spa: true`면 모르는 경로에 `index.html`을 돌려줍니다.
+- 정적 빌드는 실행 중에 env를 읽을 수 없어서, 프론트엔드의 env를 `/__freeweave/env.json`으로 함께 올립니다.
+  이 파일은 공개되므로 비밀 값이 섞인 env는 거부합니다.
+- Worker에는 같은 Cloudflare의 D1·R2가 컴포넌트 이름으로 바인딩됩니다(`db` → `env.DB`).
+- 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
+
+## 정리: `down`
+
+```bash
+freeweave down                      # up이 만든 것 전부 (의존하는 쪽부터)
+freeweave down api                  # 컴포넌트 하나
+freeweave down --keep-data          # 코드만 지우고 DB·버킷은 유지
+freeweave down --yes --delete-data  # 비대화형, 데이터 포함
+```
+
+DB나 버킷을 지울 때는 프로젝트 이름을 직접 입력해야 합니다. R2 버킷은 비어 있어야 지워집니다.
+
+## 한도 감시: `watch`
+
+```bash
+export FREEWEAVE_WEBHOOK_URL=https://discord.com/api/webhooks/...   # Slack 웹훅도 가능
+freeweave watch           # 60분마다 (--interval, 최소 5분)
+freeweave watch --once    # 한 번만 (cron, GitHub Actions용)
+```
+
+사용량을 `.freeweave/usage.jsonl`에 쌓고, `warnAt`을 넘거나, 한도에 닿거나, **초기화 전에 바닥날 추세**면 알립니다.
+같은 알림은 6시간 동안 다시 보내지 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
+
+## 한눈에 보기: `graph`
+
+```bash
+freeweave graph --live --open      # .freeweave/graph.html 대시보드
+freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그려 줌
+```
+
+서비스마다 둥근 클러스터로 묶고, 컴포넌트는 상태 링이 있는 원형 노드(실행 중·예정·배치 불가)로,
+무료 한도는 도넛 게이지로, 컴포넌트 간 연결은 env 키 이름이 붙은 선으로 보여 줍니다.
+서비스를 넘나드는 연결은 주황 점선으로 강조합니다(지연·egress 비용).
+
+![FreeWeave graph](docs/graph.png)
 
 ## 기여하기
 
