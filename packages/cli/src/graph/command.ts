@@ -4,7 +4,7 @@ import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildTopology, parseStack, plan, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
 import type { SecretStore } from "../secrets.js";
-import { loadState, stateDir } from "../state.js";
+import { deployedMap, loadState, stateDir } from "../state.js";
 import { collectSnapshots } from "../status.js";
 import { renderHtml } from "./html.js";
 import { renderMermaid } from "./mermaid.js";
@@ -59,7 +59,7 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
     snapshots = live.snapshots;
     for (const p of live.problems) error(`- ${p}`);
   }
-  const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history }).placements : [];
+  const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) }).placements : [];
   const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots });
 
   if (values.format === "mermaid") {

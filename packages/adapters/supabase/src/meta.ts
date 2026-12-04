@@ -26,7 +26,8 @@ export const meta: AdapterMeta = {
     { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },
     { key: "storageGB", unit: "GB", period: "none", limit: 1, layers: ["storage"] },
     { key: "egressGB", unit: "GB", period: "month", limit: 5 },
-    { key: "activeProjects", unit: "count", period: "none", limit: 2 },
+    // Every new database is a new project; two free projects at most.
+    { key: "activeProjects", unit: "count", period: "none", limit: 2, layers: ["database"], perComponent: 1 },
   ],
   limitsVerified: true,
   tos: {

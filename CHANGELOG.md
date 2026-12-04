@@ -21,6 +21,8 @@ First npm release: `npx freeweave`.
 - `examples/cloudflare-edge` is now a full stack: static web page → Worker API → D1 + R2.
 - `freeweave watch`: reads usage on an interval (or `--once` for cron/GitHub Actions), keeps a 35-day usage log,
   alerts at `warnAt`, at the limit, or when the trend runs out before the reset; Discord/Slack webhooks, 6-hour de-dupe.
+- Planner counts quotas a new component takes just by existing (`perComponent`): a new Supabase database needs one of
+  the two free projects. Rejections name the quota (`activeProjects 3/2`). `up` plans on live usage by default (`--offline`).
 - `freeweave --version`.
 
 ## 0.3.0

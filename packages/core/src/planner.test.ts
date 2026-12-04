@@ -62,7 +62,7 @@ describe("plan", () => {
       components: { db: { layer: "database", engine: "postgres", expectedSizeMB: 600 } },
     });
     const { unplaced } = plan({ stack: s, adapters: all, registered: everyone });
-    expect(unplaced[0]?.rejected).toContainEqual({ provider: "pg", reason: "not enough free-tier quota left" });
+    expect(unplaced[0]?.rejected).toContainEqual({ provider: "pg", reason: "not enough free-tier quota left (storageMB 600/500)" });
   });
 
   it("counts earlier placements in the same plan against the quota", () => {
@@ -75,6 +75,34 @@ describe("plan", () => {
     const { placements, unplaced } = plan({ stack: s, adapters: all, registered: everyone });
     expect(placements).toHaveLength(1);
     expect(unplaced).toHaveLength(1);
+  });
+
+  describe("per-component quotas (Supabase: one free project per database, two at most)", () => {
+    const projects = {
+      ...pg,
+      quotas: [{ key: "activeProjects", unit: "count", period: "none" as const, limit: 2, layers: ["database" as const], perComponent: 1 }],
+    };
+    const snap = (used: number) => ({
+      pg: { provider: "pg", takenAt: "x", confidence: "official" as const, usages: [{ key: "activeProjects", used, limit: 2 }] },
+    });
+    const one = stack({ components: { db: { layer: "database", engine: "postgres" } } });
+
+    it("rejects a new database when both projects are used, naming the quota", () => {
+      const { unplaced } = plan({ stack: one, adapters: [projects], registered: new Set(["pg"]), snapshots: snap(2) });
+      expect(unplaced[0]?.rejected).toEqual([{ provider: "pg", reason: "not enough free-tier quota left (activeProjects 3/2)" }]);
+    });
+
+    it("does not count a database that is already deployed there twice", () => {
+      const { placements } = plan({ stack: one, adapters: [projects], registered: new Set(["pg"]), snapshots: snap(2), deployed: { db: "pg" } });
+      expect(placements[0]?.provider).toBe("pg");
+    });
+
+    it("counts earlier new databases in the same plan", () => {
+      const two = stack({ components: { a: { layer: "database", engine: "postgres" }, b: { layer: "database", engine: "postgres" } } });
+      const { placements, unplaced } = plan({ stack: two, adapters: [projects], registered: new Set(["pg"]), snapshots: snap(1) });
+      expect(placements.map((p) => p.component)).toEqual(["a"]);
+      expect(unplaced.map((u) => u.component)).toEqual(["b"]);
+    });
   });
 
   it("blocks a return to a provider left within 30 days (ping-pong)", () => {

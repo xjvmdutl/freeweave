@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
-import { loadState, saveState } from "./state.js";
+import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots } from "./status.js";
 
 export interface UpDeps {
@@ -41,7 +41,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
       yes: { type: "boolean", short: "y" },
-      live: { type: "boolean" },
+      offline: { type: "boolean" },
     },
   });
 
@@ -59,8 +59,21 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     return 1;
   }
 
-  const snapshots = values.live ? (await collectSnapshots(state, deps.adapters, deps.store, env)).snapshots : {};
-  const result = plan({ stack, adapters: deps.adapters.map((a) => a.meta), registered, snapshots, history: state.history });
+  // Real usage by default: `up` creates real resources, so it should not plan on an empty guess.
+  let snapshots = {};
+  if (!values.offline) {
+    const live = await collectSnapshots(state, deps.adapters, deps.store, env);
+    snapshots = live.snapshots;
+    for (const p of live.problems) log(`- ${p}`);
+  }
+  const result = plan({
+    stack,
+    adapters: deps.adapters.map((a) => a.meta),
+    registered,
+    snapshots,
+    history: state.history,
+    deployed: deployedMap(state),
+  });
   log(renderPlan(result, false));
 
   const actions = previewActions(stack, result.placements, deps.adapters, state.resources);
