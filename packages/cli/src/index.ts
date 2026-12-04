@@ -39,8 +39,10 @@ Usage:
                                           See the stack as provider clusters with its wiring
   freeweave watch [--once] [--interval <min>] [--webhook <url>]
                                           Log usage, forecast limits and alert before they run out
-  freeweave relocate <component> --to <provider> [--offline]
-                                          Plan moving a deployed component to another provider (dry run)
+  freeweave relocate <component> --to <provider> [--offline] [--apply]
+                                          Plan (dry run) or move a deployed frontend/backend to another provider
+  freeweave relocate <component> --resume | --rollback | --finish
+                                          Continue, undo, or complete a move (--finish deletes the original)
   freeweave doctor                        Check ToS reviews and unverified limits
   freeweave --version                     Print the version
 `;
@@ -236,7 +238,19 @@ async function main(argv: string[]): Promise<number> {
       return watchCommand(rest, { adapters, store: new KeychainStore(), cwd });
 
     case "relocate":
-      return relocateCommand(rest, { adapters, store: new KeychainStore(), cwd });
+      return relocateCommand(rest, {
+        adapters,
+        store: new KeychainStore(),
+        cwd,
+        ask: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return answer;
+            }
+          : undefined,
+      });
 
     default:
       console.error(`Unknown command "${command}".\n\n${HELP}`);

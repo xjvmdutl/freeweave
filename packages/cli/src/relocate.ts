@@ -1,10 +1,30 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { parseStack, planRelocation, type ProviderAdapter, type QuotaSnapshot, type RelocationPlan } from "@freeweave/core";
-import type { SecretStore } from "./secrets.js";
-import { loadState } from "./state.js";
+import {
+  advanceRelocation,
+  finishRelocation,
+  parseStack,
+  planRelocation,
+  rollbackRelocation,
+  startRun,
+  type Credential,
+  type Outputs,
+  type ProviderAdapter,
+  type QuotaSnapshot,
+  type RelocationIO,
+  type RelocationPlan,
+  type RelocationRun,
+  type SecretSlot,
+  type Stack,
+} from "@freeweave/core";
+import { bundleWorker } from "./bundle.js";
+import { listFilesUnder } from "./files.js";
+import { resolveToken, type SecretStore } from "./secrets.js";
+import { loadState, saveState, type State } from "./state.js";
 import { collectSnapshots } from "./status.js";
+import { secretKey } from "./up.js";
 
 export interface RelocateDeps {
   adapters: readonly ProviderAdapter[];
@@ -12,11 +32,19 @@ export interface RelocateDeps {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   now?: Date;
+  /** Ask the user; return their answer. Undefined = not interactive. */
+  ask?: (question: string) => Promise<string>;
+  /** HTTP status of a GET (health check). Defaults to fetch. */
+  check?: (url: string) => Promise<number>;
+  sleep?: (ms: number) => Promise<void>;
   log?: (s: string) => void;
   error?: (s: string) => void;
 }
 
-const USAGE = "Usage: freeweave relocate <component> --to <provider> [-f stack.yaml] [--offline]";
+const USAGE = `Usage:
+  freeweave relocate <component> --to <provider> [--offline]   plan only (dry run)
+  freeweave relocate <component> --to <provider> --apply [--yes]
+  freeweave relocate <component> --resume | --rollback | --finish [--yes]`;
 
 /** Human-readable relocation plan. */
 export function renderRelocation(p: RelocationPlan, names: (id: string) => string): string {
@@ -44,9 +72,13 @@ export function renderRelocation(p: RelocationPlan, names: (id: string) => strin
   return lines.join("\n");
 }
 
+/** Keychain key for a secret slot: the live set keeps up's key; the others get a suffix. */
+const slotKey = (project: string, component: string, slot: SecretSlot) =>
+  slot === "current" ? secretKey(project, component) : `${secretKey(project, component)}.${slot}`;
+
 /**
- * `freeweave relocate <component> --to <provider>`: shows what moving a deployed
- * component would take and every guard that blocks it. Changes nothing.
+ * `freeweave relocate`: plan a move (default, changes nothing), run it (--apply),
+ * continue it (--resume), undo it (--rollback) or complete it (--finish).
  */
 export async function relocateCommand(args: string[], deps: RelocateDeps): Promise<number> {
   const log = deps.log ?? console.log;
@@ -62,41 +94,223 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       resume: { type: "boolean" },
       rollback: { type: "boolean" },
       finish: { type: "boolean" },
+      yes: { type: "boolean", short: "y" },
     },
   });
   const [component] = positionals;
-  if (values.apply || values.resume || values.rollback || values.finish) {
-    error("Running a relocation is not available yet; this release only plans it. Follow https://github.com/xjvmdutl/freeweave/issues/17");
-    return 1;
-  }
-  if (!component || !values.to || positionals.length > 1) {
+  const modes = [values.apply, values.resume, values.rollback, values.finish].filter(Boolean).length;
+  if (!component || positionals.length > 1 || modes > 1 || ((!modes || values.apply) && !values.to)) {
     error(USAGE);
     return 1;
   }
 
-  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  const file = resolve(deps.cwd, values.file!);
+  const stack = parseStack(readFileSync(file, "utf8"));
   const state = loadState(deps.cwd);
+  const names = (id: string) => deps.adapters.find((a) => a.meta.id === id)?.meta.displayName ?? id;
+
+  // --resume / --rollback / --finish work on the saved run.
+  if (values.resume || values.rollback || values.finish) {
+    const run = state.relocations[component];
+    if (!run) {
+      error(`No relocation of ${component} is under way.`);
+      return 1;
+    }
+    const io = await makeIO(stack, file, state, run, deps);
+    if (typeof io === "string") return fail(error, io);
+    if (values.finish) {
+      if (!(await approve(deps, values.yes, `Delete ${component} on ${names(run.from)} (${run.old.resourceId}) for good? [y/N] `))) return cancelled(log);
+      return report(log, error, async () => {
+        const { deleted } = await finishRelocation(run, io);
+        log(`\n✓ ${component} now lives on ${names(run.to)}${deleted ? `; deleted on ${names(run.from)}` : ""}.`);
+        log(`It cannot return to ${names(run.from)} for 30 days.`);
+      });
+    }
+    if (values.rollback) {
+      const what = run.new ? `delete ${component} on ${names(run.to)} and go back to ${names(run.from)}` : "forget this relocation";
+      if (!(await approve(deps, values.yes, `Roll back: ${what}? [y/N] `))) return cancelled(log);
+      return report(log, error, async () => {
+        await rollbackRelocation(run, io);
+        log(`\n✓ ${component} is back on ${names(run.from)}.`);
+      });
+    }
+    return advance(run, io, names, log, error);
+  }
+
+  // Plan (and, with --apply, start).
   let snapshots: Record<string, QuotaSnapshot> = {};
-  if (!values.offline && state.accounts[values.to]) {
-    const live = await collectSnapshots({ ...state, accounts: { [values.to]: state.accounts[values.to]! } }, deps.adapters, deps.store, deps.env);
+  const to = values.to!;
+  if (!values.offline && state.accounts[to]) {
+    const live = await collectSnapshots({ ...state, accounts: { [to]: state.accounts[to]! } }, deps.adapters, deps.store, deps.env);
     snapshots = live.snapshots;
     for (const p of live.problems) log(`- ${p}`);
   }
-
   const result = planRelocation({
     stack,
     component,
-    to: values.to,
+    to,
     adapters: deps.adapters,
     registered: new Set(Object.keys(state.accounts)),
     resources: state.resources,
     snapshots,
     history: state.history,
+    inProgress: Object.keys(state.relocations),
     now: deps.now,
   });
-  const names = (id: string) => deps.adapters.find((a) => a.meta.id === id)?.meta.displayName ?? id;
   log(renderRelocation(result, names));
   log("");
-  log(result.ok ? "Dry run: nothing changed. Running the move (--apply) comes in the next release." : "Nothing changed.");
-  return result.ok ? 0 : 2;
+  if (!result.ok) {
+    log("Nothing changed.");
+    return 2;
+  }
+  if (!values.apply) {
+    log(`Dry run: nothing changed. Run it with \`freeweave relocate ${component} --to ${to} --apply\`.`);
+    return 0;
+  }
+  if (result.layer === "database" || result.layer === "storage") {
+    error(`Moving ${result.layer} data lands in the next release; only frontends and backends can be moved now.`);
+    return 1;
+  }
+  const others = Object.keys(state.relocations).filter((c) => c !== component);
+  if (others.length) {
+    error(`Finish the relocation of ${others.join(", ")} first (--finish or --rollback).`);
+    return 1;
+  }
+
+  const run = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
+  const io = await makeIO(stack, file, state, run, deps);
+  if (typeof io === "string") return fail(error, io);
+  if (!(await approve(deps, values.yes, `Create ${component} on ${names(to)} and switch to it? The original stays until --finish. [y/N] `))) {
+    return cancelled(log);
+  }
+  await io.saveRun(run);
+  return advance(run, io, names, log, error);
+}
+
+type RunIO = RelocationIO & { stage(): string };
+
+async function advance(
+  run: RelocationRun,
+  io: RunIO,
+  names: (id: string) => string,
+  log: (s: string) => void,
+  error: (s: string) => void,
+): Promise<number> {
+  try {
+    const done = await advanceRelocation(run, io);
+    log(`\n✓ ${done.component} switched to ${names(done.to)}${done.new?.outputs.url ? `: ${done.new.outputs.url}` : ""}`);
+    if (done.redeploy.length) log(`  ${done.redeploy.join(", ")} now use${done.redeploy.length > 1 ? "" : "s"} it.`);
+    log(`  The original on ${names(done.from)} is still there. When you are happy:`);
+    log(`    freeweave relocate ${done.component} --finish     delete the original`);
+    log(`    freeweave relocate ${done.component} --rollback   go back`);
+    return 0;
+  } catch (e) {
+    const saved = io.stage();
+    error(`\n✗ ${e instanceof Error ? e.message : String(e)}`);
+    error(`Stopped at "${saved}". The original is untouched: \`--resume\` to try again, \`--rollback\` to undo.`);
+    return 1;
+  }
+}
+
+async function report(log: (s: string) => void, error: (s: string) => void, work: () => Promise<void>): Promise<number> {
+  try {
+    await work();
+    return 0;
+  } catch (e) {
+    error(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+}
+
+async function approve(deps: RelocateDeps, yes: boolean | undefined, question: string): Promise<boolean> {
+  if (yes) return true;
+  if (!deps.ask) {
+    (deps.error ?? console.error)("Not interactive: re-run with --yes.");
+    return false;
+  }
+  return /^y(es)?$/i.test((await deps.ask(question)).trim());
+}
+
+const cancelled = (log: (s: string) => void) => {
+  log("Cancelled. Nothing changed.");
+  return 1;
+};
+
+const fail = (error: (s: string) => void, message: string) => {
+  error(message);
+  return 1;
+};
+
+/**
+ * Tokens for every provider the run touches, a working keychain, and the state
+ * callbacks that persist each step. Returns an error message when something is missing.
+ */
+async function makeIO(stack: Stack, file: string, state: State, run: RelocationRun, deps: RelocateDeps): Promise<RunIO | string> {
+  const env = deps.env ?? process.env;
+  const providers = new Set([run.from, run.to, ...run.redeploy.map((c) => state.resources[c]?.provider).filter((p): p is string => !!p)]);
+  const creds = new Map<string, Credential>();
+  for (const provider of providers) {
+    const tok = await resolveToken(provider, deps.store, env).catch(() => null);
+    if (!tok) return `No token for ${provider}. Run \`freeweave keys add ${provider}\`.`;
+    creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
+  }
+  try {
+    const probe = `output:${stack.project}/__probe__`;
+    await deps.store.set(probe, "ok");
+    await deps.store.delete(probe);
+  } catch (e) {
+    return `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}`;
+  }
+
+  const baseDir = dirname(file);
+  let stage: string = run.stage;
+  const persist = () => saveState(deps.cwd, state);
+  return {
+    stack,
+    adapters: deps.adapters,
+    credentialFor: (p) => {
+      const c = creds.get(p);
+      if (!c) throw new Error(`no token loaded for ${p}`);
+      return c;
+    },
+    baseDir,
+    readFile: (p) => readFile(resolve(baseDir, p)),
+    listFiles: (dir) => listFilesUnder(baseDir, dir),
+    bundle: (entry) => bundleWorker(baseDir, entry),
+    log: deps.log ?? console.log,
+    records: () => state.resources,
+    setRecord: async (c, r) => {
+      state.resources[c] = r;
+      persist();
+    },
+    saveRun: async (r) => {
+      if (r) {
+        state.relocations[r.component] = r;
+        stage = r.stage;
+      } else {
+        delete state.relocations[run.component];
+        stage = "done";
+      }
+      persist();
+    },
+    loadSecrets: async (c, slot) => {
+      const raw = await deps.store.get(slotKey(stack.project, c, slot));
+      return raw ? (JSON.parse(raw) as Outputs) : {};
+    },
+    saveSecrets: async (c, slot, secrets) => {
+      if (Object.keys(secrets).length) await deps.store.set(slotKey(stack.project, c, slot), JSON.stringify(secrets));
+      else await deps.store.delete(slotKey(stack.project, c, slot)).catch(() => false);
+    },
+    dropSecrets: async (c, slot) => {
+      await deps.store.delete(slotKey(stack.project, c, slot)).catch(() => false);
+    },
+    addHistory: async (h) => {
+      state.history.push(h);
+      persist();
+    },
+    check: deps.check ?? (async (url) => (await fetch(url, { method: "GET" })).status),
+    sleep: deps.sleep,
+    now: deps.now ? () => deps.now! : undefined,
+    stage: () => stage,
+  };
 }

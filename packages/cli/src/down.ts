@@ -41,6 +41,11 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
 
   const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
   const state = loadState(deps.cwd);
+  const moving = Object.keys(state.relocations);
+  if (moving.length) {
+    error(`A relocation is under way (${moving.join(", ")}): it holds a second copy. Run \`freeweave relocate ${moving[0]} --finish\` or \`--rollback\` first.`);
+    return 1;
+  }
   const { targets, skipped } = planDestroy(stack, state.resources, {
     only: positionals.length ? positionals : undefined,
     keepData: values["keep-data"],

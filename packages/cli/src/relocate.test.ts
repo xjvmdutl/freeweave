@@ -1,17 +1,20 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { relocateCommand } from "./relocate.js";
+import { relocateCommand, type RelocateDeps } from "./relocate.js";
 import { MemoryStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
+import { downCommand } from "./down.js";
+import { upCommand } from "./up.js";
 
-const meta = (id: string, displayName: string, limit: number): AdapterMeta => ({
+const meta = (id: string, displayName: string, layers: Layer[], limit = 10): AdapterMeta => ({
   id,
   displayName,
   network: id,
-  layers: ["database"],
+  layers,
+  runtimes: ["node-edge"],
   engines: ["postgres"],
   regions: ["global-edge"],
   quotas: [{ key: "activeProjects", unit: "count", period: "none", limit, layers: ["database"], perComponent: 1 }],
@@ -20,27 +23,44 @@ const meta = (id: string, displayName: string, limit: number): AdapterMeta => ({
   usageApi: "official",
 });
 
-function adapters(neonUsed: number) {
-  const quotaCalls: string[] = [];
-  const make = (m: AdapterMeta, used: number): ProviderAdapter => ({
+function world(neonUsed = 0) {
+  const calls: string[] = [];
+  const make = (m: AdapterMeta, host: string, used: number): ProviderAdapter => ({
     ...createStubAdapter(m),
-    implemented: { verify: true, quota: true, deploy: ["database"] },
+    implemented: { verify: true, quota: true, deploy: m.layers },
     quota: async (cred) => {
-      quotaCalls.push(cred.provider);
+      calls.push(`quota:${cred.provider}`);
       return { provider: m.id, takenAt: "2026-12-04T00:00:00Z", confidence: "official", usages: [{ key: "activeProjects", used, limit: 1 }] };
     },
+    deploy: async (input) => {
+      calls.push(`deploy:${m.id}:${input.component}:${JSON.stringify(input.env)}`);
+      return { resourceId: `${m.id}-${input.component}`, outputs: { url: `https://${input.component}.${host}` }, secrets: {} };
+    },
+    destroy: async ({ resourceId }) => {
+      calls.push(`destroy:${m.id}:${resourceId}`);
+    },
   });
-  return { list: [make(meta("supabase", "Supabase", 2), 1), make(meta("neon", "Neon", 1), neonUsed)], quotaCalls };
+  const list = [
+    make(meta("supabase", "Supabase", ["database"], 2), "supabase.co", 1),
+    make(meta("neon", "Neon", ["database"], 1), "neon.tech", neonUsed),
+    make(meta("cloudflare", "Cloudflare", ["frontend", "backend"]), "workers.dev", 0),
+    make(meta("vercel", "Vercel", ["frontend"]), "vercel.app", 0),
+  ];
+  return { list, calls };
 }
 
 const STACK = `project: demo
 usage: personal
 components:
+  web:
+    layer: frontend
+    dist: ./dist
   api:
     layer: backend
     runtime: node-edge
     env:
       DATABASE_URL: \${db.url}
+      WEB_URL: \${web.url}
   db:
     layer: database
     engine: postgres
@@ -49,55 +69,151 @@ components:
 describe("relocate", () => {
   let cwd: string;
   let out: string[];
-  const env = { FREEWEAVE_SUPABASE_TOKEN: "t1", FREEWEAVE_NEON_TOKEN: "t2" };
+  let w: ReturnType<typeof world>;
+  let answers: string[];
+  let store: MemoryStore;
+  let status: number;
+  const env = { FREEWEAVE_SUPABASE_TOKEN: "t1", FREEWEAVE_NEON_TOKEN: "t2", FREEWEAVE_CLOUDFLARE_TOKEN: "t3", FREEWEAVE_VERCEL_TOKEN: "t4" };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     cwd = mkdtempSync(join(tmpdir(), "fw-reloc-"));
     writeFileSync(join(cwd, "stack.yaml"), STACK);
+    mkdirSync(join(cwd, "dist"));
+    writeFileSync(join(cwd, "dist", "index.html"), "<h1>hi</h1>");
     out = [];
-    const rec = (provider: string, layer: Layer) => ({ provider, layer, resourceId: "r1", outputs: {}, at: "2026-12-01T00:00:00Z" });
+    answers = [];
+    status = 200;
+    w = world();
+    store = new MemoryStore();
+    await store.set("output:demo/db", JSON.stringify({ url: "postgres://u:pw@supa/db" }));
+    const rec = (provider: string, layer: Layer, c: string, host: string) => ({
+      provider,
+      layer,
+      resourceId: `${provider}-${c}`,
+      outputs: { url: `https://${c}.${host}` },
+      at: "2026-12-01T00:00:00Z",
+    });
     saveState(cwd, {
       ...loadState(cwd),
       tosAcceptedAt: "2026-12-01T00:00:00Z",
-      accounts: { supabase: "a1", neon: "a2" },
-      resources: { db: rec("supabase", "database"), api: rec("cloudflare", "backend") },
+      accounts: { supabase: "a1", neon: "a2", cloudflare: "a3", vercel: "a4" },
+      resources: {
+        db: { ...rec("supabase", "database", "db", "supabase.co"), outputs: { host: "supa" } },
+        web: rec("cloudflare", "frontend", "web", "workers.dev"),
+        api: rec("cloudflare", "backend", "api", "workers.dev"),
+      },
     });
   });
 
-  const run = (args: string[], neonUsed = 0) => {
-    const { list, quotaCalls } = adapters(neonUsed);
-    const deps = { adapters: list, store: new MemoryStore(), cwd, env, now: new Date("2026-12-04T00:00:00Z"), log: (s: string) => out.push(s), error: (s: string) => out.push(s) };
-    return { code: relocateCommand(args, deps), quotaCalls };
-  };
+  const run = (args: string[], extra: Partial<RelocateDeps> = {}) =>
+    relocateCommand(args, {
+      adapters: w.list,
+      store,
+      cwd,
+      env,
+      now: new Date("2026-12-04T00:00:00Z"),
+      ask: async () => answers.shift() ?? "n",
+      check: async () => status,
+      sleep: async () => {},
+      log: (s) => out.push(s),
+      error: (s) => out.push(s),
+      ...extra,
+    });
 
-  it("prints the plan from the target's live usage and changes nothing", async () => {
-    const before = JSON.stringify(loadState(cwd));
-    const { code, quotaCalls } = run(["db", "--to", "neon"]);
-    expect(await code).toBe(0);
-    expect(quotaCalls).toEqual(["neon"]);
-    const text = out.join("\n");
-    expect(text).toContain("Relocate db (database): Supabase → Neon");
-    expect(text).toMatch(/2\. make Supabase read-only, copy with pg_dump → pg_restore/);
-    expect(text).toContain("3. redeploy api with the new outputs");
-    expect(text).toContain('Approval: you will type "db"');
-    expect(text).toContain("Dry run: nothing changed.");
-    expect(JSON.stringify(loadState(cwd))).toBe(before);
+  describe("plan", () => {
+    it("prints the plan from the target's live usage and changes nothing", async () => {
+      const before = JSON.stringify(loadState(cwd));
+      expect(await run(["db", "--to", "neon"])).toBe(0);
+      expect(w.calls).toEqual(["quota:neon"]);
+      const text = out.join("\n");
+      expect(text).toContain("Relocate db (database): Supabase → Neon");
+      expect(text).toMatch(/2\. make Supabase read-only, copy with pg_dump → pg_restore/);
+      expect(text).toContain("3. redeploy api with the new outputs");
+      expect(text).toContain('Approval: you will type "db"');
+      expect(text).toContain("Run it with `freeweave relocate db --to neon --apply`");
+      expect(JSON.stringify(loadState(cwd))).toBe(before);
+    });
+
+    it("exits 2 and lists blockers when the target is full", async () => {
+      w = world(1);
+      expect(await run(["db", "--to", "neon"])).toBe(2);
+      expect(out.join("\n")).toContain("✗ not enough Neon free-tier quota left (activeProjects 2/1) [quota]");
+    });
+
+    it("skips usage calls with --offline; bad arguments print usage", async () => {
+      expect(await run(["db", "--to", "neon", "--offline"])).toBe(0);
+      expect(w.calls).toEqual([]);
+      expect(await run(["db"])).toBe(1);
+      expect(await run(["db", "--resume", "--finish"])).toBe(1);
+      expect(out.at(-1)).toMatch(/^Usage:/);
+    });
   });
 
-  it("exits 2 and lists blockers when the target is full", async () => {
-    const { code } = run(["db", "--to", "neon"], 1);
-    expect(await code).toBe(2);
-    expect(out.join("\n")).toContain("✗ not enough Neon free-tier quota left (activeProjects 2/1) [quota]");
-  });
+  describe("apply", () => {
+    it("moves a frontend, rewires the backend, keeps the original until --finish", async () => {
+      answers = ["y"];
+      expect(await run(["web", "--to", "vercel", "--apply"])).toBe(0);
+      expect(w.calls).toEqual([
+        "quota:vercel",
+        "deploy:vercel:web:{}",
+        'deploy:cloudflare:api:{"DATABASE_URL":"postgres://u:pw@supa/db","WEB_URL":"https://web.vercel.app"}',
+      ]);
+      let state = loadState(cwd);
+      expect(state.resources.web).toMatchObject({ provider: "vercel", outputs: { url: "https://web.vercel.app" } });
+      expect(state.relocations.web).toMatchObject({ stage: "switched", from: "cloudflare", old: { resourceId: "cloudflare-web" } });
+      expect(out.join("\n")).toContain("✓ web switched to Vercel: https://web.vercel.app");
 
-  it("skips usage calls with --offline and refuses to run moves yet", async () => {
-    const offline = run(["db", "--to", "neon", "--offline"]);
-    expect(await offline.code).toBe(0);
-    expect(offline.quotaCalls).toEqual([]);
-    expect(out.join("\n")).toContain("Neon usage not checked (run without --offline)");
+      // `up` waits for the move to be finished or rolled back.
+      expect(await upCommand(["--yes", "--offline"], { adapters: w.list, store, cwd, env, log: () => {}, error: (s) => out.push(s) })).toBe(1);
+      expect(out.at(-1)).toMatch(/relocation is under way \(web\)/);
+      expect(await downCommand(["--yes"], { adapters: w.list, store, cwd, env, log: () => {}, error: (s) => out.push(s) })).toBe(1);
+      expect(out.at(-1)).toMatch(/relocation is under way \(web\): it holds a second copy/);
 
-    expect(await run(["db", "--to", "neon", "--apply"]).code).toBe(1);
-    expect(await run(["db"]).code).toBe(1);
-    expect(out.at(-1)).toMatch(/^Usage: freeweave relocate/);
+      answers = ["y"];
+      expect(await run(["web", "--finish"])).toBe(0);
+      expect(w.calls.at(-1)).toBe("destroy:cloudflare:cloudflare-web");
+      state = loadState(cwd);
+      expect(state.relocations).toEqual({});
+      expect(state.history).toEqual([{ component: "web", from: "cloudflare", to: "vercel", at: "2026-12-04T00:00:00.000Z" }]);
+
+      // and the ping-pong guard now applies
+      expect(await run(["web", "--to", "cloudflare", "--offline"])).toBe(2);
+      expect(out.join("\n")).toContain("cannot return within 30 days [ping-pong]");
+    });
+
+    it("stops on a failed health check; --resume retries, --rollback undoes", async () => {
+      status = 503;
+      expect(await run(["web", "--to", "vercel", "--apply", "--yes"])).toBe(1);
+      expect(out.join("\n")).toMatch(/✗ https:\/\/web\.vercel\.app answered 503[\s\S]*Stopped at "created"/);
+      expect(loadState(cwd).resources.web!.provider).toBe("cloudflare");
+
+      status = 200;
+      expect(await run(["web", "--resume"])).toBe(0);
+      expect(w.calls.filter((c) => c.startsWith("deploy:vercel"))).toHaveLength(1); // not created twice
+      expect(loadState(cwd).resources.web!.provider).toBe("vercel");
+
+      expect(await run(["web", "--rollback", "--yes"])).toBe(0);
+      const state = loadState(cwd);
+      expect(state.resources.web!.provider).toBe("cloudflare");
+      expect(state.relocations).toEqual({});
+      expect(state.history).toEqual([]);
+      expect(w.calls.slice(-2)).toEqual([
+        'deploy:cloudflare:api:{"DATABASE_URL":"postgres://u:pw@supa/db","WEB_URL":"https://web.workers.dev"}',
+        "destroy:vercel:vercel-web",
+      ]);
+    });
+
+    it("asks first, and refuses data moves and missing runs", async () => {
+      answers = ["n"];
+      expect(await run(["web", "--to", "vercel", "--apply"])).toBe(1);
+      expect(loadState(cwd).relocations).toEqual({});
+      expect(w.calls).toEqual(["quota:vercel"]);
+
+      expect(await run(["db", "--to", "neon", "--apply", "--yes", "--offline"])).toBe(1);
+      expect(out.at(-1)).toMatch(/Moving database data lands in the next release/);
+
+      expect(await run(["web", "--finish"])).toBe(1);
+      expect(out.at(-1)).toBe("No relocation of web is under way.");
+    });
   });
 });

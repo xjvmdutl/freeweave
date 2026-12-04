@@ -14,7 +14,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
 > All four adapters verify tokens; Cloudflare, Supabase and Neon read live usage (Vercel has no usage API).
-> `relocate` plans moves today; running them is next.
+> `relocate` moves frontends and backends between providers; database moves are next.
 
 ## Compliance by design
 
@@ -178,9 +178,19 @@ Approval: you will type "db" (data is copied; the original is kept until --finis
 
 Every move is approved by you. It is refused when the target has no key, is non-commercial for a `usage: commercial`
 stack, is out of free-tier quota (live usage unless `--offline`), cannot host the layer or engine, or is a provider
-the component left less than 30 days ago. v1 moves frontends, backends and Postgres databases; storage and
-SQLite data stay put. Running the move (`--apply`, `--resume`, `--rollback`, `--finish`) lands next
-([#17](https://github.com/xjvmdutl/freeweave/issues/17)).
+the component left less than 30 days ago.
+
+```bash
+freeweave relocate web --to vercel --apply   # create on Vercel → check the url → redeploy what reads it
+freeweave relocate web --finish              # happy: delete the original; the 30-day no-return window starts
+freeweave relocate web --rollback            # not happy: back to the original, the copy is deleted
+freeweave relocate web --resume              # a step failed: continue from where it stopped
+```
+
+The original is never touched before `--finish`, and every step is saved in `.freeweave/state.json`, so a failure
+can always be resumed or rolled back. `up` and `down` wait until the move is finished or rolled back.
+Frontends and backends move today; Postgres databases (read-only source, `pg_dump` → `pg_restore`, row counts
+compared) are next, storage and SQLite data later ([#17](https://github.com/xjvmdutl/freeweave/issues/17)).
 
 ## See your stack: `graph`
 
@@ -223,7 +233,7 @@ it never makes the placement decision.
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
-- **next** — Gate 1 run on real accounts, `relocate --apply` (plan ✅)
+- **next** — Gate 1 run on real accounts, `relocate` for Postgres (plan ✅, frontends/backends ✅)
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged

@@ -1,6 +1,6 @@
 import type { Placement } from "./planner.js";
 import type { Stack } from "./stack.js";
-import type { Credential, DeployedDependency, Layer, Outputs, ProviderAdapter } from "./types.js";
+import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter } from "./types.js";
 import { dependencies, deployOrder, referencedOutputs, resolveEnv } from "./wiring.js";
 
 /** What `up` remembers about a deployed component (no secrets). */
@@ -127,7 +127,6 @@ export interface ApplyResult {
  */
 export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results: ApplyResult[] }> {
   const now = opts.now ?? (() => new Date());
-  const deps = dependencies(opts.stack);
   const actions = previewActions(opts.stack, opts.placements, opts.adapters, opts.existing);
   const values: Record<string, Outputs> = {}; // outputs + secrets, for wiring
   const secretKeys: Record<string, Set<string>> = {};
@@ -159,37 +158,8 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
     const provider = action.provider!;
     const adapter = opts.adapters.find((a) => a.meta.id === provider)!;
     try {
-      const env = resolveEnv(spec.env, values);
-      const secretEnvKeys = Object.entries(spec.env)
-        .filter(([, raw]) => referencedOutputs(raw).some((r) => secretKeys[r.component]?.has(r.output)))
-        .map(([k]) => k);
-      const dependencies: DeployedDependency[] = (deps[name] ?? []).map((d) => ({
-        component: d,
-        layer: records[d]!.layer,
-        provider: records[d]!.provider,
-        resourceId: records[d]!.resourceId,
-        outputs: records[d]!.outputs,
-      }));
-
       opts.log(`${action.kind === "create" ? "Creating" : "Updating"} ${name} on ${adapter.meta.displayName}…`);
-      const result = await adapter.deploy(
-        {
-          project: opts.stack.project,
-          component: name,
-          spec,
-          resourceName: resourceNameFor(opts.stack.project, name),
-          env,
-          secretEnvKeys,
-          dependencies,
-          regionHint: opts.stack.regionHint,
-          baseDir: opts.baseDir,
-          readFile: opts.readFile,
-          listFiles: opts.listFiles,
-          bundle: opts.bundle,
-          log: (m) => opts.log(`  ${name}: ${m}`),
-        },
-        opts.credentialFor(provider),
-      );
+      const result = await deployWith(opts, name, provider, values, secretKeys, records);
 
       const record: ResourceRecord = { provider, layer: spec.layer, resourceId: result.resourceId, outputs: result.outputs, at: now().toISOString() };
       await opts.onDeployed(name, record, result.secrets);
@@ -204,6 +174,77 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
   }
 
   return { ok: !failed, results };
+}
+
+/** What deploying one component needs, shared by `up` and `relocate`. */
+export type DeployContext = Pick<
+  ApplyOptions,
+  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "log"
+>;
+
+/** Deploy one component on `provider`, env wired from already-known outputs + secrets. */
+async function deployWith(
+  ctx: DeployContext,
+  name: string,
+  provider: string,
+  values: Readonly<Record<string, Outputs>>,
+  secretKeys: Readonly<Record<string, ReadonlySet<string>>>,
+  records: Readonly<Record<string, ResourceRecord>>,
+): Promise<DeployResult> {
+  const spec = ctx.stack.components[name]!;
+  const adapter = ctx.adapters.find((a) => a.meta.id === provider);
+  if (!adapter) throw new Error(`no adapter for ${provider}`);
+  const env = resolveEnv(spec.env, values);
+  const secretEnvKeys = Object.entries(spec.env)
+    .filter(([, raw]) => referencedOutputs(raw).some((r) => secretKeys[r.component]?.has(r.output)))
+    .map(([k]) => k);
+  const wired: DeployedDependency[] = (dependencies(ctx.stack)[name] ?? []).map((d) => {
+    const r = records[d];
+    if (!r) throw new Error(`${name} needs ${d}, which is not deployed`);
+    return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs };
+  });
+  return adapter.deploy(
+    {
+      project: ctx.stack.project,
+      component: name,
+      spec,
+      resourceName: resourceNameFor(ctx.stack.project, name),
+      env,
+      secretEnvKeys,
+      dependencies: wired,
+      regionHint: ctx.stack.regionHint,
+      baseDir: ctx.baseDir,
+      readFile: ctx.readFile,
+      listFiles: ctx.listFiles,
+      bundle: ctx.bundle,
+      log: (m) => ctx.log(`  ${name}: ${m}`),
+    },
+    ctx.credentialFor(provider),
+  );
+}
+
+/**
+ * Deploy one component on `provider`, loading what it references from `records`
+ * and `loadSecrets`. Used by relocate to create a component elsewhere and to
+ * redeploy the components that read it.
+ */
+export async function deployComponent(
+  ctx: DeployContext,
+  name: string,
+  provider: string,
+  records: Readonly<Record<string, ResourceRecord>>,
+  loadSecrets: (component: string) => Promise<Outputs>,
+): Promise<DeployResult> {
+  const values: Record<string, Outputs> = {};
+  const secretKeys: Record<string, Set<string>> = {};
+  for (const d of dependencies(ctx.stack)[name] ?? []) {
+    const r = records[d];
+    if (!r) throw new Error(`${name} needs ${d}, which is not deployed`);
+    const secrets = await loadSecrets(d);
+    values[d] = { ...r.outputs, ...secrets };
+    secretKeys[d] = new Set(Object.keys(secrets));
+  }
+  return deployWith(ctx, name, provider, values, secretKeys, records);
 }
 
 export interface DestroyTarget {

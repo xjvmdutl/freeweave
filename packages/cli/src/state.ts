@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RelocationRecord, ResourceRecord } from "@freeweave/core";
+import type { RelocationRecord, RelocationRun, ResourceRecord } from "@freeweave/core";
 
 /**
  * Local state in .freeweave/state.json. Never holds secrets: API tokens and secret
@@ -13,9 +13,11 @@ export interface State {
   /** component → what `up` deployed (public outputs only). */
   resources: Record<string, ResourceRecord>;
   history: RelocationRecord[];
+  /** component → relocation under way (`freeweave relocate`). */
+  relocations: Record<string, RelocationRun>;
 }
 
-const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [] });
+const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });
 
 export const stateDir = (cwd: string) => join(cwd, ".freeweave");
 const statePath = (cwd: string) => join(stateDir(cwd), "state.json");
