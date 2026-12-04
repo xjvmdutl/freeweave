@@ -31,6 +31,10 @@ First npm release: `npx freeweave`.
 - `relocate --apply` for frontends and backends: create on the target, health-check its url (retried), redeploy
   the components that read it; the original stays until `--finish` (deletes it, starts the 30-day window);
   `--rollback` and `--resume` work from any saved step; `up`/`down` wait while a move is under way.
+- `relocate --apply` for Postgres databases: typed-name approval, source made read-only, `pg_dump` → `pg_restore`
+  (`--clean`, so a retry replaces a partial copy), row counts compared per table before the switch; only `public`
+  out of Supabase; `--rollback` makes the source writable again; `--no-freeze` when you stop writes yourself.
+  Passwords reach the tools through `PGPASSWORD`, never the command line. CI runs the copy against two real Postgres 16s.
 - Vercel frontend deploys: the static build goes out as a production deployment (only files Vercel lacks are
   uploaded), with the same `/__freeweave/env.json` and `spa:` rewrites as Cloudflare; `down` deletes the project.
 - Workers are bundled with esbuild during `up`: `main:` can point at TypeScript or JavaScript source with npm imports;

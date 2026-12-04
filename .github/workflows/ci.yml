@@ -8,6 +8,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Two disposable Postgres servers for the relocate copy test (pg_dump → pg_restore).
+    services:
+      source:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: freeweave
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      target:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: freeweave
+        ports: ["5434:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FREEWEAVE_PG_TEST_SOURCE: postgresql://postgres:freeweave@localhost:5433/postgres
+      FREEWEAVE_PG_TEST_TARGET: postgresql://postgres:freeweave@localhost:5434/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -16,5 +33,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pg_dump --version && psql --version
       - run: pnpm build
       - run: pnpm test

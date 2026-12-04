@@ -158,9 +158,58 @@ describe("relocation run", () => {
     expect(ok.secrets.get("api:current")).toEqual({ key: "new-secret" });
   });
 
-  it("does not move data yet", async () => {
+  it("databases: freeze the source, copy, then switch; rollback lets writes back in", async () => {
     const w = world();
-    const db = startRun("db", "database", { ...w.records.api!, layer: "database" }, "new", [], new Date());
-    await expect(advanceRelocation(db, w.io)).rejects.toThrow(/moving database data is not available yet/);
+    const steps: string[] = [];
+    let copyFails = true;
+    Object.assign(w.io, {
+      freezeSource: async () => {
+        steps.push("freeze");
+      },
+      unfreezeSource: async () => {
+        steps.push("unfreeze");
+      },
+      copyData: async () => {
+        steps.push("copy");
+        if (copyFails) throw new Error("row counts differ: public.orders 10 → 9");
+        return { tables: 2, rows: 19 };
+      },
+    });
+    const db = startRun("api", "database", { ...w.records.api!, layer: "database" }, "new", ["web"], new Date());
+
+    await expect(advanceRelocation(db, w.io)).rejects.toThrow(/row counts differ/);
+    expect(w.saved()).toMatchObject({ stage: "created", readOnly: true });
+
+    copyFails = false;
+    const run = await advanceRelocation(w.saved()!, w.io);
+    expect(steps).toEqual(["freeze", "copy", "copy"]); // frozen once
+    expect(run).toMatchObject({ stage: "switched", readOnly: true });
+    expect(w.log).toContain("2 table(s), 19 row(s) copied; counts match");
+
+    await rollbackRelocation(run, w.io);
+    expect(steps.at(-1)).toBe("unfreeze");
+    expect(w.destroyed).toEqual(["new-api"]);
+    expect(w.saved()).toBeNull();
+  });
+
+  it("databases: a source that cannot be frozen stops with a way forward", async () => {
+    const w = world();
+    Object.assign(w.io, {
+      freezeSource: async () => {
+        throw new Error("must be owner of database postgres");
+      },
+      copyData: async () => ({ tables: 0, rows: 0 }),
+    });
+    const db = startRun("api", "database", { ...w.records.api!, layer: "database" }, "new", [], new Date());
+    await expect(advanceRelocation(db, w.io)).rejects.toThrow(/must be owner of database postgres.*--resume --no-freeze/);
+    const run = await advanceRelocation({ ...w.saved()!, freeze: false }, w.io);
+    expect(run).toMatchObject({ stage: "switched" });
+    expect(run.readOnly).toBeUndefined();
+  });
+
+  it("does not move storage objects yet", async () => {
+    const w = world();
+    const files = startRun("files", "storage", { ...w.records.api!, layer: "storage" }, "new", [], new Date());
+    await expect(advanceRelocation(files, w.io)).rejects.toThrow(/moving storage objects is not available yet/);
   });
 });

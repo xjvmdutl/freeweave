@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { Exec } from "./pgcopy.js";
 import { relocateCommand, type RelocateDeps } from "./relocate.js";
 import { MemoryStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
@@ -34,6 +35,9 @@ function world(neonUsed = 0) {
     },
     deploy: async (input) => {
       calls.push(`deploy:${m.id}:${input.component}:${JSON.stringify(input.env)}`);
+      if (input.spec.layer === "database") {
+        return { resourceId: `${m.id}-${input.component}`, outputs: { host: m.id }, secrets: { url: `postgres://u:pw@${m.id}/db` } };
+      }
       return { resourceId: `${m.id}-${input.component}`, outputs: { url: `https://${input.component}.${host}` }, secrets: {} };
     },
     destroy: async ({ resourceId }) => {
@@ -65,6 +69,23 @@ components:
     layer: database
     engine: postgres
 `;
+
+/** Fake client tools: records what ran; `orders` has `rows[db]` rows on each side. */
+function fakePg(rows: Record<string, number> = { supa: 5, neon: 5 }) {
+  const ran: string[] = [];
+  const exec: Exec = async (cmd, args, env) => {
+    const sql = args.at(-1) ?? "";
+    const host = /@([a-z]+)\//.exec(args.find((a) => a.startsWith("postgres")) ?? "")?.[1] ?? "";
+    if (args.includes("--version")) return `${cmd} (PostgreSQL) 16.4`;
+    if (cmd === "psql" && sql.startsWith("SHOW")) return "160004\n";
+    if (cmd === "psql" && sql.startsWith("SELECT n.nspname")) return "public.orders\n";
+    if (cmd === "psql" && sql.includes("count(*)")) return `public.orders|${rows[host]}\n`;
+    ran.push(`${cmd}${cmd === "psql" ? `:${host}:${sql.split(" ").slice(0, 2).join(" ")}` : `:${args.filter((a) => a.startsWith("--schema")).join(",")}`}${env.PGPASSWORD ? ":pw" : ""}`);
+    if (args.some((a) => a.includes(":pw@"))) throw new Error("password on the command line");
+    return "";
+  };
+  return { exec, ran };
+}
 
 describe("relocate", () => {
   let cwd: string;
@@ -203,17 +224,69 @@ describe("relocate", () => {
       ]);
     });
 
-    it("asks first, and refuses data moves and missing runs", async () => {
+    it("asks first, and refuses missing runs", async () => {
       answers = ["n"];
       expect(await run(["web", "--to", "vercel", "--apply"])).toBe(1);
       expect(loadState(cwd).relocations).toEqual({});
       expect(w.calls).toEqual(["quota:vercel"]);
 
-      expect(await run(["db", "--to", "neon", "--apply", "--yes", "--offline"])).toBe(1);
-      expect(out.at(-1)).toMatch(/Moving database data lands in the next release/);
-
       expect(await run(["web", "--finish"])).toBe(1);
       expect(out.at(-1)).toBe("No relocation of web is under way.");
+    });
+  });
+
+  describe("databases", () => {
+    it("Supabase → Neon: typed name, read-only source, public schema copied, backend gets the new url", async () => {
+      const pg = fakePg();
+      answers = ["db"];
+      expect(await run(["db", "--to", "neon", "--apply", "--offline"], { pg: pg.exec })).toBe(0);
+      expect(pg.ran).toEqual(["psql:supa:ALTER DATABASE:pw", "pg_dump:--schema=public:pw", "pg_restore::pw"]);
+      expect(w.calls).toEqual([
+        "deploy:neon:db:{}",
+        'deploy:cloudflare:api:{"DATABASE_URL":"postgres://u:pw@neon/db","WEB_URL":"https://web.workers.dev"}',
+      ]);
+      expect(loadState(cwd).relocations.db).toMatchObject({ stage: "switched", readOnly: true });
+      expect(out.join("\n")).toContain("1 table(s), 5 row(s) copied; counts match");
+
+      // Rollback: writes allowed again on Supabase, backend back on it, Neon copy deleted.
+      expect(await run(["db", "--rollback", "--yes"], { pg: pg.exec })).toBe(0);
+      expect(pg.ran.at(-1)).toBe("psql:supa:ALTER DATABASE:pw");
+      expect(w.calls.slice(-2)).toEqual([
+        'deploy:cloudflare:api:{"DATABASE_URL":"postgres://u:pw@supa/db","WEB_URL":"https://web.workers.dev"}',
+        "destroy:neon:neon-db",
+      ]);
+      expect(await store.get("output:demo/db")).toBe(JSON.stringify({ url: "postgres://u:pw@supa/db" }));
+    });
+
+    it("a wrong name cancels before anything is created", async () => {
+      const pg = fakePg();
+      answers = ["yes"];
+      expect(await run(["db", "--to", "neon", "--apply", "--offline"], { pg: pg.exec })).toBe(1);
+      expect(w.calls).toEqual([]);
+      expect(pg.ran).toEqual([]);
+    });
+
+    it("different row counts stop before the switch; --resume copies again", async () => {
+      const rows = { supa: 5, neon: 4 };
+      const pg = fakePg(rows);
+      expect(await run(["db", "--to", "neon", "--apply", "--yes", "--offline"], { pg: pg.exec })).toBe(1);
+      expect(out.join("\n")).toContain("row counts differ after the copy: public.orders 5 → 4");
+      expect(loadState(cwd).resources.db!.provider).toBe("supabase");
+      expect(loadState(cwd).relocations.db).toMatchObject({ stage: "created", readOnly: true });
+
+      rows.neon = 5;
+      expect(await run(["db", "--resume"], { pg: pg.exec })).toBe(0);
+      expect(pg.ran.filter((r) => r.startsWith("psql:supa:ALTER"))).toHaveLength(1); // frozen once
+      expect(loadState(cwd).resources.db!.provider).toBe("neon");
+    });
+
+    it("missing client tools stop before anything is created", async () => {
+      const exec: Exec = async (cmd) => {
+        throw new Error(`${cmd} not found. Install the PostgreSQL client tools`);
+      };
+      expect(await run(["db", "--to", "neon", "--apply", "--yes", "--offline"], { pg: exec })).toBe(1);
+      expect(out.at(-1)).toMatch(/pg_dump not found/);
+      expect(w.calls).toEqual([]);
     });
   });
 });

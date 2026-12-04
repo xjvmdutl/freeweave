@@ -14,7 +14,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
 > All four adapters verify tokens; Cloudflare, Supabase and Neon read live usage (Vercel has no usage API).
-> `relocate` moves frontends and backends between providers; database moves are next.
+> `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
 
@@ -189,8 +189,13 @@ freeweave relocate web --resume              # a step failed: continue from wher
 
 The original is never touched before `--finish`, and every step is saved in `.freeweave/state.json`, so a failure
 can always be resumed or rolled back. `up` and `down` wait until the move is finished or rolled back.
-Frontends and backends move today; Postgres databases (read-only source, `pg_dump` → `pg_restore`, row counts
-compared) are next, storage and SQLite data later ([#17](https://github.com/xjvmdutl/freeweave/issues/17)).
+**Postgres databases** move too. You type the component's name to approve, then FreeWeave makes the source
+read-only (`ALTER DATABASE … SET default_transaction_read_only`), copies it with `pg_dump` → `pg_restore`, compares row
+counts table by table, and only then points the backend at the new database. Out of Supabase only the `public`
+schema moves (auth/storage have no equivalent elsewhere). `--rollback` makes the source writable again. Needs the
+PostgreSQL client tools (`brew install libpq`, `apt install postgresql-client`) at the source's major version or newer.
+If the source can't be made read-only (not the database owner), stop your app's writes and run `--resume --no-freeze`.
+Storage and SQLite data don't move yet.
 
 ## See your stack: `graph`
 
@@ -233,7 +238,7 @@ it never makes the placement decision.
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
-- **next** — Gate 1 run on real accounts, `relocate` for Postgres (plan ✅, frontends/backends ✅)
+- **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast, stateless auto-relocation, AI agent, MCP server, adapter kit
 - **Gate 2** — first community adapter merged

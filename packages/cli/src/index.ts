@@ -40,7 +40,8 @@ Usage:
   freeweave watch [--once] [--interval <min>] [--webhook <url>]
                                           Log usage, forecast limits and alert before they run out
   freeweave relocate <component> --to <provider> [--offline] [--apply]
-                                          Plan (dry run) or move a deployed frontend/backend to another provider
+                                          Plan (dry run) or move a deployed component to another provider
+                                          (Postgres data is copied with pg_dump/pg_restore)
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
   freeweave doctor                        Check ToS reviews and unverified limits
