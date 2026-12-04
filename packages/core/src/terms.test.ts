@@ -120,3 +120,18 @@ describe("runTermsWatch", () => {
     expect(result.next["https://b/limits"]).toEqual(previous["https://b/limits"]);
   });
 });
+
+describe("pageText on hostile input", () => {
+  it("stays fast with many unclosed comments and tags", () => {
+    const evil = "<!--".repeat(50_000) + "<script".repeat(50_000) + "<p>1 GB</p>";
+    const t = Date.now();
+    pageText(evil);
+    pageText("<p>" + "<script>".repeat(50_000));
+    pageText("<".repeat(100_000) + "<br" + " ".repeat(100_000));
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+
+  it("does not mistake <header> for <head>", () => {
+    expect(pageText("<header>5 GB storage</header><head><title>x</title></head>")).toBe("5 GB storage");
+  });
+});

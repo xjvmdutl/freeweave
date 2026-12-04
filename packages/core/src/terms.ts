@@ -26,13 +26,48 @@ export type TermsSnapshot = Record<string, PageSnapshot>;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", mdash: "—", ndash: "–", hellip: "…" };
 
+const HIDDEN = ["script", "style", "noscript", "svg", "template", "head"];
+
+/**
+ * Remove comments and hidden elements with a linear scan (pages come from the
+ * network: no backtracking regex over unbounded input).
+ */
+function stripHidden(html: string): string {
+  const lower = html.toLowerCase();
+  let out = "";
+  let i = 0;
+  while (i < html.length) {
+    const lt = lower.indexOf("<", i);
+    if (lt < 0) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, lt);
+    if (lower.startsWith("<!--", lt)) {
+      const end = lower.indexOf("-->", lt + 4);
+      out += " ";
+      i = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    const tag = HIDDEN.find((t) => lower.startsWith(`<${t}`, lt) && !/[a-z0-9-]/.test(lower[lt + t.length + 1] ?? ""));
+    if (tag) {
+      const end = lower.indexOf(`</${tag}`, lt + tag.length + 1);
+      const close = end < 0 ? -1 : lower.indexOf(">", end);
+      out += " ";
+      i = close < 0 ? html.length : close + 1;
+      continue;
+    }
+    out += "<";
+    i = lt + 1;
+  }
+  return out;
+}
+
 /** Visible text of an HTML page, one block per line. */
 export function pageText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/td|\/th|\/dt|\/dd|\/table|\/ul|\/ol|hr)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+  return stripHidden(html)
+    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/td|\/th|\/dt|\/dd|\/table|\/ul|\/ol|hr)\b[^<>]*>/gi, "\n")
+    .replace(/<[^<>]+>/g, " ")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e: string) => {
       if (e.startsWith("#x")) return String.fromCodePoint(parseInt(e.slice(2), 16));
       if (e.startsWith("#") && e !== "#39") return String.fromCodePoint(Number(e.slice(1)));
