@@ -60,7 +60,7 @@ freeweave plan --live -v
 
 | Provider | Token | What FreeWeave reads |
 | --- | --- | --- |
-| Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read* | Workers requests today, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
+| Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read*, *Hyperdrive: Read* | Workers requests and Hyperdrive queries today, Hyperdrive configs, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
 | Vercel | Account token | Account only — Vercel publishes no usage API |

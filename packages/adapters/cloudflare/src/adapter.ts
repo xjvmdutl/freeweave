@@ -64,6 +64,16 @@ const R2_OPS_QUERY = `query FreeWeaveR2Ops($accountTag: string!, $start: Time, $
   }
 }`;
 
+const HYPERDRIVE_QUERY = `query FreeWeaveHyperdrive($accountTag: string!, $start: Time, $end: Time) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      hyperdriveQueriesAdaptiveGroups(limit: 10000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        count
+      }
+    }
+  }
+}`;
+
 /** R2 operation classes, from https://developers.cloudflare.com/r2/pricing/. Anything else is free. */
 export const R2_CLASS_A = new Set([
   "ListBuckets", "PutBucket", "ListObjects", "PutObject", "CopyObject", "CompleteMultipartUpload", "CreateMultipartUpload",
@@ -107,7 +117,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       return { provider: meta.id, accountId: chosen.id, label: chosen.name };
     },
 
-    /** Workers requests today, D1 storage and rows today, R2 storage and operations this month. Each part fails independently. */
+    /** Workers and Hyperdrive today, D1 storage and rows today, R2 storage and operations this month. Each part fails independently. */
     async quota(cred: Credential): Promise<QuotaSnapshot> {
       if (!cred.accountId) throw new Error("quota() needs the account id from verify().");
       const api = client(cred);
@@ -162,6 +172,21 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           }
           usages.push({ key: "r2ClassA", used: a, limit: limitOf("r2ClassA"), resetsAt: nextMonth.toISOString() });
           usages.push({ key: "r2ClassB", used: b, limit: limitOf("r2ClassB"), resetsAt: nextMonth.toISOString() });
+        }),
+
+        part("Hyperdrive queries", "Account Analytics: Read", async () => {
+          const data = await api.graphql<Accounts<{ hyperdriveQueriesAdaptiveGroups: { count: number }[] }>>(HYPERDRIVE_QUERY, {
+            accountTag,
+            start: dayStart.toISOString(),
+            end: t.toISOString(),
+          });
+          const used = (data.viewer.accounts[0]?.hyperdriveQueriesAdaptiveGroups ?? []).reduce((s, r) => s + (r.count ?? 0), 0);
+          usages.push({ key: "hyperdriveQueries", used, limit: limitOf("hyperdriveQueries"), resetsAt: nextReset.toISOString() });
+        }),
+
+        part("Hyperdrive configs", "Hyperdrive: Read", async () => {
+          const configs = await api.list<{ id: string }>(`/accounts/${accountTag}/hyperdrive/configs`);
+          usages.push({ key: "hyperdriveConfigs", used: configs.length, limit: limitOf("hyperdriveConfigs") });
         }),
 
         part("Workers requests", "Account Analytics: Read", async () => {

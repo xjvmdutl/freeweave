@@ -11,6 +11,7 @@ First npm release: `npx freeweave`.
   if the keychain is unavailable.
 - A Worker that reads a Neon or Supabase database gets a Hyperdrive config bound under the database's name
   (`env.PG.connectionString`); stale configs are removed on redeploy and with the Worker. `hyperdrive: false` opts out.
+  `status` tracks Hyperdrive configs (10 per account) and queries today (100,000).
 - `freeweave mcp`: status, plan, up and doctor as MCP tools over stdio (`claude mcp add freeweave -- npx -y freeweave mcp`);
   `freeweave_up` previews until called with `confirm: true`.
 - Nightly API contract workflow: each adapter runs against its real API when its `CONTRACT_<PROVIDER>_TOKEN` secret
