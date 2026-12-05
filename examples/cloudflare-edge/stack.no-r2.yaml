@@ -1,0 +1,35 @@
+# The same demo without the R2 bucket, for a Cloudflare account with no payment method:
+# Workers, static assets and D1 are free without one, R2 asks for a card even on its free tier.
+#
+#   freeweave init --accept-tos
+#   freeweave keys add cloudflare          # Workers Scripts: Edit and D1: Edit are enough
+#   freeweave up -f stack.no-r2.yaml
+#
+# The project name matches stack.yaml, so the two share .freeweave/state.json: what one deployed
+# the other reuses, and switching to stack.yaml later only adds the bucket. Without R2 the
+# Worker answers /files/* with 501.
+project: fw-edge-demo
+usage: personal
+regionHint: ap-northeast
+
+components:
+  web:
+    layer: frontend
+    dist: ./web
+    env:
+      API_URL: ${api.url}
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./worker/index.js
+    env:
+      APP_NAME: FreeWeave edge demo
+      DB_NAME: ${db.name}
+  db:
+    layer: database
+    engine: sqlite
+    expectedSizeMB: 10
+
+policy:
+  warnAt: 0.8
+  autoRelocate: none

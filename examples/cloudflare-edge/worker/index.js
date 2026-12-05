@@ -1,6 +1,6 @@
 // FreeWeave edge demo Worker. Bindings come from stack.yaml:
 //   env.DB    → D1 database (component "db")
-//   env.FILES → R2 bucket   (component "files")
+//   env.FILES → R2 bucket   (component "files"; absent with stack.no-r2.yaml)
 //   env.APP_NAME, env.DB_NAME, env.FILES_ENDPOINT → plain-text env
 
 // The web component calls this API from another origin, so allow it (demo: any origin).
@@ -21,7 +21,8 @@ export default {
     if (url.pathname === "/") {
       await ensureSchema(env.DB);
       const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM visits").first();
-      return json({ app: env.APP_NAME, database: env.DB_NAME, visits: count, try: ["POST /visit", "PUT /files/<key>", "GET /files/<key>"] });
+      const routes = env.FILES ? ["POST /visit", "PUT /files/<key>", "GET /files/<key>"] : ["POST /visit"];
+      return json({ app: env.APP_NAME, database: env.DB_NAME, storage: env.FILES ? "r2" : "none", visits: count, try: routes });
     }
 
     if (url.pathname === "/visit" && request.method === "POST") {
@@ -32,6 +33,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/files/")) {
+      if (!env.FILES) return json({ error: "no storage: deployed with stack.no-r2.yaml" }, 501);
       const key = decodeURIComponent(url.pathname.slice("/files/".length));
       if (!key) return json({ error: "missing key" }, 400);
       if (request.method === "PUT") {
