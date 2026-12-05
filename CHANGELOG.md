@@ -4,6 +4,8 @@
 
 First npm release: `npx freeweave`.
 
+- `@freeweave/core` is published alongside the CLI, at the same version, so community adapters can
+  `import type { ProviderAdapter } from "@freeweave/core"`.
 - `freeweave up` deploys in dependency order and wires outputs into the next component:
   Cloudflare D1, R2 and Workers (with native D1/R2 bindings), Neon and Supabase Postgres projects.
 - Stateful resources are reused, never recreated; a plan that would move something already deployed stops instead.

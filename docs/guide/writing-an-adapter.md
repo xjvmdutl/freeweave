@@ -1,6 +1,7 @@
 # Writing an adapter
 
-An adapter teaches FreeWeave one provider. It is an object with `meta` (limits and terms facts) and four methods:
+An adapter teaches FreeWeave one provider. It is an object with `meta` (limits and terms facts) and four methods.
+The types come from [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) (`npm i -D @freeweave/core`):
 
 ```ts
 import type { ProviderAdapter } from "@freeweave/core";

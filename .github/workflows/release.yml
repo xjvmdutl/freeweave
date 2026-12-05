@@ -1,6 +1,7 @@
 name: Release
 
-# Push a tag like v0.4.0 → test, publish `freeweave` to npm, create a GitHub Release.
+# Push a tag like v0.4.0 → test, publish `@freeweave/core` and `freeweave` to npm, create a GitHub Release.
+# packages/core and packages/cli must both carry the tag's version.
 # Needs the repository secret NPM_TOKEN (npm automation token).
 on:
   push:
@@ -26,23 +27,47 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
-      - name: Check tag matches package version
+      - name: Check tag matches package versions
         run: |
-          PKG=$(node -p "require('./packages/cli/package.json').version")
-          if [ "v$PKG" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match packages/cli version $PKG" >&2
-            exit 1
-          fi
+          for dir in packages/core packages/cli; do
+            PKG=$(node -p "require('./$dir/package.json').version")
+            if [ "v$PKG" != "$GITHUB_REF_NAME" ]; then
+              echo "Tag $GITHUB_REF_NAME does not match $dir version $PKG" >&2
+              exit 1
+            fi
+          done
 
-      - name: Publish to npm
+      # Core first: community adapters import its types. Each step skips a version
+      # that is already on npm, so a failed release can be re-run from the start.
+      - name: Publish @freeweave/core to npm
+        working-directory: packages/core
+        run: |
+          if npm view "@freeweave/core@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "@freeweave/core@${GITHUB_REF_NAME#v} is already published"
+          else
+            npm publish --provenance --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Publish freeweave to npm
         working-directory: packages/cli
-        run: npm publish --provenance --access public
+        run: |
+          if npm view "freeweave@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "freeweave@${GITHUB_REF_NAME#v} is already published"
+          else
+            npm publish --provenance --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: GitHub Release
         run: |
           awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[?"v"\\]?" {f=1; next} f && /^## / {exit} f' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
