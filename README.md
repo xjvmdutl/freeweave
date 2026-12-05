@@ -14,7 +14,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
-> All four adapters verify tokens; Cloudflare, Supabase and Neon read live usage (Vercel has no usage API).
+> All five adapters verify tokens; Cloudflare, Supabase, Neon and Turso read live usage (Vercel has no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -285,6 +285,10 @@ it never makes the placement decision.
 - **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅; on npm (`freeweave`, `@freeweave/core`) ✅
 - **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
 - **Gate 1** — deploy the example stack end-to-end on four providers
+  - ✅ 2026-12-05, Cloudflare only: `examples/cloudflare-edge` (`stack.no-r2.yaml`: static site → Worker → D1) on a new free
+    account with no payment method, wiring checked live (`env.json` → API → D1 write). Found and fixed on the way: a new
+    account has no workers.dev subdomain (0.4.2 creates it)
+  - next: R2 (needs a payment method on the account), a Neon or Supabase database through Hyperdrive, Vercel
 - **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
 - **Gate 2** — first community adapter merged
 - **v2** — approved database/storage migration, community adapters
