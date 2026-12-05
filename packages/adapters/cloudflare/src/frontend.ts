@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { FRONTEND_ENV_PATH, type Credential, type DeployInput, type DeployResult, type FetchLike } from "@freeweave/core";
-import { CloudflareApiError, CloudflareClient } from "./api.js";
+import { CloudflareClient } from "./api.js";
 import { COMPATIBILITY_DATE } from "./deploy.js";
+import { enableWorkersDev, ensureWorkersSubdomain } from "./subdomain.js";
 
 /** Public env for the static site, served next to its files. */
 export const ENV_PATH = FRONTEND_ENV_PATH;
@@ -65,6 +66,8 @@ export async function deployFrontend(
     byHash.set(hash, { path, data });
   }
 
+  // Before uploading: without a workers.dev subdomain the site would have no URL.
+  const subdomain = await ensureWorkersSubdomain(api, cred.accountId!, input.log);
   const account = `/accounts/${cred.accountId}/workers`;
   const session = await api.post<{ jwt: string; buckets?: string[][] }>(`${account}/scripts/${input.resourceName}/assets-upload-session`, {
     manifest,
@@ -102,13 +105,6 @@ export async function deployFrontend(
   await api.put(`${account}/scripts/${input.resourceName}`, form);
 
   const outputs: Record<string, string> = { script: input.resourceName };
-  try {
-    const { subdomain } = await api.get<{ subdomain: string }>(`${account}/subdomain`);
-    await api.post(`${account}/scripts/${input.resourceName}/subdomain`, { enabled: true });
-    outputs.url = `https://${input.resourceName}.${subdomain}.workers.dev`;
-  } catch (e) {
-    if (!(e instanceof CloudflareApiError)) throw e;
-    input.log("no workers.dev subdomain on this account yet — open Workers & Pages once in the dashboard to create one");
-  }
+  outputs.url = await enableWorkersDev(api, cred.accountId!, input.resourceName, subdomain);
   return { resourceId: input.resourceName, outputs, secrets: {} };
 }

@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { Credential, DeployInput, DeployResult } from "@freeweave/core";
 import { CloudflareApiError, type CloudflareClient } from "./api.js";
+import { enableWorkersDev, ensureWorkersSubdomain } from "./subdomain.js";
 import { deleteHyperdrive, hyperdriveName, listHyperdrives, parsePostgresUrl, upsertHyperdrive } from "./hyperdrive.js";
 
 /** Workers runtime date the uploaded module targets. Bump deliberately. */
@@ -94,6 +95,8 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     if (dep.layer === "database") bindings.push({ type: "d1", name, database_id: dep.resourceId });
     if (dep.layer === "storage") bindings.push({ type: "r2_bucket", name, bucket_name: dep.resourceId });
   }
+  // Before creating anything: without a workers.dev subdomain nothing could call this Worker.
+  const subdomain = await ensureWorkersSubdomain(api, cred.accountId!, input.log);
   const hyperdrives = input.spec.hyperdrive ? await bindHyperdrives(api, input, cred.accountId!, bindings) : null;
 
   const form = new FormData();
@@ -122,14 +125,7 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
   // Expose it on workers.dev so other components can call it.
   const outputs: Record<string, string> = { script: input.resourceName };
   for (const [component, id] of Object.entries(hyperdrives?.bound ?? {})) outputs[`hyperdrive_${bindingName(component)}`] = id;
-  try {
-    const { subdomain } = await api.get<{ subdomain: string }>(`${accountPath}/subdomain`);
-    await api.post(`${accountPath}/scripts/${input.resourceName}/subdomain`, { enabled: true });
-    outputs.url = `https://${input.resourceName}.${subdomain}.workers.dev`;
-  } catch (e) {
-    if (!(e instanceof CloudflareApiError)) throw e;
-    input.log("no workers.dev subdomain on this account yet — open Workers & Pages once in the dashboard to create one");
-  }
+  outputs.url = await enableWorkersDev(api, cred.accountId!, input.resourceName, subdomain);
   return { resourceId: input.resourceName, outputs, secrets: {} };
 }
 
