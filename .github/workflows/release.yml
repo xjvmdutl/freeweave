@@ -2,14 +2,15 @@ name: Release
 
 # Push a tag like v0.4.0 → test, publish `@freeweave/core` and `freeweave` to npm, create a GitHub Release.
 # packages/core and packages/cli must both carry the tag's version.
-# Needs the repository secret NPM_TOKEN (npm automation token).
+# Publishing uses npm trusted publishing (OIDC): each package on npmjs.com trusts this repository's
+# release.yml, so no npm token is stored here. https://docs.npmjs.com/trusted-publishers
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write # create the GitHub Release
-  id-token: write # npm provenance
+  id-token: write # npm trusted publishing and provenance
 
 jobs:
   release:
@@ -21,7 +22,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - run: npm install -g npm@^11.5.1
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -47,8 +50,6 @@ jobs:
           else
             npm publish --provenance --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish freeweave to npm
         working-directory: packages/cli
@@ -58,8 +59,6 @@ jobs:
           else
             npm publish --provenance --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: GitHub Release
         run: |
