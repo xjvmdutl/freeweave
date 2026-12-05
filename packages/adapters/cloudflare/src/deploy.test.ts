@@ -109,15 +109,51 @@ describe("cloudflare deploy", () => {
     );
   });
 
-  it("still deploys when the account has no workers.dev subdomain", async () => {
+  it("creates the account's workers.dev subdomain when it has none, before uploading", async () => {
     const logs: string[] = [];
-    const { fetch } = fake((c) => (c.url.endsWith("/workers/subdomain") ? { status: 404, errors: [{ code: 10007, message: "not found" }] } : { result: {} }));
+    const { fetch, calls } = fake((c) => {
+      if (c.url.endsWith("/workers/subdomain") && c.method === "GET") return { status: 404, errors: [{ code: 10007, message: "not found" }] };
+      if (c.url.endsWith("/workers/subdomain") && c.method === "PUT") return { result: { subdomain: JSON.parse(c.body as string).subdomain } };
+      return { result: {} };
+    });
     const res = await createCloudflareAdapter({ fetch }).deploy(
       input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js" }, { log: (m) => logs.push(m) }),
       cred,
     );
-    expect(res.outputs).toEqual({ script: "p-api" });
-    expect(logs.at(-1)).toMatch(/workers\.dev subdomain/);
+    const create = calls.findIndex((c) => c.method === "PUT" && c.url.endsWith("/workers/subdomain"));
+    const upload = calls.findIndex((c) => c.method === "PUT" && c.url.endsWith("/scripts/p-api"));
+    expect(JSON.parse(calls[create]!.body as string)).toEqual({ subdomain: "fw-acc1" });
+    expect(create).toBeLessThan(upload);
+    expect(res.outputs).toEqual({ script: "p-api", url: "https://p-api.fw-acc1.workers.dev" });
+    expect(logs.some((m) => /created the account's workers\.dev subdomain: fw-acc1/.test(m))).toBe(true);
+  });
+
+  it("tries a longer name when the first subdomain is taken", async () => {
+    const { fetch, calls } = fake((c) => {
+      if (c.url.endsWith("/workers/subdomain") && c.method === "GET") return { status: 404, errors: [{ code: 10007, message: "not found" }] };
+      if (c.url.endsWith("/workers/subdomain") && c.method === "PUT") {
+        const { subdomain } = JSON.parse(c.body as string);
+        return subdomain === "fw-0123456789abcdef" ? { result: { subdomain } } : { status: 409, errors: [{ code: 10032, message: "taken" }] };
+      }
+      return { result: {} };
+    });
+    const res = await createCloudflareAdapter({ fetch }).deploy(
+      input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js" }),
+      { ...cred, accountId: "0123456789ABCDEF0123456789abcdef" },
+    );
+    expect(calls.filter((c) => c.method === "PUT" && c.url.endsWith("/workers/subdomain")).map((c) => JSON.parse(c.body as string).subdomain)).toEqual([
+      "fw-01234567",
+      "fw-0123456789abcdef",
+    ]);
+    expect(res.outputs.url).toBe("https://p-api.fw-0123456789abcdef.workers.dev");
+  });
+
+  it("fails before uploading anything when no subdomain can be created", async () => {
+    const { fetch, calls } = fake((c) => (c.url.endsWith("/workers/subdomain") ? { status: 403, errors: [{ code: 10000, message: "Authentication error" }] } : { result: {} }));
+    await expect(
+      createCloudflareAdapter({ fetch }).deploy(input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js" }), cred),
+    ).rejects.toThrow(/no workers\.dev subdomain yet.*Authentication error.*Workers & Pages/s);
+    expect(calls.some((c) => c.url.includes("/scripts/"))).toBe(false);
   });
 });
 

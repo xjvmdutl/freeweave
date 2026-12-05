@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
+- `up` creates the account's workers.dev subdomain when a new Cloudflare account has none (named after the account
+  id; rename it in the dashboard any time). It does this before uploading, and if it can't, the Worker or frontend
+  fails with what to do instead of deploying without a URL and failing a later component on a missing `url`.
+- `examples/cloudflare-edge/stack.no-r2.yaml`: the demo without R2, for accounts with no payment method.
 - Turso adapter (#51): token verification (`GET /v1/user`), live usage (databases, storage, rows read and written
   this calendar month) and SQLite database deploys with a `libsql://` URL and a secret `authToken`. The free plan's
   terms are non-commercial and not yet reviewed by a maintainer, so the planner keeps commercial stacks off it.
