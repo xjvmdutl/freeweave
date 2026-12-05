@@ -66,6 +66,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Cloudflare | ✓ | Workers 요청 수, D1, R2 | 정적 프론트(Workers static assets), Worker, D1, R2 |
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
+| Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
@@ -151,7 +152,7 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 ## 커뮤니티 어댑터
 
 ```bash
-npm install -D freeweave-adapter-turso
+npm install -D freeweave-adapter-upstash
 freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 ```
 
@@ -171,7 +172,7 @@ claude mcp add freeweave -- npx -y freeweave mcp
 ## 기여하기
 
 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 주세요. 지금 가장 도움이 되는 기여는 새 서비스 어댑터
-(Netlify, Render, Turso, Upstash 등)와 각 서비스의 무료 한도·약관 검증입니다.
+(Netlify, Render, Upstash 등)와 각 서비스의 무료 한도·약관 검증입니다.
 
 ## 라이선스
 

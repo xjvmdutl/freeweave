@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Turso adapter (#51): token verification (`GET /v1/user`), live usage (databases, storage, rows read and written
+  this calendar month) and SQLite database deploys with a `libsql://` URL and a secret `authToken`. The free plan's
+  terms are non-commercial and not yet reviewed by a maintainer, so the planner keeps commercial stacks off it.
+
 ## 0.4.1
 
 - Releases are published with npm trusted publishing (OIDC from GitHub Actions); no npm token is stored.

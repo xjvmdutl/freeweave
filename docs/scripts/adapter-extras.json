@@ -48,6 +48,24 @@
     "outputs": { "database": ["projectId", "region", "url (secret)"] },
     "notes": { "en": [], "ko": [] }
   },
+  "turso": {
+    "token": { "en": "Platform API token for your personal account (`turso auth api-tokens mint <name>`).", "ko": "개인 계정의 Platform API 토큰 (`turso auth api-tokens mint <이름>`)." },
+    "read": ["Platform API token"],
+    "deploy": ["Same token"],
+    "outputs": { "database": ["name", "hostname", "url", "region", "authToken (secret)"] },
+    "notes": {
+      "en": [
+        "Connect with `@libsql/client`: `createClient({ url: ${db.url}, authToken: ${db.authToken} })`.",
+        "The free plan allows one group (location), so every database goes into the first group; a new account gets a `default` group near `regionHint`.",
+        "The terms limit use to non-commercial purposes, so `usage: commercial` stacks never land here."
+      ],
+      "ko": [
+        "`@libsql/client`로 접속합니다: `createClient({ url: ${db.url}, authToken: ${db.authToken} })`.",
+        "무료 플랜은 그룹(위치)이 하나뿐이라 모든 DB가 첫 그룹에 들어갑니다. 새 계정이면 `regionHint` 근처에 `default` 그룹을 만듭니다.",
+        "약관상 비상업적 용도로만 쓸 수 있어서 `usage: commercial` 스택은 여기에 배치되지 않습니다."
+      ]
+    }
+  },
   "vercel": {
     "token": { "en": "Account token.", "ko": "계정 토큰." },
     "read": ["Account token (Vercel publishes no usage API)"],
