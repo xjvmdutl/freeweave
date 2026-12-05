@@ -2,6 +2,7 @@
 
 **Weave free-tier cloud services into one stack — without breaking anyone's terms.**
 
+[![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -39,7 +40,10 @@ Unreviewed adapters use conservative defaults: non-commercial, intent clause on.
 
 ```bash
 npx freeweave --help        # from npm, no install
+npm i -g freeweave          # or install the `freeweave` command
 ```
+
+Node 20 or later. Releases are published from GitHub Actions with npm provenance.
 
 From source:
 
@@ -260,8 +264,8 @@ it never makes the placement decision.
 
 | Package | What |
 | --- | --- |
-| `@freeweave/core` | Stack schema, ToS guards, planner, wiring, quota forecast |
-| `freeweave` | CLI |
+| [`freeweave`](https://www.npmjs.com/package/freeweave) | CLI (on npm; the adapters below are bundled into it) |
+| [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, ToS guards, planner, wiring, quota forecast, and the `ProviderAdapter` type for adapter authors (on npm) |
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
@@ -272,7 +276,7 @@ it never makes the placement decision.
 - **v0.1** — planner, ToS guards, CLI `plan` ✅
 - **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
 - **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
-- **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅
+- **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅; on npm (`freeweave`, `@freeweave/core`) ✅
 - **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
 - **Gate 1** — deploy the example stack end-to-end on four providers
 - **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
