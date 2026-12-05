@@ -48,7 +48,9 @@ whose default export is the adapter. Users install it into their project and the
 
 ## Releasing (maintainers)
 
-1. Bump `version` in `packages/cli/package.json` and add a `## x.y.z` section to `CHANGELOG.md`.
+1. Bump `version` in `packages/core/package.json` and `packages/cli/package.json` (they stay equal) and add a
+   `## x.y.z` section to `CHANGELOG.md`.
 2. Merge to `main`, then tag: `git tag vx.y.z && git push origin vx.y.z`.
-3. The Release workflow tests, publishes `freeweave` to npm (with provenance) and creates the GitHub Release
-   from the changelog section. It needs the `NPM_TOKEN` repository secret.
+3. The Release workflow tests, publishes `@freeweave/core` and then `freeweave` to npm (with provenance) and
+   creates the GitHub Release from the changelog section. It uses npm trusted publishing: each package's
+   settings on npmjs.com trust `xjvmdutl/freeweave` `release.yml`, so no npm token is stored in the repository.
