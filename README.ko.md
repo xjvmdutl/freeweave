@@ -2,6 +2,10 @@
 
 **여러 클라우드의 무료 플랜을 약관을 지키면서 하나의 스택으로 엮어 주는 오픈소스 CLI**
 
+[![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
+[![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [English](README.md) · 한국어 · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
 
 서비스마다 계정 하나씩 API 토큰을 등록하고 `stack.yaml`에 앱에 필요한 것(프론트, 백엔드, DB, 스토리지)만 적으면,
@@ -30,7 +34,10 @@ FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 
 
 ```bash
 npx freeweave --help            # npm에서 바로 (설치 없이)
+npm i -g freeweave              # 또는 `freeweave` 명령으로 설치
 ```
+
+Node 20 이상이 필요합니다. 릴리스는 GitHub Actions에서 npm provenance 서명과 함께 배포됩니다.
 
 소스에서:
 

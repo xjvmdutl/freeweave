@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Releases are published with npm trusted publishing (OIDC from GitHub Actions); no npm token is stored.
+- The npm page for `freeweave` lists every command and what each provider can deploy, including Vercel static
+  frontends and Cloudflare Hyperdrive.
+- README: install with `npm i -g freeweave`, npm badge, links to both published packages.
+
 ## 0.4.0
 
 First npm release: `npx freeweave`.
