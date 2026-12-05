@@ -1,15 +1,50 @@
 {
   "name": "@freeweave/core",
-  "version": "0.1.0",
-  "description": "FreeWeave core: stack schema, ToS guards, planner, wiring, quota forecast.",
+  "version": "0.4.0",
+  "description": "FreeWeave core: stack schema, ToS guards, planner, wiring, quota forecast — and the ProviderAdapter types for writing adapters.",
   "license": "MIT",
   "type": "module",
+  "author": "Junho Kim (https://github.com/xjvmdutl)",
+  "homepage": "https://xjvmdutl.github.io/freeweave/guide/writing-an-adapter",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xjvmdutl/freeweave.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/xjvmdutl/freeweave/issues"
+  },
+  "keywords": [
+    "freeweave",
+    "freeweave-adapter",
+    "free-tier",
+    "planner"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {
     "yaml": "^2.6.0",

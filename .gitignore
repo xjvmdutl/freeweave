@@ -11,6 +11,7 @@ coverage/
 .env.*
 packages/cli/bundle/
 packages/cli/LICENSE
+packages/core/LICENSE
 *.tgz
 
 # docs: generated adapter pages and build output

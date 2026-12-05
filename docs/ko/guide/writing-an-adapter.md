@@ -1,6 +1,7 @@
 # 어댑터 만들기
 
 어댑터는 FreeWeave에 서비스 하나를 가르칩니다. `meta`(한도와 약관 판정)와 메서드 네 개를 가진 객체입니다.
+타입은 [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core)에서 가져옵니다(`npm i -D @freeweave/core`).
 
 ```ts
 import type { ProviderAdapter } from "@freeweave/core";
