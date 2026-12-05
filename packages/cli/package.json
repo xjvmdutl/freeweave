@@ -54,6 +54,7 @@
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
+    "@freeweave/adapter-turso": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",

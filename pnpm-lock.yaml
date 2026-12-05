@@ -32,6 +32,9 @@ importers:
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../packages/adapters/supabase
+      '@freeweave/adapter-turso':
+        specifier: workspace:*
+        version: link:../packages/adapters/turso
       '@freeweave/adapter-vercel':
         specifier: workspace:*
         version: link:../packages/adapters/vercel
@@ -52,6 +55,12 @@ importers:
         version: link:../../core
 
   packages/adapters/supabase:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/turso:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -81,6 +90,9 @@ importers:
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../adapters/supabase
+      '@freeweave/adapter-turso':
+        specifier: workspace:*
+        version: link:../adapters/turso
       '@freeweave/adapter-vercel':
         specifier: workspace:*
         version: link:../adapters/vercel

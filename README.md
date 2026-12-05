@@ -73,6 +73,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read*, *Hyperdrive: Read* | Workers requests and Hyperdrive queries today, Hyperdrive configs, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
+| Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 
 A missing permission only skips that part of `status`.
@@ -114,6 +115,7 @@ freeweave up                       # shows the plan and each action, asks before
 | --- | --- | --- |
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
+| Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 
@@ -230,7 +232,7 @@ The page is a single self-contained file: no server, no external scripts, no sec
 ## Community adapters
 
 ```bash
-npm install -D freeweave-adapter-turso   # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
+npm install -D freeweave-adapter-upstash # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
 freeweave adapters                        # the "source" column shows where each adapter came from
 ```
 
@@ -269,6 +271,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
+| `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
 | `@freeweave/adapter-vercel` | Token verify, static frontend deploy |
 
 ## Roadmap

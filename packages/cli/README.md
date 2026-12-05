@@ -18,6 +18,7 @@ npx freeweave up                    # plan → confirm → deploy and wire
 | Cloudflare | ✓ | Workers requests, D1 storage and rows, R2 storage and operations, Hyperdrive | static frontend, Worker, D1, R2 (+ Hyperdrive to Postgres) |
 | Supabase | ✓ | projects, DB, Storage | Postgres project |
 | Neon | ✓ | storage | Postgres project |
+| Turso | ✓ | databases, storage, rows read/written | SQLite database (non-commercial) |
 | Vercel | ✓ | — (no public usage API) | static frontend |
 
 Also: `down` (delete what `up` created), `watch` (usage log and alerts before a limit runs out),
