@@ -32,6 +32,10 @@ Plans with live usage (unless `--offline`), shows what it will create or redeplo
 keychain, then asks. It stops at the first failure; everything deployed before it is recorded, so the next run
 continues. A component the plan would move elsewhere is never recreated: use `relocate`.
 
+Code that hasn't changed since the last `up` is not redeployed: the same spec, the same resolved env, the same
+components it is wired to and the same files it read. `--force` redeploys it anyway. A backend built from a Git
+repository (`repo`) is always redeployed, because its source can change without anything here changing.
+
 ## down
 
 Dependents go first. Deleting a database or bucket needs the project name typed, or `--yes --delete-data`.
