@@ -13,6 +13,8 @@ where the frontend, backend, database and storage should live based on live quot
 colocation and how reliably each provider reports usage. It then wires the pieces together
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
+![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
+
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
 > All six adapters verify tokens; Cloudflare, Supabase, Neon and Turso read live usage, Render's is estimated (Vercel and
 > Render have no usage API).

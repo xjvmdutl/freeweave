@@ -12,6 +12,8 @@
 FreeWeave가 실시간 무료 한도 여유, 리전, 같은 서비스끼리 묶기, 사용량 측정 신뢰도를 보고 어디에 둘지 정합니다.
 그다음 리소스를 만들고 서로 연결(DB 접속 정보, API URL, 바인딩)해 주며, 한도가 차기 전에 알려 줍니다.
 
+![실제 앱을 FreeWeave graph로 본 모습: 프론트는 Cloudflare, API는 Render, Postgres는 Neon에 있고 DATABASE_URL·ALLOWED_ORIGINS로 연결되며, 서비스별 무료 한도 사용량이 링으로 표시됨](docs/stack-graph.png)
+
 ## 약관 준수를 코드로 강제합니다
 
 FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 서비스의 무료 한도를 부풀리지 않습니다.
