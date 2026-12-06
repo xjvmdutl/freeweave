@@ -182,7 +182,7 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
           }
           if (e instanceof ProviderApiError && e.status >= 400 && e.status < 500 && /repo|git|github|access/i.test(e.detail)) {
             throw new Error(
-              `${e.message}. Render can only build repositories it can read: connect GitHub in the Render dashboard and give the Render app access to ${spec.repo}.`,
+              `${e.message}. Render can only build repositories it can read: add GitHub under Account Settings → Git Deployment Credentials in the Render dashboard (needed even if you signed up with GitHub's app installed), and give the Render GitHub app access to ${spec.repo}.`,
             );
           }
           throw e;

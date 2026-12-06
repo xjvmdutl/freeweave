@@ -58,14 +58,14 @@
     "notes": {
       "en": [
         "Backends with `runtime: docker` are built by Render from `repo:` (an https Git URL); nothing is uploaded from your machine. `path:` is the directory inside the repository and `dockerfile:` is relative to it (default `./Dockerfile`). Commit and push before `up`.",
-        "Connect GitHub in the Render dashboard first and give the Render app access to the repository, private ones included.",
+        "In the Render dashboard, add GitHub under Account Settings → Git Deployment Credentials (an account made with Google or email has none), and give the Render GitHub app access to the repository, private ones included.",
         "`up` waits until the deploy is live (up to 20 minutes). Pushes don't redeploy on their own; run `up` again.",
         "Free services sleep after 15 minutes without traffic and take about a minute to wake. They have 512 MB of RAM and outbound SMTP ports are blocked.",
         "Render's free Postgres is deleted after 30 days, so FreeWeave never places a database here."
       ],
       "ko": [
         "`runtime: docker` 백엔드는 Render가 `repo:`(https Git 주소)에서 직접 빌드합니다. 내 컴퓨터에서 올리는 파일은 없습니다. `path:`는 리포 안의 폴더, `dockerfile:`은 그 기준 경로입니다(기본 `./Dockerfile`). `up` 전에 커밋하고 push하세요.",
-        "먼저 Render 대시보드에서 GitHub를 연결하고 Render 앱에 리포 접근 권한을 주세요(비공개 리포 포함).",
+        "Render 대시보드의 Account Settings → Git Deployment Credentials에 GitHub를 추가하고(Google·이메일로 가입한 계정엔 없습니다), Render GitHub 앱에 리포 접근 권한을 주세요(비공개 리포 포함).",
         "`up`은 배포가 live가 될 때까지 기다립니다(최대 20분). push만으로는 다시 배포되지 않으니 `up`을 다시 실행하세요.",
         "무료 서비스는 15분 동안 요청이 없으면 잠들고, 깨어나는 데 1분쯤 걸립니다. 메모리는 512 MB이고 외부 SMTP 포트는 막혀 있습니다.",
         "Render 무료 Postgres는 30일 뒤 삭제되므로 FreeWeave는 DB를 여기에 두지 않습니다."

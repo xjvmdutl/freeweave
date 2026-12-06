@@ -158,7 +158,7 @@ describe("render deploy", () => {
       if (m === "POST") return { status: 400, json: { message: "invalid repo: could not access repository" } };
       return undefined;
     });
-    await expect(createRenderAdapter({ fetch }).deploy(input(), { ...cred, accountId: "tea-1" })).rejects.toThrow(/connect GitHub/);
+    await expect(createRenderAdapter({ fetch }).deploy(input(), { ...cred, accountId: "tea-1" })).rejects.toThrow(/Git Deployment Credentials/);
   });
 
   it("never falls back to a paid plan", async () => {
