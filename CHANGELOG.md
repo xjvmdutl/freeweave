@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Turso's terms are reviewed (2026-12-06): still non-commercial, no clause on working around limits or on
+  multiple accounts, so nothing changes in placement except that Turso no longer counts as unreviewed.
+
 ## 0.4.2
 
 - `up` creates the account's workers.dev subdomain when a new Cloudflare account has none (named after the account

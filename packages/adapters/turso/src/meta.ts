@@ -10,12 +10,15 @@ import type { AdapterMeta } from "@freeweave/core";
  * "during each calendar month" (FreeWeave assumes UTC); a query over a quota fails with `BLOCKED`.
  * Creating more than one group (location) needs a paid plan, so every database shares one group.
  *
- * Terms read 2026-12-05, not yet reviewed by a maintainer (reviewedAt: null keeps the CLI conservative):
+ * Terms (last updated March 2024) reviewed 2026-12-06:
  * - https://turso.tech/terms-of-use, "What are the basics of using Turso?": use is limited to
  *   "internal business, personal, non-commercial use" → commercialAllowed: false.
  * - No clause on working around limits or fees, and none on multiple accounts (accounts can't be
  *   transferred without permission). The one-account guard applies regardless.
  * - No acceptable-use policy is linked from the terms or pricing pages.
+ * - The API isn't restricted: the scraping ban targets crawling, and the ban on processes that run
+ *   "while you are not logged into the Services" is read as covering abuse, not Turso's own
+ *   Platform API, which exists for exactly this kind of automation.
  */
 export const meta: AdapterMeta = {
   id: "turso",
@@ -35,7 +38,7 @@ export const meta: AdapterMeta = {
     url: "https://turso.tech/terms-of-use",
     commercialAllowed: false,
     intentClause: false,
-    reviewedAt: null,
+    reviewedAt: "2026-12-06",
   },
   usageApi: "official",
   sources: {
