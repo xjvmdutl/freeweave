@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Render's terms reviewed (2026-12-06): third-party deployment tools are allowed (Terms §1.4); free instances are not
+  for production, so commercial stacks still stay off Render. README tells the story of a real app on three clouds.
+
 ## 0.5.1
 
 - `proxy` on a frontend (`/api: ${api.url}`) forwards a path to a backend on another cloud, so the browser sees one

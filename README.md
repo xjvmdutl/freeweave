@@ -142,6 +142,45 @@ connection pool: `pg` → `env.PG.connectionString`. The free plan allows 10 Hyp
 queries a day. This needs *Hyperdrive: Edit* on the deploy token; without it the Worker keeps the plain connection
 string from `env`. `hyperdrive: false` on the backend turns it off.
 
+## A real app on three clouds
+
+The graph at the top is Tarot Bloom, a React + Spring Boot app with a Postgres database, deployed with one
+`stack.yaml` on free accounts with no payment method:
+
+```yaml
+project: taro
+usage: personal
+regionHint: ap-northeast
+components:
+  web:
+    layer: frontend          # Vite build → Cloudflare Workers static assets
+    dist: ./frontend/dist
+    spa: true
+    proxy:
+      /api: ${api.url}       # one origin, so the login cookie is first-party (Safari)
+  api:
+    layer: backend           # Spring Boot Dockerfile → Render, built from the Git repo
+    runtime: docker
+    repo: https://github.com/you/app
+    path: ./backend
+    env:
+      DATABASE_URL: ${db.url}          # secret, from the keychain
+      JWT_SECRET: ${env.JWT_SECRET}    # yours, from .env
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC
+  db:
+    layer: database          # → Neon Postgres
+    engine: postgres
+```
+
+What it took, and what FreeWeave gained from it:
+
+- **Render adapter** for the Docker backend (Render only builds repositories its GitHub credential can read).
+- **`${env.NAME}`** so the JWT secret stays in a git-ignored `.env`.
+- **`proxy`**: the site on workers.dev and the API on onrender.com were two sites, and Safari dropped the login cookie.
+- **Skipping unchanged code** on `up`: rebuilding the frontend no longer redeploys everything else.
+- Limits to know: Render's free instance sleeps after 15 minutes (about a minute to wake) and blocks SMTP ports, so
+  email needs an HTTP mail API.
+
 ## Clean up with `down`
 
 ```bash
@@ -300,6 +339,9 @@ it never makes the placement decision.
   - ✅ 2026-12-06, three providers: `examples/multi-cloud` (static site on Vercel → Worker on Cloudflare → Neon Postgres
     through Hyperdrive) on free accounts with no payment method, checked live in a browser (`env.json` → API → Hyperdrive →
     Neon write). Found on the way: Hyperdrive caches reads for up to a minute, so the example's queries read fresh
+  - ✅ 2026-12-06, a real app: Tarot Bloom (React on Cloudflare → Spring Boot in Docker on Render → Neon Postgres),
+    see [A real app on three clouds](#a-real-app-on-three-clouds). Found on the way: Safari drops the cross-site login
+    cookie (0.5.1 adds `proxy`), and a Render account needs a Git credential to build a repo
   - next: Supabase, R2 (needs a payment method on the account), one Supabase → Neon move
 - **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
 - **Gate 2** — first community adapter merged
