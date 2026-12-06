@@ -34,8 +34,9 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
-  freeweave up [-f stack.yaml] [--offline] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--yes]
                                           Create databases/storage/backends and wire them together
+                                          (code that has not changed is skipped; --force redeploys it)
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]

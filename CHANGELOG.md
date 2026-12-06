@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `up` skips redeploying code that hasn't changed (same spec, resolved env, wiring and files read); `--force`
+  redeploys it anyway. Backends built from a Git repository are always redeployed.
 - Render adapter (#54): token verify, estimated free instance hours, and `runtime: docker` backends built by Render
   from a Git repository (`repo`, `branch`, `path`, `dockerfile` in stack.yaml) on the free plan, waiting until the
   deploy is live. No databases: Render's free Postgres is deleted after 30 days. Terms say not for production, so

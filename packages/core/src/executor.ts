@@ -10,6 +10,19 @@ export interface ResourceRecord {
   resourceId: string;
   outputs: Outputs;
   at: string;
+  /**
+   * Hash of everything the last deploy was built from: the spec, the resolved env, what it is wired
+   * to, and the files it read. `up` skips a redeploy when it hasn't changed.
+   */
+  fingerprint?: string;
+  /** The files, folders and bundles that deploy read, so `up` can hash them again. */
+  inputs?: BuildInput[];
+}
+
+/** One thing a deploy read from disk. */
+export interface BuildInput {
+  kind: "file" | "dir" | "bundle";
+  path: string;
 }
 
 export type ActionKind =
@@ -111,6 +124,8 @@ export interface ApplyOptions {
   bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
   /** Values for `${env.NAME}`: the environment `up` runs in. Every one of them is treated as a secret. */
   userEnv?: Readonly<Record<string, string | undefined>>;
+  /** Redeploy stateless components even when nothing they are built from changed. */
+  force?: boolean;
   log(message: string): void;
   now?: () => Date;
 }
@@ -160,10 +175,25 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
     const provider = action.provider!;
     const adapter = opts.adapters.find((a) => a.meta.id === provider)!;
     try {
+      const previous = opts.existing[name];
+      if (action.kind === "update" && previous && !opts.force && (await unchanged(opts, name, provider, values, secretKeys, records, previous))) {
+        const secrets = await opts.loadSecrets(name);
+        values[name] = { ...previous.outputs, ...secrets };
+        secretKeys[name] = new Set(Object.keys(secrets));
+        results.push({ component: name, kind: "update", status: "done", detail: "unchanged, not redeployed", outputs: previous.outputs });
+        continue;
+      }
       opts.log(`${action.kind === "create" ? "Creating" : "Updating"} ${name} on ${adapter.meta.displayName}…`);
-      const result = await deployWith(opts, name, provider, values, secretKeys, records);
+      const { result, fingerprint, inputs } = await deployWith(opts, name, provider, values, secretKeys, records);
 
-      const record: ResourceRecord = { provider, layer: spec.layer, resourceId: result.resourceId, outputs: result.outputs, at: now().toISOString() };
+      const record: ResourceRecord = {
+        provider,
+        layer: spec.layer,
+        resourceId: result.resourceId,
+        outputs: result.outputs,
+        at: now().toISOString(),
+        ...(fingerprint ? { fingerprint, inputs } : {}),
+      };
       await opts.onDeployed(name, record, result.secrets);
       records[name] = record;
       values[name] = { ...result.outputs, ...result.secrets };
@@ -184,18 +214,21 @@ export type DeployContext = Pick<
   "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log"
 >;
 
-/** Deploy one component on `provider`, env wired from already-known outputs + secrets. */
-async function deployWith(
+interface Prepared {
+  env: Record<string, string>;
+  secretEnvKeys: string[];
+  wired: DeployedDependency[];
+}
+
+/** The env and wiring a component deploys with, from already-known outputs + secrets. */
+function prepare(
   ctx: DeployContext,
   name: string,
-  provider: string,
   values: Readonly<Record<string, Outputs>>,
   secretKeys: Readonly<Record<string, ReadonlySet<string>>>,
   records: Readonly<Record<string, ResourceRecord>>,
-): Promise<DeployResult> {
+): Prepared {
   const spec = ctx.stack.components[name]!;
-  const adapter = ctx.adapters.find((a) => a.meta.id === provider);
-  if (!adapter) throw new Error(`no adapter for ${provider}`);
   const userEnv = Object.fromEntries(Object.entries(ctx.userEnv ?? {}).filter((e): e is [string, string] => e[1] !== undefined));
   const env = resolveEnv(spec.env, { ...values, [ENV_SOURCE]: userEnv });
   const secretEnvKeys = Object.entries(spec.env)
@@ -207,24 +240,118 @@ async function deployWith(
     const secrets = Object.fromEntries([...(secretKeys[d] ?? [])].flatMap((k) => (values[d]?.[k] === undefined ? [] : [[k, values[d]![k]!]])));
     return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
-  return adapter.deploy(
+  return { env, secretEnvKeys, wired };
+}
+
+/** Deploy one component on `provider`, recording what it read so the next `up` can tell if it changed. */
+async function deployWith(
+  ctx: DeployContext,
+  name: string,
+  provider: string,
+  values: Readonly<Record<string, Outputs>>,
+  secretKeys: Readonly<Record<string, ReadonlySet<string>>>,
+  records: Readonly<Record<string, ResourceRecord>>,
+): Promise<{ result: DeployResult; fingerprint?: string; inputs: BuildInput[] }> {
+  const spec = ctx.stack.components[name]!;
+  const adapter = ctx.adapters.find((a) => a.meta.id === provider);
+  if (!adapter) throw new Error(`no adapter for ${provider}`);
+  const prepared = prepare(ctx, name, values, secretKeys, records);
+  const reads = new Map<string, string>();
+  const note = async (input: BuildInput, data: Uint8Array | string) => {
+    reads.set(`${input.kind}:${input.path}`, await sha256(data));
+  };
+  const result = await adapter.deploy(
     {
       project: ctx.stack.project,
       component: name,
       spec,
       resourceName: resourceNameFor(ctx.stack.project, name),
-      env,
-      secretEnvKeys,
-      dependencies: wired,
+      env: prepared.env,
+      secretEnvKeys: prepared.secretEnvKeys,
+      dependencies: prepared.wired,
       regionHint: ctx.stack.regionHint,
       baseDir: ctx.baseDir,
-      readFile: ctx.readFile,
-      listFiles: ctx.listFiles,
-      bundle: ctx.bundle,
+      readFile: async (p) => {
+        const data = await ctx.readFile(p);
+        await note({ kind: "file", path: p }, data);
+        return data;
+      },
+      listFiles: async (dir) => {
+        const files = await ctx.listFiles(dir);
+        await note({ kind: "dir", path: dir }, JSON.stringify([...files].sort()));
+        return files;
+      },
+      bundle: ctx.bundle
+        ? async (entry) => {
+            const out = await ctx.bundle!(entry);
+            await note({ kind: "bundle", path: entry }, out.code);
+            return out;
+          }
+        : undefined,
       log: (m) => ctx.log(`  ${name}: ${m}`),
     },
     ctx.credentialFor(provider),
   );
+  const inputs = [...reads.keys()].sort().map((k) => {
+    const i = k.indexOf(":");
+    return { kind: k.slice(0, i) as BuildInput["kind"], path: k.slice(i + 1) };
+  });
+  // A Git repository is built by the provider, so its source can change without anything here changing.
+  if (spec.layer !== "backend" || !("repo" in spec) || !spec.repo) {
+    return { result, inputs, fingerprint: await fingerprintOf(provider, spec, prepared, reads) };
+  }
+  return { result, inputs };
+}
+
+/** True when nothing `previous` was built from has changed, so redeploying would change nothing. */
+async function unchanged(
+  ctx: DeployContext,
+  name: string,
+  provider: string,
+  values: Readonly<Record<string, Outputs>>,
+  secretKeys: Readonly<Record<string, ReadonlySet<string>>>,
+  records: Readonly<Record<string, ResourceRecord>>,
+  previous: ResourceRecord,
+): Promise<boolean> {
+  if (!previous.fingerprint || !previous.inputs || previous.provider !== provider) return false;
+  try {
+    const prepared = prepare(ctx, name, values, secretKeys, records);
+    const reads = new Map<string, string>();
+    for (const input of previous.inputs) {
+      const data =
+        input.kind === "file"
+          ? await ctx.readFile(input.path)
+          : input.kind === "dir"
+            ? JSON.stringify([...(await ctx.listFiles(input.path))].sort())
+            : ctx.bundle
+              ? (await ctx.bundle(input.path)).code
+              : null;
+      if (data === null) return false;
+      reads.set(`${input.kind}:${input.path}`, await sha256(data));
+    }
+    return (await fingerprintOf(provider, ctx.stack.components[name]!, prepared, reads)) === previous.fingerprint;
+  } catch {
+    return false; // a file went missing, a reference broke: let the deploy run and report it
+  }
+}
+
+async function fingerprintOf(provider: string, spec: unknown, prepared: Prepared, reads: ReadonlyMap<string, string>): Promise<string> {
+  const canonical = JSON.stringify({
+    v: 1,
+    provider,
+    spec,
+    env: Object.entries(prepared.env).sort(([a], [b]) => a.localeCompare(b)),
+    secretEnvKeys: [...prepared.secretEnvKeys].sort(),
+    wired: prepared.wired.map((w) => [w.component, w.provider, w.resourceId]),
+    reads: [...reads.entries()].sort(([a], [b]) => a.localeCompare(b)),
+  });
+  return sha256(canonical);
+}
+
+async function sha256(data: Uint8Array | string): Promise<string> {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -248,7 +375,7 @@ export async function deployComponent(
     values[d] = { ...r.outputs, ...secrets };
     secretKeys[d] = new Set(Object.keys(secrets));
   }
-  return deployWith(ctx, name, provider, values, secretKeys, records);
+  return (await deployWith(ctx, name, provider, values, secretKeys, records)).result;
 }
 
 export interface DestroyTarget {

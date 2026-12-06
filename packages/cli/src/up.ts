@@ -45,6 +45,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       file: { type: "string", short: "f", default: "stack.yaml" },
       yes: { type: "boolean", short: "y" },
       offline: { type: "boolean" },
+      force: { type: "boolean" },
     },
   });
 
@@ -121,7 +122,10 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   }
 
   const creates = work.filter((a) => a.kind === "create").length;
-  const question = `\nThis creates ${creates} new resource(s) and redeploys ${work.length - creates} on your accounts. Continue? [y/N] `;
+  const updates = work.length - creates;
+  const question = values.force
+    ? `\nThis creates ${creates} new resource(s) and redeploys ${updates} on your accounts. Continue? [y/N] `
+    : `\nThis creates ${creates} new resource(s) and redeploys up to ${updates} (unchanged ones are skipped) on your accounts. Continue? [y/N] `;
   if (!values.yes) {
     if (!deps.confirm) {
       error("Not interactive: re-run with --yes to deploy.");
@@ -157,6 +161,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     bundle: (entry) => bundleWorker(baseDir, entry),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     userEnv: loadUserEnv(baseDir, env),
+    force: values.force,
     log,
   });
 

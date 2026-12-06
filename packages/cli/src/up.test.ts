@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
@@ -35,6 +35,7 @@ function adapters() {
     ...createStubAdapter(meta("edge", ["backend"])),
     implemented: { verify: true, quota: false, deploy: ["backend"] },
     deploy: async (input) => {
+      await input.readFile("./dist/index.js");
       deployed.push(`${input.component}:${input.env.DATABASE_URL}`);
       return { resourceId: "w-1", outputs: { url: "https://api.example" }, secrets: {} };
     },
@@ -65,6 +66,8 @@ describe("up", () => {
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "fw-up-"));
     writeFileSync(join(cwd, "stack.yaml"), STACK);
+    mkdirSync(join(cwd, "dist"));
+    writeFileSync(join(cwd, "dist", "index.js"), "export default {}");
     store = new MemoryStore();
     out = [];
     saveState(cwd, { ...loadState(cwd), tosAcceptedAt: "2026-12-04T00:00:00Z", accounts: { pg: "a1", edge: "a2" } });
@@ -83,8 +86,38 @@ describe("up", () => {
     expect(JSON.parse((await store.get(secretKey("demo", "db")))!)).toEqual({ url: "postgres://u:pw@h/db" });
   });
 
-  it("reuses the database on the second run and only redeploys code", async () => {
+  it("reuses the database on the second run and skips code that hasn't changed", async () => {
     await run(["--yes"]);
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(a.deployed).toEqual([]);
+    expect(out.join("\n")).toMatch(/api: done — unchanged, not redeployed/);
+    expect(JSON.stringify(loadState(cwd))).not.toContain("pw@");
+  });
+
+  it("redeploys code when a file it read changes, or with --force", async () => {
+    await run(["--yes"]);
+    writeFileSync(join(cwd, "dist", "index.js"), "export default { fetch() {} }");
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(a.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+
+    const b = adapters();
+    expect(await run(["--yes", "--force"], b)).toBe(0);
+    expect(b.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+  });
+
+  it("always redeploys a backend built from a Git repository, whose source can change remotely", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK.replace("main: ./dist/index.js", "main: ./dist/index.js\n    repo: https://github.com/you/app"));
+    await run(["--yes"]);
+    const a = adapters();
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(a.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+  });
+
+  it("redeploys code when its env changes", async () => {
+    await run(["--yes"]);
+    writeFileSync(join(cwd, "stack.yaml"), STACK.replace("DATABASE_URL: ${db.url}", "DATABASE_URL: ${db.url}\n      MODE: fast"));
     const a = adapters();
     expect(await run(["--yes"], a)).toBe(0);
     expect(a.deployed).toEqual(["api:postgres://u:pw@h/db"]);
