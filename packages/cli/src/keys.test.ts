@@ -84,6 +84,15 @@ describe("keys add", () => {
     expect(loadState(cwd).accounts).toEqual({ cf: "B" });
   });
 
+  it("--keychain registers the token another project already saved", async () => {
+    await store.set("cf", "tok-A");
+    expect(await run(["add", "cf", "--keychain"], "unused")).toBe(0);
+    expect(loadState(cwd).accounts).toEqual({ cf: "A" });
+    expect(await run(["remove", "cf"])).toBe(0);
+    expect(await run(["add", "cf", "--keychain"])).toBe(1);
+    expect(out.at(-1)).toMatch(/No .* token in the keychain yet/);
+  });
+
   it("requires the ToS notice first", async () => {
     saveState(cwd, { ...loadState(cwd), tosAcceptedAt: null });
     expect(await run(["add", "cf"])).toBe(1);

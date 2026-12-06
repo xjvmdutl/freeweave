@@ -17,7 +17,7 @@ export interface KeysDeps {
 }
 
 const USAGE = `Usage:
-  freeweave keys add <provider> [--account <id>] [--token-stdin]
+  freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
   freeweave keys remove <provider>
   freeweave keys list`;
 
@@ -28,7 +28,7 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { account: { type: "string" }, "token-stdin": { type: "boolean" } },
+    options: { account: { type: "string" }, "token-stdin": { type: "boolean" }, keychain: { type: "boolean" } },
   });
   const [sub, provider] = positionals;
   const state = loadState(deps.cwd);
@@ -72,7 +72,15 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
 
   const fromEnv = env[envVarFor(provider)];
   let token: string;
-  if (fromEnv) {
+  if (values.keychain) {
+    // Another project on this machine already saved it: register it here without pasting it again.
+    const saved = await deps.store.get(provider).catch(() => null);
+    if (!saved) {
+      error(`No ${adapter.meta.displayName} token in the keychain yet. Run \`freeweave keys add ${provider}\` without --keychain.`);
+      return 1;
+    }
+    token = saved;
+  } else if (fromEnv) {
     token = fromEnv;
     log(`Using ${envVarFor(provider)} from the environment (it will not be copied to the keychain).`);
   } else if (values["token-stdin"]) {

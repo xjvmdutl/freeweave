@@ -5,7 +5,7 @@
 | `init [--accept-tos]` | Accept the terms notice; write `stack.yaml` (drafted from the repo when possible) |
 | `detect [dir] [--write]` | Print a `stack.yaml` draft for a repository |
 | `adapters` | List adapters, where they come from, and their terms facts |
-| `keys add <provider> [--account <id>] [--token-stdin]` | Verify a token and store it in the keychain |
+| `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | Verify a token and store it in the keychain; `--keychain` registers one another project already saved |
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why |

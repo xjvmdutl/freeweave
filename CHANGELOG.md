@@ -8,6 +8,8 @@
   commercial stacks stay off it; terms not yet reviewed by a maintainer.
 - `${env.NAME}` in stack.yaml passes a value from the environment `up` runs in (or a `.env` next to stack.yaml) as
   a secret, for keys only you have, such as a JWT secret.
+- `keys add <provider> --keychain` registers a token another project on this machine already saved, instead of asking
+  for it again.
 
 ## 0.4.3
 

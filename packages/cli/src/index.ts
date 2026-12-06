@@ -26,7 +26,7 @@ Usage:
   freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml (drafted from the repo when it can)
   freeweave detect [dir] [--write]        Draft a stack.yaml from the repository (frameworks, wrangler, Prisma, Drizzle)
   freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
-  freeweave keys add <provider> [--account <id>] [--token-stdin]
+  freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
                                           Verify a token and store it in the OS keychain
                                           (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
   freeweave keys remove <provider>        Forget a provider's token and account
