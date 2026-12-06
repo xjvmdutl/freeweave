@@ -290,7 +290,10 @@ it never makes the placement decision.
   - ✅ 2026-12-05, Cloudflare only: `examples/cloudflare-edge` (`stack.no-r2.yaml`: static site → Worker → D1) on a new free
     account with no payment method, wiring checked live (`env.json` → API → D1 write). Found and fixed on the way: a new
     account has no workers.dev subdomain (0.4.2 creates it)
-  - next: R2 (needs a payment method on the account), a Neon or Supabase database through Hyperdrive, Vercel
+  - ✅ 2026-12-06, three providers: `examples/multi-cloud` (static site on Vercel → Worker on Cloudflare → Neon Postgres
+    through Hyperdrive) on free accounts with no payment method, checked live in a browser (`env.json` → API → Hyperdrive →
+    Neon write). Found on the way: Hyperdrive caches reads for up to a minute, so the example's queries read fresh
+  - next: Supabase, R2 (needs a payment method on the account), one Supabase → Neon move
 - **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
 - **Gate 2** — first community adapter merged
 - **v2** — approved database/storage migration, community adapters
