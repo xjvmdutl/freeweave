@@ -1,6 +1,6 @@
 {
   "name": "freeweave",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring, quota tracking and deploys across Cloudflare, Supabase, Neon and Vercel.",
   "license": "MIT",
   "type": "module",
