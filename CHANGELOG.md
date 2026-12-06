@@ -6,6 +6,8 @@
   from a Git repository (`repo`, `branch`, `path`, `dockerfile` in stack.yaml) on the free plan, waiting until the
   deploy is live. No databases: Render's free Postgres is deleted after 30 days. Terms say not for production, so
   commercial stacks stay off it; terms not yet reviewed by a maintainer.
+- `${env.NAME}` in stack.yaml passes a value from the environment `up` runs in (or a `.env` next to stack.yaml) as
+  a secret, for keys only you have, such as a JWT secret.
 
 ## 0.4.3
 

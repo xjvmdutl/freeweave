@@ -6,6 +6,12 @@ export const FRONTEND_ENV_PATH = "/__freeweave/env.json";
 
 const REF = /\$\{([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_]+)\}/g;
 
+/**
+ * `${env.NAME}` reads NAME from the environment `up` runs in (or a .env next to stack.yaml) and passes
+ * it as a secret, for values the user supplies such as API keys. "env" is therefore not a component name.
+ */
+export const ENV_SOURCE = "env";
+
 /** Every ${component.output} reference inside one value. */
 export function referencedOutputs(value: string): { component: string; output: string }[] {
   return [...value.matchAll(REF)].map((m) => ({ component: m[1]!, output: m[2]! }));
@@ -15,7 +21,7 @@ export function referencedOutputs(value: string): { component: string; output: s
 export function referencedComponents(env: Record<string, string>): string[] {
   const names = new Set<string>();
   for (const value of Object.values(env)) {
-    for (const m of value.matchAll(REF)) names.add(m[1]!);
+    for (const m of value.matchAll(REF)) if (m[1] !== ENV_SOURCE) names.add(m[1]!);
   }
   return [...names];
 }
@@ -24,6 +30,7 @@ export function referencedComponents(env: Record<string, string>): string[] {
 export function dependencies(stack: Stack): Record<string, string[]> {
   const deps: Record<string, string[]> = {};
   for (const [name, spec] of Object.entries(stack.components)) {
+    if (name === ENV_SOURCE) throw new Error(`"${ENV_SOURCE}" is reserved for \${env.NAME}; rename that component`);
     const refs = referencedComponents(spec.env);
     for (const r of refs) {
       if (!(r in stack.components)) throw new Error(`${name}.env references unknown component "${r}"`);
@@ -66,6 +73,9 @@ export function resolveEnv(
   for (const [key, value] of Object.entries(env)) {
     resolved[key] = value.replace(REF, (_, comp: string, out: string) => {
       const v = outputs[comp]?.[out];
+      if (v === undefined && comp === ENV_SOURCE) {
+        throw new Error(`${out} is not set: export it or put it in a .env next to stack.yaml (needed by ${key}, passed as a secret)`);
+      }
       if (v === undefined) throw new Error(`Output "${comp}.${out}" is not available yet (needed by ${key})`);
       return v;
     });
