@@ -1,0 +1,40 @@
+# Gate 1 example across three providers: a static page on Vercel, a Worker API on Cloudflare, and a
+# Postgres database on Neon that the Worker reaches through Hyperdrive. Every provider's free plan
+# works without a payment method.
+#
+#   npm install                            # the Worker's Postgres driver
+#   freeweave init --accept-tos
+#   freeweave keys add cloudflare          # Workers Scripts: Edit and Hyperdrive: Edit
+#   freeweave keys add neon                # personal API key
+#   freeweave keys add vercel              # access token
+#   freeweave up
+#
+# pin keeps each component on the provider this example is about; drop it to let the planner choose.
+project: fw-multi-demo
+usage: personal
+regionHint: ap-northeast
+
+components:
+  web:
+    layer: frontend
+    dist: ./web
+    pin: vercel
+    env:
+      API_URL: ${api.url}
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./worker/index.js
+    pin: cloudflare
+    env:
+      APP_NAME: FreeWeave multi-cloud demo
+      DATABASE_URL: ${db.url}
+  db:
+    layer: database
+    engine: postgres
+    expectedSizeMB: 10
+    pin: neon
+
+policy:
+  warnAt: 0.8
+  autoRelocate: none

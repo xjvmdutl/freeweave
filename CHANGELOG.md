@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `examples/multi-cloud`: a static site on Vercel, a Worker on Cloudflare and a Neon database reached through
+  Hyperdrive, deployed end to end on free accounts (Gate 1 across three providers).
+- Cloudflare adapter page: Hyperdrive caches reads for up to a minute; how to read fresh after a write.
 - Turso's terms are reviewed (2026-12-06): still non-commercial, no clause on working around limits or on
   multiple accounts, so nothing changes in placement except that Turso no longer counts as unreviewed.
 
