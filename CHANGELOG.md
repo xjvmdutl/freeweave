@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Upstash adapter (#52): `engine: redis` databases on Upstash's free plan. Token is `EMAIL:API_KEY` (a Developer API
+  key); verify, live usage from the Developer API (databases, storage, commands and bandwidth this month), and deploy
+  of one Redis database per account near `regionHint`, asking for the free plan and deleting one that comes back on
+  another. Outputs the REST `url`; the REST tokens and a `rediss://` URL are secrets. Terms reviewed (2026-12-07):
+  commercial use allowed, one free account per person, and a free database with no requests for a week may be
+  deleted, so use it as a cache or queue.
 - Render's terms reviewed (2026-12-06): third-party deployment tools are allowed (Terms §1.4); free instances are not
   for production, so commercial stacks still stay off Render. README tells the story of a real app on three clouds.
 

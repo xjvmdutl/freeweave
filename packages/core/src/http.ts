@@ -39,14 +39,16 @@ export interface JsonClientOptions {
   provider: string;
   baseUrl: string;
   token: string;
+  /** "bearer" (default) sends `Bearer <token>`; "basic" sends the token, `user:password`, as HTTP Basic. */
+  auth?: "bearer" | "basic";
   fetch?: FetchLike;
 }
 
-/** Bearer-token JSON client. Throws ProviderApiError on non-2xx. */
+/** JSON client with a bearer token (or HTTP Basic). Throws ProviderApiError on non-2xx. */
 export function jsonClient(opts: JsonClientOptions) {
   const fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
   const headers = {
-    Authorization: `Bearer ${opts.token}`,
+    Authorization: opts.auth === "basic" ? `Basic ${base64(opts.token)}` : `Bearer ${opts.token}`,
     Accept: "application/json",
     "Content-Type": "application/json",
   };
@@ -68,4 +70,11 @@ export function jsonClient(opts: JsonClientOptions) {
     put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
     del: <T>(path: string) => request<T>("DELETE", path),
   };
+}
+
+/** UTF-8 → base64, with no Node-only APIs. */
+function base64(s: string): string {
+  let bin = "";
+  for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+  return btoa(bin);
 }

@@ -38,6 +38,9 @@ importers:
       '@freeweave/adapter-turso':
         specifier: workspace:*
         version: link:../packages/adapters/turso
+      '@freeweave/adapter-upstash':
+        specifier: workspace:*
+        version: link:../packages/adapters/upstash
       '@freeweave/adapter-vercel':
         specifier: workspace:*
         version: link:../packages/adapters/vercel
@@ -75,6 +78,12 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/adapters/upstash:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/adapters/vercel:
     dependencies:
       '@freeweave/core':
@@ -105,6 +114,9 @@ importers:
       '@freeweave/adapter-turso':
         specifier: workspace:*
         version: link:../adapters/turso
+      '@freeweave/adapter-upstash':
+        specifier: workspace:*
+        version: link:../adapters/upstash
       '@freeweave/adapter-vercel':
         specifier: workspace:*
         version: link:../adapters/vercel

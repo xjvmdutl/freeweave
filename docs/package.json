@@ -12,6 +12,7 @@
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-render": "workspace:*",
     "@freeweave/adapter-turso": "workspace:*",
+    "@freeweave/adapter-upstash": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
     "vitepress": "^1"

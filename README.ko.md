@@ -70,6 +70,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
+| Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
@@ -198,7 +199,7 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 ## 커뮤니티 어댑터
 
 ```bash
-npm install -D freeweave-adapter-upstash
+npm install -D freeweave-adapter-netlify
 freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 ```
 
@@ -218,7 +219,7 @@ claude mcp add freeweave -- npx -y freeweave mcp
 ## 기여하기
 
 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 주세요. 지금 가장 도움이 되는 기여는 새 서비스 어댑터
-(Netlify, Render, Upstash 등)와 각 서비스의 무료 한도·약관 검증입니다.
+(Netlify 등)와 각 서비스의 무료 한도·약관 검증입니다.
 
 ## 라이선스
 

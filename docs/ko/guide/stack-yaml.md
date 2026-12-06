@@ -52,7 +52,7 @@ policy:
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
 | `backend` | `runtime`(`node-edge`, `node`, `docker`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`) |
-| `database` | `engine`(`postgres` 또는 `sqlite`), `expectedSizeMB` |
+| `database` | `engine`(`postgres`, `sqlite`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 
 ## `${컴포넌트.출력}`으로 연결하기
