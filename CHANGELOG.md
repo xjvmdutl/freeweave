@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.3
 
 - `examples/multi-cloud`: a static site on Vercel, a Worker on Cloudflare and a Neon database reached through
   Hyperdrive, deployed end to end on free accounts (Gate 1 across three providers).
