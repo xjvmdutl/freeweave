@@ -90,6 +90,26 @@
       ]
     }
   },
+  "upstash": {
+    "token": { "en": "Your account email and a Developer API key, as `EMAIL:API_KEY` (Console → Account → Developer API, Read/Write). Accounts created through Vercel or Fly.io can't use the Developer API.", "ko": "계정 이메일과 Developer API 키를 `EMAIL:API_KEY` 형태로 (콘솔 → Account → Developer API, Read/Write). Vercel이나 Fly.io를 통해 만든 계정은 Developer API를 쓸 수 없습니다." },
+    "read": ["Developer API key (Read Only is enough)"],
+    "deploy": ["Developer API key with Read/Write, and credential protection off"],
+    "outputs": { "database": ["name",  "url",  "host",  "port",  "region",  "token (secret)",  "readOnlyToken (secret)",  "redisUrl (secret)"] },
+    "notes": {
+      "en": [
+        "Set `engine: redis`. Connect over REST with `@upstash/redis`: `new Redis({ url: ${cache.url}, token: ${cache.token} })`, which works from Workers and other edge runtimes; or over TCP with `${cache.redisUrl}`.",
+        "The free plan allows one database per account, so a second Redis component needs another place (or a paid plan, which FreeWeave never sets up). `up` always asks for the free plan and deletes a database that comes back on another one.",
+        "Upstash may delete a free database that gets no requests for a week (Terms I.5). Use it as a cache or queue, not the only copy of your data.",
+        "Adding a credit card to the account moves its free database to pay-as-you-go; `status` warns when a database is no longer on the free plan."
+      ],
+      "ko": [
+        "`engine: redis`로 지정합니다. REST로 접속하려면 `@upstash/redis`: `new Redis({ url: ${cache.url}, token: ${cache.token} })` (Workers 등 엣지 런타임에서도 동작), TCP로는 `${cache.redisUrl}`을 씁니다.",
+        "무료 플랜은 계정당 DB가 하나뿐이라 두 번째 Redis 컴포넌트는 다른 곳에 배치해야 합니다 (FreeWeave는 유료 플랜을 만들지 않습니다). `up`은 항상 무료 플랜으로 요청하고, 다른 플랜으로 만들어지면 바로 삭제합니다.",
+        "Upstash는 일주일 동안 요청이 없는 무료 DB를 삭제할 수 있습니다 (약관 I.5). 캐시나 큐로 쓰고, 데이터의 유일한 사본으로 두지 마세요.",
+        "계정에 신용카드를 등록하면 무료 DB가 종량제로 바뀝니다. DB가 더 이상 무료 플랜이 아니면 `status`가 경고합니다."
+      ]
+    }
+  },
   "vercel": {
     "token": { "en": "Account token.", "ko": "계정 토큰." },
     "read": ["Account token (Vercel publishes no usage API)"],

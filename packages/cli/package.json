@@ -56,6 +56,7 @@
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-render": "workspace:*",
     "@freeweave/adapter-turso": "workspace:*",
+    "@freeweave/adapter-upstash": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",

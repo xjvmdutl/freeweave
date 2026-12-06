@@ -17,8 +17,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.5 — real apps across clouds.** `up` creates databases, storage, Worker backends and Docker backends
 > (Render) and wires them together; code that hasn't changed is not redeployed.
-> All six adapters verify tokens; Cloudflare, Supabase, Neon and Turso read live usage, Render's is estimated (Vercel and
-> Render have no usage API).
+> All seven adapters verify tokens; Cloudflare, Supabase, Neon, Turso and Upstash read live usage, Render's is estimated
+> (Vercel and Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -78,6 +78,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
+| Upstash | `EMAIL:API_KEY`: account email and a Developer API key (Console → Account → Developer API; Read Only is enough to read, Read/Write to deploy) | Databases, storage, commands and bandwidth this month |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 
@@ -127,6 +128,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Render | backend (`runtime: docker`) → free web service built by Render from `repo:` (`path:` is the directory in the repo, `dockerfile:` defaults to `./Dockerfile`; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
+| Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue | `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 
@@ -282,7 +284,7 @@ The page is a single self-contained file: no server, no external scripts, no sec
 ## Community adapters
 
 ```bash
-npm install -D freeweave-adapter-upstash # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
+npm install -D freeweave-adapter-netlify # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
 freeweave adapters                        # the "source" column shows where each adapter came from
 ```
 
@@ -323,6 +325,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
 | `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker web service deploy from a Git repo |
 | `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
+| `@freeweave/adapter-upstash` | Token verify + live usage (databases, storage, commands, bandwidth), Redis database deploy |
 | `@freeweave/adapter-vercel` | Token verify, static frontend deploy |
 
 ## Roadmap

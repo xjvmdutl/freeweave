@@ -11,6 +11,7 @@ import { meta as neon } from "../packages/adapters/neon/dist/index.js";
 import { meta as supabase } from "../packages/adapters/supabase/dist/index.js";
 import { meta as render } from "../packages/adapters/render/dist/index.js";
 import { meta as turso } from "../packages/adapters/turso/dist/index.js";
+import { meta as upstash } from "../packages/adapters/upstash/dist/index.js";
 import { meta as vercel } from "../packages/adapters/vercel/dist/index.js";
 
 const { values } = parseArgs({
@@ -60,7 +61,7 @@ async function report(meta, changes) {
 }
 
 const previous = existsSync(values.snapshot) ? JSON.parse(readFileSync(values.snapshot, "utf8")) : {};
-const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, render, turso, vercel], previous, fetchPage, report });
+const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, render, turso, upstash, vercel], previous, fetchPage, report });
 writeFileSync(values.out, JSON.stringify(result.next, null, 2) + "\n");
 
 const rows = result.pages.map((p) => `| ${p.provider} | ${p.kind} | ${p.url} | ${p.status}${p.detail ? ` (${p.detail})` : ""} |`);

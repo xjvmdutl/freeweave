@@ -53,7 +53,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
 | `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
-| `database` | `engine` (`postgres` or `sqlite`), `expectedSizeMB` |
+| `database` | `engine` (`postgres`, `sqlite` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 
 ## Wiring with `${component.output}`
