@@ -26,15 +26,24 @@ export function referencedComponents(env: Record<string, string>): string[] {
   return [...names];
 }
 
-/** Dependency map: component → components it references. */
+const referencedComponentsMap = (env: Record<string, string>) => Object.fromEntries(referencedComponents(env).map((c) => [c, true]));
+
+/** Dependency map: component → components it references (in env, and in a frontend's proxy). */
 export function dependencies(stack: Stack): Record<string, string[]> {
   const deps: Record<string, string[]> = {};
   for (const [name, spec] of Object.entries(stack.components)) {
     if (name === ENV_SOURCE) throw new Error(`"${ENV_SOURCE}" is reserved for \${env.NAME}; rename that component`);
-    const refs = referencedComponents(spec.env);
+    const proxy = spec.layer === "frontend" ? spec.proxy : {};
+    const refs = [...new Set([...referencedComponents(spec.env), ...referencedComponents(proxy)])];
     for (const r of refs) {
-      if (!(r in stack.components)) throw new Error(`${name}.env references unknown component "${r}"`);
-      if (r === name) throw new Error(`${name}.env references itself`);
+      const where = r in referencedComponentsMap(spec.env) ? "env" : "proxy";
+      if (!(r in stack.components)) throw new Error(`${name}.${where} references unknown component "${r}"`);
+      if (r === name) throw new Error(`${name}.${where} references itself`);
+    }
+    for (const value of Object.values(proxy)) {
+      if (referencedOutputs(value).some((o) => o.component === ENV_SOURCE)) {
+        throw new Error(`${name}.proxy can only reference components, not \${env.NAME}`);
+      }
     }
     deps[name] = refs;
   }
@@ -53,7 +62,19 @@ export function deployOrder(stack: Stack): string[] {
   const visit = (name: string, path: string[]): void => {
     const s = state.get(name);
     if (s === "done") return;
-    if (s === "visiting") throw new Error(`Dependency cycle: ${[...path, name].join(" → ")}`);
+    if (s === "visiting") {
+      const cycle = [...path, name];
+      const proxying = cycle.find((c) => {
+        const spec = stack.components[c];
+        return spec?.layer === "frontend" && Object.keys(spec.proxy).length > 0;
+      });
+      throw new Error(
+        `Dependency cycle: ${cycle.join(" → ")}` +
+          (proxying
+            ? `. ${proxying} proxies to a backend, so that backend shares its origin: drop its \${${proxying}.url} (CORS no longer needs it) or set the URL as a literal.`
+            : ""),
+      );
+    }
     state.set(name, "visiting");
     for (const d of [...deps[name]!].sort()) visit(d, [...path, name]);
     state.set(name, "done");

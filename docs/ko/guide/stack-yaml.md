@@ -50,7 +50,7 @@ policy:
 
 | 레이어 | 필드 |
 | --- | --- |
-| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `framework`(참고용) |
+| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
 | `backend` | `runtime`(`node-edge`, `node`, `docker`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`) |
 | `database` | `engine`(`postgres` 또는 `sqlite`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
@@ -60,6 +60,26 @@ policy:
 `env` 값에서 다른 컴포넌트의 출력을 참조할 수 있습니다. 예: `${db.url}`, `${api.url}`. 의존 순서대로 배포하고, 배포 직전에
 값을 채웁니다. 어떤 출력이 있는지는 [어댑터 페이지](/ko/adapters/)에 있습니다. 비밀 출력(접속 문자열, 비밀번호)은 키체인에서
 읽어 비밀값으로 넘깁니다. 프론트엔드의 env는 공개(`/__freeweave/env.json`)라서, 비밀값을 받게 되는 프론트엔드는 거부합니다.
+
+## `proxy`로 한 주소에서 서비스하기
+
+프론트와 백엔드가 서로 다른 클라우드에 있으면 브라우저 입장에서는 사이트가 두 개입니다. 그러면 백엔드가 심는 쿠키는
+제3자 쿠키가 되고, Safari(그리고 제3자 쿠키를 끈 Chrome)는 이를 버립니다. 로그인은 되는 것 같은데 다음 요청에서 로그인이
+풀려 있는 식입니다. `proxy`를 쓰면 프론트가 특정 경로를 백엔드로 넘겨 주어, 브라우저는 프론트 주소 하나만 보게 됩니다.
+
+```yaml
+web:
+  layer: frontend
+  dist: ./frontend/dist
+  proxy:
+    /api: ${api.url}   # /api/me → ${api.url}/api/me
+```
+
+경로는 그대로, 메서드·헤더·본문·쿠키와 함께 넘기고, 응답(`Set-Cookie` 포함)도 그대로 돌려줍니다. API는 상대 주소
+(`fetch("/api/me")`)로 부르면 되고, 백엔드에 프론트용 CORS 설정도 필요 없습니다. Cloudflare는 프론트의 Worker에서,
+Vercel은 자동으로 만든 `vercel.json`의 rewrites로 처리합니다.
+
+이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 직접 적어 주세요.
 
 ## `${env.NAME}`으로 내 비밀값 넘기기
 

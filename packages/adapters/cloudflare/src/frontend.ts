@@ -28,6 +28,38 @@ export const assetHash = (data: Uint8Array) => createHash("sha256").update(data)
 const WORKER = `export default { fetch(request, env) { return env.ASSETS.fetch(request); } };\n`;
 
 /**
+ * Worker for a frontend with a proxy: paths under a prefix go to its URL (path and query unchanged),
+ * everything else to the static assets. The browser sees one origin, so cookies the backend sets
+ * are first-party.
+ */
+export function proxyWorker(proxy: Readonly<Record<string, string>>): string {
+  const routes = Object.entries(proxy)
+    .sort(([a], [b]) => b.length - a.length)
+    .map(([prefix, target]) => [prefix, target.replace(/\/+$/, "")]);
+  return `const ROUTES = ${JSON.stringify(routes)};
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    for (const [prefix, target] of ROUTES) {
+      if (url.pathname === prefix || url.pathname.startsWith(prefix + "/")) {
+        const headers = new Headers(request.headers);
+        headers.set("X-Forwarded-Host", url.host);
+        headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
+        return fetch(target + url.pathname + url.search, {
+          method: request.method,
+          headers,
+          body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+          redirect: "manual",
+        });
+      }
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
+`;
+}
+
+/**
  * Static site on Workers static assets: upload session → upload the missing files
  * → Worker with an ASSETS binding. The frontend's env is public, so it is published
  * as /__freeweave/env.json; env built from secrets is refused.
@@ -90,18 +122,29 @@ export async function deployFrontend(
   }
   input.log(`${files.size} files (${buckets.flat().length} uploaded, the rest unchanged)`);
 
+  const proxy = input.proxy ?? {};
+  const proxied = Object.keys(proxy);
+  for (const [prefix, target] of Object.entries(proxy)) {
+    if (!/^https:\/\//.test(target)) throw new Error(`${input.component}.proxy ${prefix} must point to an https:// URL, not ${target}`);
+  }
+  if (proxied.length) input.log(`proxying ${proxied.map((p) => `${p} → ${proxy[p]}`).join(", ")}`);
   const metadata = {
     main_module: "index.js",
     compatibility_date: COMPATIBILITY_DATE,
     assets: {
       jwt: completion,
-      config: { html_handling: "auto-trailing-slash", not_found_handling: input.spec.spa ? "single-page-application" : "404-page" },
+      config: {
+        html_handling: "auto-trailing-slash",
+        not_found_handling: input.spec.spa ? "single-page-application" : "404-page",
+        // Without this a single-page app would answer /api/... with index.html before the Worker runs.
+        ...(proxied.length ? { run_worker_first: proxied.flatMap((p) => [p, `${p}/*`]) } : {}),
+      },
     },
     bindings: [{ type: "assets", name: "ASSETS" }],
   };
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("index.js", new Blob([WORKER], { type: "application/javascript+module" }), "index.js");
+  form.append("index.js", new Blob([proxied.length ? proxyWorker(proxy) : WORKER], { type: "application/javascript+module" }), "index.js");
   await api.put(`${account}/scripts/${input.resourceName}`, form);
 
   const outputs: Record<string, string> = { script: input.resourceName };

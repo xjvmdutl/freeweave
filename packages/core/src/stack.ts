@@ -12,6 +12,20 @@ const componentSchema = z.discriminatedUnion("layer", [
     dist: z.string().optional(),
     /** Serve index.html for unknown paths (client-side routing). */
     spa: z.boolean().default(false),
+    /**
+     * Path prefix → URL to forward it to, e.g. "/api": "${api.url}". The browser then talks to one origin,
+     * so the backend's cookies are first-party (Safari blocks cross-site ones) and no CORS is needed.
+     * The path is forwarded unchanged: /api/me → ${api.url}/api/me.
+     */
+    proxy: z
+      .record(
+        z
+          .string()
+          .regex(/^\/[A-Za-z0-9._~\-/]*[A-Za-z0-9._~-]$/, "a path prefix such as /api")
+          .refine((p) => !p.startsWith("/__freeweave"), "/__freeweave is reserved"),
+        z.string(),
+      )
+      .default({}),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

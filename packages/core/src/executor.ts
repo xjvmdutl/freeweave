@@ -216,6 +216,7 @@ export type DeployContext = Pick<
 
 interface Prepared {
   env: Record<string, string>;
+  proxy: Record<string, string>;
   secretEnvKeys: string[];
   wired: DeployedDependency[];
 }
@@ -240,7 +241,8 @@ function prepare(
     const secrets = Object.fromEntries([...(secretKeys[d] ?? [])].flatMap((k) => (values[d]?.[k] === undefined ? [] : [[k, values[d]![k]!]])));
     return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
-  return { env, secretEnvKeys, wired };
+  const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, values) : {};
+  return { env, proxy, secretEnvKeys, wired };
 }
 
 /** Deploy one component on `provider`, recording what it read so the next `up` can tell if it changed. */
@@ -267,6 +269,7 @@ async function deployWith(
       spec,
       resourceName: resourceNameFor(ctx.stack.project, name),
       env: prepared.env,
+      proxy: prepared.proxy,
       secretEnvKeys: prepared.secretEnvKeys,
       dependencies: prepared.wired,
       regionHint: ctx.stack.regionHint,
@@ -341,6 +344,7 @@ async function fingerprintOf(provider: string, spec: unknown, prepared: Prepared
     provider,
     spec,
     env: Object.entries(prepared.env).sort(([a], [b]) => a.localeCompare(b)),
+    proxy: Object.entries(prepared.proxy).sort(([a], [b]) => a.localeCompare(b)),
     secretEnvKeys: [...prepared.secretEnvKeys].sort(),
     wired: prepared.wired.map((w) => [w.component, w.provider, w.resourceId]),
     reads: [...reads.entries()].sort(([a], [b]) => a.localeCompare(b)),

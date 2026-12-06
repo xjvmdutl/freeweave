@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `proxy` on a frontend (`/api: ${api.url}`) forwards a path to a backend on another cloud, so the browser sees one
+  origin: the backend's cookies are first-party (Safari drops cross-site ones) and no CORS is needed. Cloudflare
+  runs it in the frontend's Worker, Vercel as rewrites. The graph labels these links `proxy /api`.
+
 ## 0.5.0
 
 - `up` skips redeploying code that hasn't changed (same spec, resolved env, wiring and files read); `--force`

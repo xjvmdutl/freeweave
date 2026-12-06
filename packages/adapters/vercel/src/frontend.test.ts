@@ -88,6 +88,18 @@ describe("vercel frontend deploy", () => {
     expect(create.files.map((f) => f.file).sort()).toEqual(["__freeweave/env.json", "assets/app.js", "index.html", "vercel.json"]);
   });
 
+  it("writes proxy rewrites ahead of the SPA fallback, and refuses them next to the site's own vercel.json", async () => {
+    const { fetch, calls } = fake((shas) => shas);
+    await adapter(fetch).deploy(input({ proxy: { "/api": "https://api.onrender.com/" } }), cred);
+    const upload = calls.filter((c) => c.url.endsWith("/v2/files")).map((c) => new TextDecoder().decode(c.body as Uint8Array));
+    const config = JSON.parse(upload.find((b) => b.includes("rewrites"))!);
+    expect(config.rewrites).toEqual([
+      { source: "/api", destination: "https://api.onrender.com/api" },
+      { source: "/api/:path*", destination: "https://api.onrender.com/api/:path*" },
+      { source: "/(.*)", destination: "/index.html" },
+    ]);
+  });
+
   it("keeps the site's own vercel.json and skips rewrites when spa is off", async () => {
     const { fetch, calls } = fake(() => []);
     await adapter(fetch).deploy(input({}, { layer: "frontend", dist: "./web/dist" }), cred);

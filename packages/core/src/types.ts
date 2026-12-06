@@ -120,6 +120,8 @@ export interface DeployInput {
   env: Record<string, string>;
   /** Keys of `env` whose value came from a secret output — store them as secrets, never print them. */
   secretEnvKeys: string[];
+  /** A frontend's proxy with every ${component.output} resolved: path prefix → URL. */
+  proxy?: Record<string, string>;
   /** Direct dependencies already deployed (for provider-native bindings, e.g. a Worker → D1). */
   dependencies: DeployedDependency[];
   regionHint?: string;

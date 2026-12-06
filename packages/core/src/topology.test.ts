@@ -50,4 +50,14 @@ describe("buildTopology", () => {
     ]);
     expect(topo.summary).toEqual({ deployed: 1, planned: 3, unplaced: 1, crossCloudEdges: 1 });
   });
+
+  it("labels a frontend's proxy link with its path prefix", () => {
+    const proxied = stackSchema.parse({
+      project: "demo",
+      usage: "personal",
+      components: { web: { layer: "frontend", proxy: { "/api": "${api.url}" } }, api: { layer: "backend", runtime: "node-edge" } },
+    });
+    const t = buildTopology({ stack: proxied, adapters: all, resources: {}, placements: plan({ stack: proxied, adapters: all, registered: new Set(all.map((a) => a.id)) }).placements, snapshots: {} });
+    expect(t.edges.find((e) => e.from === "web")?.keys).toEqual(["proxy /api"]);
+  });
 });

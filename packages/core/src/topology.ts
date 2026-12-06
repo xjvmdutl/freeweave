@@ -92,7 +92,8 @@ export function buildTopology(input: TopologyInput): Topology {
   const edges: TopologyEdge[] = [];
   for (const [name, spec] of Object.entries(stack.components)) {
     const keysByDep = new Map<string, string[]>();
-    for (const [key, raw] of Object.entries(spec.env)) {
+    const proxied = spec.layer === "frontend" ? Object.entries(spec.proxy).map(([prefix, raw]) => [`proxy ${prefix}`, raw] as const) : [];
+    for (const [key, raw] of [...Object.entries(spec.env), ...proxied]) {
       for (const ref of referencedOutputs(raw)) {
         if (!(ref.component in nodes)) continue;
         const keys = keysByDep.get(ref.component) ?? [];

@@ -75,9 +75,26 @@ export async function deployFrontend(input: DeployInput, token: string, opts: Fr
   for (const rel of await input.listFiles(dist)) files.set(rel, await input.readFile(`${dist}/${rel}`));
   if (files.size === 0) throw new Error(`${dist} has no files. Build the frontend first.`);
   files.set(FRONTEND_ENV_PATH.slice(1), new TextEncoder().encode(JSON.stringify(input.env, null, 2) + "\n"));
-  if (input.spec.spa) {
-    if (files.has("vercel.json")) input.log("dist has its own vercel.json; leaving SPA routing to it");
-    else files.set("vercel.json", new TextEncoder().encode(JSON.stringify(SPA_CONFIG, null, 2) + "\n"));
+  const proxy = Object.entries(input.proxy ?? {}).sort(([a], [b]) => b.length - a.length);
+  for (const [prefix, target] of proxy) {
+    if (!/^https:\/\//.test(target)) throw new Error(`${input.component}.proxy ${prefix} must point to an https:// URL, not ${target}`);
+  }
+  if (proxy.length || input.spec.spa) {
+    if (files.has("vercel.json")) {
+      if (proxy.length) throw new Error(`dist has its own vercel.json; put the proxy rewrites there or remove it so FreeWeave can write one`);
+      input.log("dist has its own vercel.json; leaving SPA routing to it");
+    } else {
+      // External rewrites: Vercel forwards the request, so the browser stays on one origin.
+      const rewrites = [
+        ...proxy.flatMap(([prefix, target]) => [
+          { source: prefix, destination: `${target.replace(/\/+$/, "")}${prefix}` },
+          { source: `${prefix}/:path*`, destination: `${target.replace(/\/+$/, "")}${prefix}/:path*` },
+        ]),
+        ...(input.spec.spa ? SPA_CONFIG.rewrites : []),
+      ];
+      files.set("vercel.json", new TextEncoder().encode(JSON.stringify({ rewrites }, null, 2) + "\n"));
+    }
+    if (proxy.length) input.log(`proxying ${proxy.map(([p, t]) => `${p} → ${t}`).join(", ")}`);
   }
   if (files.size > MAX_FILES) throw new Error(`${files.size} files; a Vercel Hobby deployment allows ${MAX_FILES}.`);
 
