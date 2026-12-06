@@ -51,7 +51,7 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge` 또는 `node`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`) |
+| `backend` | `runtime`(`node-edge`, `node`, `docker`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`) |
 | `database` | `engine`(`postgres` 또는 `sqlite`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 

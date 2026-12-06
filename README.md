@@ -14,7 +14,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 (connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
 
 > Status: **v0.4 — first deploys.** `up` creates databases, storage and Worker backends and wires them together.
-> All five adapters verify tokens; Cloudflare, Supabase, Neon and Turso read live usage (Vercel has no usage API).
+> All six adapters verify tokens; Cloudflare, Supabase, Neon and Turso read live usage, Render's is estimated (Vercel and
+> Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -74,6 +75,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
+| Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 
 A missing permission only skips that part of `status`.
@@ -120,6 +122,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | --- | --- | --- |
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
+| Render | backend (`runtime: docker`) → free web service built by Render from `repo:` (`path:` is the directory in the repo, `dockerfile:` defaults to `./Dockerfile`; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
@@ -276,6 +279,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
+| `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker web service deploy from a Git repo |
 | `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
 | `@freeweave/adapter-vercel` | Token verify, static frontend deploy |
 

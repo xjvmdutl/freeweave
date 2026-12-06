@@ -4,7 +4,7 @@ name: API contract
 # provider changing a response shape shows up before a user hits it. Every provider is
 # optional: a missing secret skips that adapter's tests. Set the repository variable
 # FREEWEAVE_CONTRACT_WRITE=1 to also create and delete throwaway resources
-# (Cloudflare D1 + R2, a Neon project, a Turso database); Supabase and Vercel stay read-only.
+# (Cloudflare D1 + R2, a Neon project, a Turso database); Supabase, Vercel and Render stay read-only.
 on:
   schedule:
     - cron: "41 18 * * *" # 03:41 KST
@@ -36,6 +36,7 @@ jobs:
           FREEWEAVE_SUPABASE_TOKEN: ${{ secrets.CONTRACT_SUPABASE_TOKEN }}
           FREEWEAVE_NEON_TOKEN: ${{ secrets.CONTRACT_NEON_TOKEN }}
           FREEWEAVE_TURSO_TOKEN: ${{ secrets.CONTRACT_TURSO_TOKEN }}
+          FREEWEAVE_RENDER_TOKEN: ${{ secrets.CONTRACT_RENDER_TOKEN }}
           FREEWEAVE_VERCEL_TOKEN: ${{ secrets.CONTRACT_VERCEL_TOKEN }}
           FREEWEAVE_CONTRACT_WRITE: ${{ vars.FREEWEAVE_CONTRACT_WRITE }}
         run: pnpm vitest run contract.test

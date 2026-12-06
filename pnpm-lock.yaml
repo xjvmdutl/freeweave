@@ -29,6 +29,9 @@ importers:
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../packages/adapters/neon
+      '@freeweave/adapter-render':
+        specifier: workspace:*
+        version: link:../packages/adapters/render
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../packages/adapters/supabase
@@ -49,6 +52,12 @@ importers:
         version: link:../../core
 
   packages/adapters/neon:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/render:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -87,6 +96,9 @@ importers:
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../adapters/neon
+      '@freeweave/adapter-render':
+        specifier: workspace:*
+        version: link:../adapters/render
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../adapters/supabase

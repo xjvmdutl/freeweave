@@ -26,6 +26,14 @@ const componentSchema = z.discriminatedUnion("layer", [
     bundle: z.boolean().default(true),
     /** On Cloudflare, reach an outside Postgres through Hyperdrive (pooled, bound as env.<DB>). */
     hyperdrive: z.boolean().default(true),
+    /**
+     * runtime: docker — built by the provider from a Git repository it can read, not uploaded:
+     * repo (https URL, no branch), branch (default: the repo's default) and dockerfile (relative to
+     * `path`, default ./Dockerfile). `path` is the directory inside the repo to build from.
+     */
+    repo: z.string().url().optional(),
+    branch: z.string().optional(),
+    dockerfile: z.string().optional(),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),

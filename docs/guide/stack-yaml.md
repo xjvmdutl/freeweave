@@ -52,7 +52,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `framework` (informational) |
-| `backend` | `runtime` (`node-edge` or `node`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`) |
+| `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
 | `database` | `engine` (`postgres` or `sqlite`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 
