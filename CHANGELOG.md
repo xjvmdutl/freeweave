@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Render adapter (#54): token verify, estimated free instance hours, and `runtime: docker` backends built by Render
+  from a Git repository (`repo`, `branch`, `path`, `dockerfile` in stack.yaml) on the free plan, waiting until the
+  deploy is live. No databases: Render's free Postgres is deleted after 30 days. Terms say not for production, so
+  commercial stacks stay off it; terms not yet reviewed by a maintainer.
+- `${env.NAME}` in stack.yaml passes a value from the environment `up` runs in (or a `.env` next to stack.yaml) as
+  a secret, for keys only you have, such as a JWT secret.
+- `keys add <provider> --keychain` registers a token another project on this machine already saved, instead of asking
+  for it again.
+
 ## 0.4.3
 
 - `examples/multi-cloud`: a static site on Vercel, a Worker on Cloudflare and a Neon database reached through

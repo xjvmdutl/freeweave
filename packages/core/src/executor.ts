@@ -1,7 +1,7 @@
 import type { Placement } from "./planner.js";
 import type { Stack } from "./stack.js";
 import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter } from "./types.js";
-import { dependencies, deployOrder, referencedOutputs, resolveEnv } from "./wiring.js";
+import { dependencies, deployOrder, ENV_SOURCE, referencedOutputs, resolveEnv } from "./wiring.js";
 
 /** What `up` remembers about a deployed component (no secrets). */
 export interface ResourceRecord {
@@ -109,6 +109,8 @@ export interface ApplyOptions {
   readFile(path: string): Promise<Uint8Array>;
   listFiles(dir: string): Promise<string[]>;
   bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
+  /** Values for `${env.NAME}`: the environment `up` runs in. Every one of them is treated as a secret. */
+  userEnv?: Readonly<Record<string, string | undefined>>;
   log(message: string): void;
   now?: () => Date;
 }
@@ -179,7 +181,7 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
 /** What deploying one component needs, shared by `up` and `relocate`. */
 export type DeployContext = Pick<
   ApplyOptions,
-  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "log"
+  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log"
 >;
 
 /** Deploy one component on `provider`, env wired from already-known outputs + secrets. */
@@ -194,9 +196,10 @@ async function deployWith(
   const spec = ctx.stack.components[name]!;
   const adapter = ctx.adapters.find((a) => a.meta.id === provider);
   if (!adapter) throw new Error(`no adapter for ${provider}`);
-  const env = resolveEnv(spec.env, values);
+  const userEnv = Object.fromEntries(Object.entries(ctx.userEnv ?? {}).filter((e): e is [string, string] => e[1] !== undefined));
+  const env = resolveEnv(spec.env, { ...values, [ENV_SOURCE]: userEnv });
   const secretEnvKeys = Object.entries(spec.env)
-    .filter(([, raw]) => referencedOutputs(raw).some((r) => secretKeys[r.component]?.has(r.output)))
+    .filter(([, raw]) => referencedOutputs(raw).some((r) => r.component === ENV_SOURCE || secretKeys[r.component]?.has(r.output)))
     .map(([k]) => k);
   const wired: DeployedDependency[] = (dependencies(ctx.stack)[name] ?? []).map((d) => {
     const r = records[d];

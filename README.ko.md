@@ -12,6 +12,8 @@
 FreeWeave가 실시간 무료 한도 여유, 리전, 같은 서비스끼리 묶기, 사용량 측정 신뢰도를 보고 어디에 둘지 정합니다.
 그다음 리소스를 만들고 서로 연결(DB 접속 정보, API URL, 바인딩)해 주며, 한도가 차기 전에 알려 줍니다.
 
+![실제 앱을 FreeWeave graph로 본 모습: 프론트는 Cloudflare, API는 Render, Postgres는 Neon에 있고 DATABASE_URL·ALLOWED_ORIGINS로 연결되며, 서비스별 무료 한도 사용량이 링으로 표시됨](docs/stack-graph.png)
+
 ## 약관 준수를 코드로 강제합니다
 
 FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 서비스의 무료 한도를 부풀리지 않습니다.
@@ -66,6 +68,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Cloudflare | ✓ | Workers 요청 수, D1, R2 | 정적 프론트(Workers static assets), Worker, D1, R2 |
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
+| Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 

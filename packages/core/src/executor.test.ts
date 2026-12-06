@@ -127,6 +127,34 @@ describe("apply", () => {
     expect(saved.db?.secrets).toEqual({ url: "postgres://u:pw@db.example/app" });
   });
 
+  it("passes ${env.NAME} from the user's environment as a secret", async () => {
+    const edge = fakeAdapter("edge", ["backend"], ["backend"]);
+    const withUserEnv = stackSchema.parse({
+      project: "p",
+      usage: "personal",
+      components: { api: { layer: "backend", runtime: "node-edge", env: { JWT_SECRET: "${env.JWT_SECRET}", MODE: "prod" } } },
+    });
+    const { placements } = plan({ stack: withUserEnv, adapters: [edge.meta], registered: new Set(["edge"]) });
+    const base = {
+      stack: withUserEnv,
+      placements,
+      adapters: [edge],
+      credentialFor: (p: string) => ({ provider: p, token: "t" }),
+      existing: {},
+      loadSecrets: async () => ({}),
+      onDeployed: async () => {},
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: () => {},
+    };
+    expect((await apply({ ...base, userEnv: { JWT_SECRET: "s3cret", OTHER: "x" } })).ok).toBe(true);
+    expect(edge.inputs[0]!.env).toEqual({ JWT_SECRET: "s3cret", MODE: "prod" });
+    expect(edge.inputs[0]!.secretEnvKeys).toEqual(["JWT_SECRET"]);
+    const missing = await apply({ ...base, userEnv: {} });
+    expect(missing.results[0]!.detail).toMatch(/JWT_SECRET is not set/);
+  });
+
   it("reuses an existing database with secrets from the keychain", async () => {
     const existing = { db: { provider: "pg", layer: "database" as const, resourceId: "pg-db-0", outputs: { host: "old" }, at: "x" } };
     const { dbHost, edge, run } = setup({ existing });

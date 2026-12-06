@@ -52,7 +52,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `framework` (informational) |
-| `backend` | `runtime` (`node-edge` or `node`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`) |
+| `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
 | `database` | `engine` (`postgres` or `sqlite`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 
@@ -63,3 +63,18 @@ dependency order, and references are resolved just before each deploy. Which out
 [adapter page](/adapters/). Secret outputs (connection strings, passwords) come from the keychain and are passed as
 secrets; a frontend that would receive one is refused, because a frontend's env is public
 (`/__freeweave/env.json` next to its files).
+
+## Your own secrets with `${env.NAME}`
+
+Values only you have, such as an API key or a JWT secret, don't belong in stack.yaml. Write `${env.NAME}` instead:
+`up` reads `NAME` from the environment it runs in, or from a `.env` next to stack.yaml (the environment wins), and passes
+it as a secret. Keep `.env` out of git. A frontend that would receive one is refused, like any other secret.
+
+```yaml
+api:
+  layer: backend
+  env:
+    JWT_SECRET: ${env.JWT_SECRET}
+```
+
+`env` is therefore not a valid component name.

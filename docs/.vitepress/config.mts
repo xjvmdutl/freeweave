@@ -26,6 +26,7 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: "Cloudflare", link: `${prefix}/adapters/cloudflare` },
       { text: "Supabase", link: `${prefix}/adapters/supabase` },
       { text: "Neon", link: `${prefix}/adapters/neon` },
+      { text: "Render", link: `${prefix}/adapters/render` },
       { text: "Turso", link: `${prefix}/adapters/turso` },
       { text: "Vercel", link: `${prefix}/adapters/vercel` },
       { text: t.writing, link: `${prefix}/guide/writing-an-adapter` },

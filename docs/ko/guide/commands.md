@@ -5,7 +5,7 @@
 | `init [--accept-tos]` | 약관 안내 동의, `stack.yaml` 작성 (가능하면 리포에서 초안) |
 | `detect [dir] [--write]` | 리포를 읽고 `stack.yaml` 초안 출력 |
 | `adapters` | 어댑터 목록, 출처, 약관 판정 |
-| `keys add <provider> [--account <id>] [--token-stdin]` | 토큰 확인 후 키체인에 저장 |
+| `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | 토큰 확인 후 키체인에 저장. `--keychain`은 다른 프로젝트에서 이미 저장한 토큰을 이 프로젝트에 등록 |
 | `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유 |

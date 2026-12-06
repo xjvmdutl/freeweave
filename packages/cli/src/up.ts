@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
+import { loadUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
@@ -155,6 +156,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     readFile: (p) => readFile(resolve(baseDir, p)),
     bundle: (entry) => bundleWorker(baseDir, entry),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
+    userEnv: loadUserEnv(baseDir, env),
     log,
   });
 

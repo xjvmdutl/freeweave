@@ -31,6 +31,11 @@ describe("deployOrder", () => {
     ).toThrow(/cycle/);
     expect(() => deployOrder(s({ a: { layer: "backend", env: { X: "${ghost.url}" } } }))).toThrow(/unknown/);
   });
+
+  it("treats ${env.NAME} as user input, not a component, and reserves the name", () => {
+    expect(deployOrder(s({ api: { layer: "backend", env: { KEY: "${env.API_KEY}" } } }))).toEqual(["api"]);
+    expect(() => deployOrder(s({ env: { layer: "backend" } }))).toThrow(/reserved/);
+  });
 });
 
 describe("resolveEnv", () => {
@@ -40,5 +45,6 @@ describe("resolveEnv", () => {
 
   it("fails loudly on missing outputs", () => {
     expect(() => resolveEnv({ DB: "${db.url}" }, {})).toThrow(/not available/);
+    expect(() => resolveEnv({ KEY: "${env.API_KEY}" }, { env: {} })).toThrow(/API_KEY is not set: export it or put it in a \.env/);
   });
 });

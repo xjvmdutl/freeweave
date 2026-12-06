@@ -20,6 +20,7 @@ import {
   type Stack,
 } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
+import { loadUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
@@ -124,7 +125,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
     }
     const run: RelocationRun = values["no-freeze"] ? { ...saved, freeze: false } : saved;
     const io = await makeIO(stack, file, state, run, deps);
-    if (typeof io === "string") return fail(error, io);
+    if ("problem" in io) return fail(error, io.problem);
     if (values.finish) {
       if (!(await approve(deps, values.yes, `Delete ${component} on ${names(run.from)} (${run.old.resourceId}) for good? [y/N] `))) return cancelled(log);
       return report(log, error, async () => {
@@ -183,7 +184,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
   const started = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
   const run: RelocationRun = values["no-freeze"] ? { ...started, freeze: false } : started;
   const io = await makeIO(stack, file, state, run, deps);
-  if (typeof io === "string") return fail(error, io);
+  if ("problem" in io) return fail(error, io.problem);
   if (run.layer === "database") {
     // The copy needs the client tools and the source's address before anything is created.
     const source = (await io.loadSecrets(component, "current")).url;
@@ -270,15 +271,15 @@ const fail = (error: (s: string) => void, message: string) => {
 
 /**
  * Tokens for every provider the run touches, a working keychain, and the state
- * callbacks that persist each step. Returns an error message when something is missing.
+ * callbacks that persist each step. Returns { problem } when something is missing.
  */
-async function makeIO(stack: Stack, file: string, state: State, run: RelocationRun, deps: RelocateDeps): Promise<RunIO | string> {
+async function makeIO(stack: Stack, file: string, state: State, run: RelocationRun, deps: RelocateDeps): Promise<RunIO | { problem: string }> {
   const env = deps.env ?? process.env;
   const providers = new Set([run.from, run.to, ...run.redeploy.map((c) => state.resources[c]?.provider).filter((p): p is string => !!p)]);
   const creds = new Map<string, Credential>();
   for (const provider of providers) {
     const tok = await resolveToken(provider, deps.store, env).catch(() => null);
-    if (!tok) return `No token for ${provider}. Run \`freeweave keys add ${provider}\`.`;
+    if (!tok) return { problem: `No token for ${provider}. Run \`freeweave keys add ${provider}\`.` };
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
   }
   try {
@@ -286,7 +287,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
     await deps.store.set(probe, "ok");
     await deps.store.delete(probe);
   } catch (e) {
-    return `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}`;
+    return { problem: `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}` };
   }
 
   const baseDir = dirname(file);
@@ -311,6 +312,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
     readFile: (p) => readFile(resolve(baseDir, p)),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     bundle: (entry) => bundleWorker(baseDir, entry),
+    userEnv: loadUserEnv(baseDir, deps.env ?? process.env),
     log: deps.log ?? console.log,
     records: () => state.resources,
     setRecord: async (c, r) => {
