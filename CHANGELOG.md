@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `up` skips redeploying code that hasn't changed (same spec, resolved env, wiring and files read); `--force`
   redeploys it anyway. Backends built from a Git repository are always redeployed.
