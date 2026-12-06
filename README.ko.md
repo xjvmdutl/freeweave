@@ -95,6 +95,45 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 - Neon·Supabase DB는 Cloudflare 커넥션 풀인 Hyperdrive를 거쳐 바인딩됩니다(`pg` → `env.PG.connectionString`). 무료 플랜은 계정당 설정 10개, 하루 10만 쿼리. 배포 토큰에 *Hyperdrive: Edit* 권한이 없으면 `env`의 접속 문자열을 그대로 씁니다. 끄려면 backend에 `hyperdrive: false`. `status`는 설정 개수와 오늘 쿼리 수도 보여 줍니다(읽기 토큰에 *Hyperdrive: Read*).
 - 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
 
+## 실제 앱을 클라우드 3곳에
+
+맨 위 그래프는 Tarot Bloom이라는 React + Spring Boot + Postgres 앱입니다. 결제 수단 없는 무료 계정들에 `stack.yaml`
+하나로 배포했습니다.
+
+```yaml
+project: taro
+usage: personal
+regionHint: ap-northeast
+components:
+  web:
+    layer: frontend          # Vite 빌드 → Cloudflare Workers 정적 자산
+    dist: ./frontend/dist
+    spa: true
+    proxy:
+      /api: ${api.url}       # 주소가 하나라 로그인 쿠키가 1st-party (Safari 대응)
+  api:
+    layer: backend           # Spring Boot Dockerfile → Render가 Git 저장소에서 빌드
+    runtime: docker
+    repo: https://github.com/you/app
+    path: ./backend
+    env:
+      DATABASE_URL: ${db.url}          # 비밀값, 키체인에서
+      JWT_SECRET: ${env.JWT_SECRET}    # 내 값, .env에서
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC
+  db:
+    layer: database          # → Neon Postgres
+    engine: postgres
+```
+
+이 앱을 올리면서 FreeWeave에 생긴 것:
+
+- Docker 백엔드용 **Render 어댑터** (Render는 GitHub 자격 증명으로 읽을 수 있는 저장소만 빌드합니다)
+- JWT 시크릿을 git에 안 올리는 **`${env.NAME}`**
+- **`proxy`**: 사이트(workers.dev)와 API(onrender.com)가 서로 다른 사이트라 Safari가 로그인 쿠키를 버렸습니다
+- `up`에서 **바뀌지 않은 코드는 건너뛰기**: 프론트만 다시 빌드해도 전부 다시 배포하지 않습니다
+- 알아 둘 한도: Render 무료 인스턴스는 15분 동안 요청이 없으면 잠들고(깨는 데 약 1분), SMTP 포트를 막아서 메일은 HTTP 메일
+  API를 써야 합니다
+
 ## 정리: `down`
 
 ```bash

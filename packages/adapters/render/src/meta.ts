@@ -15,13 +15,16 @@ import type { AdapterMeta } from "@freeweave/core";
  * Free Postgres is left out on purpose: it is deleted 30 days after creation, and FreeWeave
  * promises that stateful resources stay put.
  *
- * Terms read 2026-12-06, not yet reviewed by a maintainer:
+ * Terms (Terms of Service last modified 2026-07-10, Acceptable Use Policy 2025-08-22) reviewed 2026-12-06:
  * - https://render.com/docs/free: "Do not use them for production applications."
  *   → commercialAllowed: false (a commercial stack is a production one).
  * - https://render.com/acceptable-use items 3, 7 and 9: no use "for the purpose of evading payment",
  *   no misuse "to avoid payment", no attempt to "bypass, circumvent, or defeat" usage
- *   restrictions → intentClause: true.
- * - https://render.com/terms: nothing on multiple accounts; the one-account guard applies anyway.
+ *   restrictions → intentClause: true. FreeWeave stays inside one workspace's free hours.
+ * - https://render.com/terms §1.4 allows third-party deployment tools acting with the user's API key; their
+ *   actions count as the user's own, under the same terms. That is how FreeWeave deploys.
+ * - Nothing forbids more workspaces, but the free hours are per workspace, so a second one would only
+ *   multiply the free tier: the one-account guard refuses it.
  *
  * No usage API: instance hours are only shown in the dashboard, so quota() estimates them.
  */
@@ -38,7 +41,7 @@ export const meta: AdapterMeta = {
     url: "https://render.com/acceptable-use",
     commercialAllowed: false,
     intentClause: true,
-    reviewedAt: null,
+    reviewedAt: "2026-12-06",
   },
   usageApi: "estimated",
   sources: {
