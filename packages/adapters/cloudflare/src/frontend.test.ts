@@ -1,7 +1,7 @@
 import { stackSchema, type DeployInput, type FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
 import { createCloudflareAdapter } from "./adapter.js";
-import { assetHash, ENV_PATH, mimeOf } from "./frontend.js";
+import { assetHash, ENV_PATH, mimeOf, proxyWorker } from "./frontend.js";
 
 type Call = { method: string; url: string; auth: string; body?: string | FormData | Uint8Array };
 
@@ -73,6 +73,54 @@ describe("cloudflare frontend deploy", () => {
       bindings: [{ type: "assets", name: "ASSETS" }],
     });
     expect(res).toEqual({ resourceId: "p-web", outputs: { script: "p-web", url: "https://p-web.junho.workers.dev" }, secrets: {} });
+  });
+
+  it("routes proxied paths through the Worker first, ahead of SPA fallback", async () => {
+    const { fetch, calls } = fake(() => []);
+    const logs: string[] = [];
+    await createCloudflareAdapter({ fetch }).deploy(input({ proxy: { "/api": "https://api.onrender.com/" }, log: (m) => logs.push(m) }), cred);
+    const script = calls.find((c) => c.method === "PUT")!;
+    const form = script.body as FormData;
+    const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+    expect(metadata.assets.config.run_worker_first).toEqual(["/api", "/api/*"]);
+    const code = await (form.get("index.js") as Blob).text();
+    expect(code).toContain(`["/api","https://api.onrender.com"]`);
+    expect(logs.join("\n")).toMatch(/proxying \/api → https:\/\/api.onrender.com/);
+  });
+
+  it("refuses a proxy target that isn't https", async () => {
+    const { fetch } = fake(() => []);
+    await expect(createCloudflareAdapter({ fetch }).deploy(input({ proxy: { "/api": "http://x.test" } }), cred)).rejects.toThrow(/https:\/\//);
+  });
+
+  it("the proxy Worker forwards path, query, method, body and cookies, and serves the rest from assets", async () => {
+    const code = proxyWorker({ "/api": "https://api.example.com/", "/api/v2": "https://v2.example.com" });
+    const mod = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    const seen: { url: string; init: RequestInit }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      seen.push({ url, init });
+      return new Response("ok", { headers: { "Set-Cookie": "t=1; Path=/; HttpOnly" } });
+    }) as typeof fetch;
+    try {
+      const env = { ASSETS: { fetch: async () => new Response("asset") } };
+      const res = await mod.default.fetch(
+        new Request("https://web.example/api/auth/login?x=1", { method: "POST", body: "{}", headers: { Cookie: "a=b" } }),
+        env,
+      );
+      expect(res.headers.get("Set-Cookie")).toBe("t=1; Path=/; HttpOnly");
+      expect(seen[0]!.url).toBe("https://api.example.com/api/auth/login?x=1");
+      expect(seen[0]!.init.method).toBe("POST");
+      expect(new Headers(seen[0]!.init.headers).get("Cookie")).toBe("a=b");
+      expect(new Headers(seen[0]!.init.headers).get("X-Forwarded-Host")).toBe("web.example");
+
+      await mod.default.fetch(new Request("https://web.example/api/v2/me"), env);
+      expect(seen[1]!.url).toBe("https://v2.example.com/api/v2/me");
+      expect(await (await mod.default.fetch(new Request("https://web.example/apis"), env)).text()).toBe("asset");
+      expect(await (await mod.default.fetch(new Request("https://web.example/"), env)).text()).toBe("asset");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it("skips the upload when every file is already there", async () => {

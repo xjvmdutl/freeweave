@@ -32,6 +32,28 @@ describe("deployOrder", () => {
     expect(() => deployOrder(s({ a: { layer: "backend", env: { X: "${ghost.url}" } } }))).toThrow(/unknown/);
   });
 
+  it("orders a frontend after what it proxies to, and explains the cycle a proxy back-reference makes", () => {
+    expect(
+      deployOrder(s({ web: { layer: "frontend", proxy: { "/api": "${api.url}" } }, api: { layer: "backend" } })),
+    ).toEqual(["api", "web"]);
+    expect(() =>
+      deployOrder(
+        s({
+          web: { layer: "frontend", proxy: { "/api": "${api.url}" } },
+          api: { layer: "backend", env: { ALLOWED_ORIGINS: "${web.url}" } },
+        }),
+      ),
+    ).toThrow(/web proxies to a backend.*CORS no longer needs it/);
+    expect(() => deployOrder(s({ web: { layer: "frontend", proxy: { "/api": "${ghost.url}" } } }))).toThrow(/web.proxy references unknown/);
+    expect(() => deployOrder(s({ web: { layer: "frontend", proxy: { "/api": "${env.X}" } } }))).toThrow(/only reference components/);
+  });
+
+  it("only takes path prefixes as proxy keys", () => {
+    expect(() => s({ web: { layer: "frontend", proxy: { api: "https://x" } } })).toThrow(/path prefix/);
+    expect(() => s({ web: { layer: "frontend", proxy: { "/api/": "https://x" } } })).toThrow(/path prefix/);
+    expect(() => s({ web: { layer: "frontend", proxy: { "/__freeweave": "https://x" } } })).toThrow(/reserved/);
+  });
+
   it("treats ${env.NAME} as user input, not a component, and reserves the name", () => {
     expect(deployOrder(s({ api: { layer: "backend", env: { KEY: "${env.API_KEY}" } } }))).toEqual(["api"]);
     expect(() => deployOrder(s({ env: { layer: "backend" } }))).toThrow(/reserved/);

@@ -51,7 +51,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 
 | Layer | Fields |
 | --- | --- |
-| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `framework` (informational) |
+| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
 | `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
 | `database` | `engine` (`postgres` or `sqlite`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
@@ -63,6 +63,28 @@ dependency order, and references are resolved just before each deploy. Which out
 [adapter page](/adapters/). Secret outputs (connection strings, passwords) come from the keychain and are passed as
 secrets; a frontend that would receive one is refused, because a frontend's env is public
 (`/__freeweave/env.json` next to its files).
+
+## One origin with `proxy`
+
+When the frontend and the backend live on different clouds, the browser sees two sites. Cookies the backend sets
+are then third-party, and Safari (and Chrome with third-party cookies off) drops them: a login appears to work, but
+the next request isn't signed in. `proxy` makes the frontend forward a path to the backend, so the browser only
+ever talks to the frontend's origin:
+
+```yaml
+web:
+  layer: frontend
+  dist: ./frontend/dist
+  proxy:
+    /api: ${api.url}   # /api/me → ${api.url}/api/me
+```
+
+The path is forwarded unchanged with the method, headers, body and cookies; the response, `Set-Cookie` included,
+comes back as is. Call the API with relative URLs (`fetch("/api/me")`), and the backend needs no CORS for the
+frontend. Cloudflare runs it in the frontend's Worker, Vercel as rewrites in a generated `vercel.json`.
+
+The backend then shouldn't reference `${web.url}` (that would be a cycle); write the frontend's URL as a literal if it
+still needs one, for links in emails, say.
 
 ## Your own secrets with `${env.NAME}`
 
