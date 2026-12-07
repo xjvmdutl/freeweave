@@ -131,7 +131,8 @@ export function grafanaRegionPreference(hint?: string): RegExp[] {
 
 /** The gateway host from /connections plus /otlp, the base path OTLP/HTTP SDKs append /v1/<signal> to. */
 export function otlpBaseUrl(otlpHttpUrl: string): string {
-  const u = otlpHttpUrl.replace(/\/+$/, "");
+  let u = otlpHttpUrl;
+  while (u.endsWith("/")) u = u.slice(0, -1);
   return u.endsWith("/otlp") ? u : `${u}/otlp`;
 }
 
