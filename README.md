@@ -15,8 +15,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 ![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
 
-> Status: **v0.5 — real apps across clouds.** `up` creates databases, storage, Worker backends and Docker backends
-> (Render) and wires them together; code that hasn't changed is not redeployed.
+> Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, SQLite, MongoDB, Redis), storage, queues,
+> Worker backends and Docker backends (Render) and wires them together; code that hasn't changed is not redeployed.
 > All eight adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso and Upstash read live usage, Render's is
 > estimated (Vercel and Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
