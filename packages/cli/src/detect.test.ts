@@ -66,6 +66,28 @@ describe("freeweave detect", () => {
     });
   });
 
+  it("drafts Express + Mongoose as MongoDB and wires MONGODB_URI", () => {
+    pkg(".", { name: "notes", dependencies: { express: "5", mongoose: "8" } });
+    write("src/server.js", "");
+    write(".env.example", "MONGO_URL=\nPORT=3000\n");
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components).toEqual({
+      api: expect.objectContaining({ layer: "backend", runtime: "node", env: { MONGO_URL: "${db.url}" } }),
+      db: expect.objectContaining({ layer: "database", engine: "mongodb" }),
+    });
+  });
+
+  it("reads a Prisma mongodb datasource", () => {
+    pkg(".", { name: "app", dependencies: { express: "5", "@prisma/client": "6" } });
+    write("src/index.ts", "");
+    write("prisma/schema.prisma", 'datasource db {\n  provider = "mongodb"\n  url = env("DATABASE_URL")\n}\n');
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components.db).toMatchObject({ layer: "database", engine: "mongodb" });
+    expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.url}" } });
+  });
+
   it("flags what a static deploy cannot do instead of guessing", () => {
     pkg(".", { name: "blog", dependencies: { next: "15", "drizzle-orm": "1" } });
     write("next.config.mjs", "export default {}");

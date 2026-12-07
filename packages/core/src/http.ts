@@ -27,7 +27,7 @@ export class ProviderApiError extends Error {
 function errorDetail(body: unknown): string {
   if (!body || typeof body !== "object") return "";
   const b = body as Record<string, unknown>;
-  for (const k of ["message", "error_description", "msg"]) if (typeof b[k] === "string") return b[k] as string;
+  for (const k of ["message", "error_description", "msg", "detail"]) if (typeof b[k] === "string") return b[k] as string;
   if (b.error && typeof b.error === "object" && typeof (b.error as Record<string, unknown>).message === "string") {
     return (b.error as Record<string, string>).message!;
   }
@@ -41,6 +41,8 @@ export interface JsonClientOptions {
   token: string;
   /** "bearer" (default) sends `Bearer <token>`; "basic" sends the token, `user:password`, as HTTP Basic. */
   auth?: "bearer" | "basic";
+  /** Extra headers, or replacements for Accept and Content-Type (e.g. a versioned media type). */
+  headers?: Record<string, string>;
   fetch?: FetchLike;
 }
 
@@ -51,6 +53,7 @@ export function jsonClient(opts: JsonClientOptions) {
     Authorization: opts.auth === "basic" ? `Basic ${base64(opts.token)}` : `Bearer ${opts.token}`,
     Accept: "application/json",
     "Content-Type": "application/json",
+    ...opts.headers,
   };
 
   async function request<T>(method: string, path: string, body?: unknown): Promise<{ data: T; header(name: string): string | null }> {
@@ -73,7 +76,7 @@ export function jsonClient(opts: JsonClientOptions) {
 }
 
 /** UTF-8 → base64, with no Node-only APIs. */
-function base64(s: string): string {
+export function base64(s: string): string {
   let bin = "";
   for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
   return btoa(bin);

@@ -8,6 +8,16 @@
   provider. `expectedMessagesPerDay` counts three operations a message. `status` reads queue operations today
   (GraphQL Analytics) and the number of queues. Queues are stateful: created once, never relocated. `detect` drafts
   one from `queues` in wrangler config. Tokens need *Queues: Edit* to deploy and *Queues: Read* to read usage.
+- MongoDB Atlas adapter: `engine: mongodb` databases on a Free (M0) cluster. Token is an organization service
+  account (`CLIENT_ID:CLIENT_SECRET`, OAuth client credentials). `up` creates a project named after the component with
+  one M0 cluster in the nearest AWS region that offers it, a database user and an open access list, waits until it is
+  ready and stores the `mongodb+srv://` URL in the keychain; `down` deletes the cluster and then the project. One Free
+  cluster per organization: Atlas allows one per project, but its Cloud Terms (§7(b)(iii), reviewed 2026-12-07) forbid
+  use meant to exceed usage limits. `status` counts Free clusters and warns about paused ones.
+- `detect` recognises MongoDB (`mongodb`, `mongoose`, a Prisma `mongodb` datasource) and wires the backend's URL
+  variable; with Prisma it uses the name in `url = env("…")`.
+- `@freeweave/core`: `jsonClient({ headers })` adds or replaces request headers, such as a versioned `Accept`; error
+  messages also read a `detail` field.
 
 ## 0.5.2
 
