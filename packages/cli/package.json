@@ -59,6 +59,7 @@
   "devDependencies": {
     "@freeweave/adapter-atlas": "workspace:*",
     "@freeweave/adapter-cloudflare": "workspace:*",
+    "@freeweave/adapter-grafana": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-render": "workspace:*",

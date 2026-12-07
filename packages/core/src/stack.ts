@@ -81,6 +81,22 @@ const componentSchema = z.discriminatedUnion("layer", [
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),
   }),
+  z.object({
+    /**
+     * Logs, metrics and traces for the other components: an OTLP endpoint they export to. Components
+     * reference its outputs in env (`OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}`).
+     */
+    layer: z.literal("observability"),
+    /** Log volume ingested a month, in GB (`logsGB`). */
+    expectedLogsGBPerMonth: z.number().nonnegative().default(0),
+    /** Trace volume ingested a month, in GB (`tracesGB`). */
+    expectedTracesGBPerMonth: z.number().nonnegative().default(0),
+    /** Distinct metric series active at once (`activeSeries`). */
+    expectedActiveSeries: z.number().nonnegative().default(0),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
 ]);
 
 export const stackSchema = z.object({
@@ -126,7 +142,8 @@ export const OPS_PER_MESSAGE = 3;
 /**
  * Expected quota consumption for a component, keyed by quota key.
  * Size hints map onto the conventional keys `storageMB` / `storageGB`, and a queue's
- * message count onto `queueOps` (write + read + delete per message under 64 KB).
+ * message count onto `queueOps` (write + read + delete per message under 64 KB), and an observability
+ * component's volumes onto `logsGB` / `tracesGB` / `activeSeries`.
  */
 export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   const usage: Record<string, number> = { ...(spec.expectedUsage ?? {}) };
@@ -138,6 +155,11 @@ export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   }
   if (spec.layer === "queue" && spec.expectedMessagesPerDay > 0) {
     usage.queueOps = (usage.queueOps ?? 0) + OPS_PER_MESSAGE * spec.expectedMessagesPerDay;
+  }
+  if (spec.layer === "observability") {
+    if (spec.expectedLogsGBPerMonth > 0) usage.logsGB = (usage.logsGB ?? 0) + spec.expectedLogsGBPerMonth;
+    if (spec.expectedTracesGBPerMonth > 0) usage.tracesGB = (usage.tracesGB ?? 0) + spec.expectedTracesGBPerMonth;
+    if (spec.expectedActiveSeries > 0) usage.activeSeries = (usage.activeSeries ?? 0) + spec.expectedActiveSeries;
   }
   return usage;
 }

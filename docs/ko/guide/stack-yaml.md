@@ -55,6 +55,7 @@ policy:
 | `database` | `engine`(`postgres`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
+| `observability` | `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth`, `expectedActiveSeries`(아래 참고) |
 
 ## `${컴포넌트.출력}`으로 연결하기
 
@@ -94,6 +95,35 @@ jobs:
 
 무료 플랜은 메시지를 24시간 보관하고, 모든 큐를 합쳐 하루 10,000 operation까지입니다. 자세한 건
 [Cloudflare 페이지](/ko/adapters/cloudflare)에 있습니다.
+
+## `observability`로 로그·메트릭·트레이스 모으기
+
+`observability` 컴포넌트는 다른 컴포넌트가 텔레메트리를 보내는 OTLP 엔드포인트입니다. 지금은 Grafana Cloud만 제공합니다
+(Free 플랜: active 메트릭 series 10,000개, 한 달에 로그 50 GB·트레이스 50 GB, 14일 보관).
+
+```yaml
+api:
+  layer: backend
+  runtime: node
+  main: ./api/src/index.ts
+  env:
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}
+    OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}   # 비밀값: Authorization=Basic …
+    OTEL_SERVICE_NAME: api
+obs:
+  layer: observability
+  expectedLogsGBPerMonth: 2
+  expectedTracesGBPerMonth: 1
+  expectedActiveSeries: 2000
+```
+
+- OpenTelemetry SDK는 이 두 변수를 읽습니다. 로그·메트릭·트레이스 모두 엔드포인트 하나로 갑니다.
+- `otlpHeaders`는 비밀 출력이라 backend만 받을 수 있습니다. 프론트엔드의 env는 공개되기 때문입니다.
+- 스택은 상태가 있는 리소스입니다. `up`은 한 번 만들고(또는 토큰을 한 번 만들고) 재사용하며, 데이터가 옮겨지지 않으므로
+  `relocate`로 옮기지 않습니다.
+- `expected…` 세 필드는 배치 전에 월 허용량과 비교합니다.
+
+토큰 권한과 `status`가 읽는 값은 [Grafana Cloud 페이지](/ko/adapters/grafana)에 있습니다.
 
 ## `proxy`로 한 주소에서 서비스하기
 

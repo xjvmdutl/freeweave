@@ -4,7 +4,7 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** Graph rows, top to bottom: entry points, services, data. Every cluster draws the same rows so they line up. */
-const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2 };
+const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2, observability: 2 };
 
 /** Small line icons drawn inside each node (24×24, stroke = currentColor). */
 const LAYER_ICON: Record<Layer, string> = {
@@ -13,6 +13,7 @@ const LAYER_ICON: Record<Layer, string> = {
   database: `<ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>`,
   storage: `<path d="M3.5 8l8.5-4.5L20.5 8v8L12 20.5 3.5 16z"/><path d="M3.5 8L12 12.5 20.5 8M12 12.5v8"/>`,
   queue: `<rect x="3" y="6" width="4.5" height="12" rx="1"/><rect x="9.75" y="6" width="4.5" height="12" rx="1"/><path d="M16.5 12h4.5M18.5 9.5l2.5 2.5-2.5 2.5"/>`,
+  observability: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6.5 15l3.5-4 3 2.5 4.5-6"/>`,
 };
 
 const QUOTA_LABEL: Record<string, string> = {
@@ -30,6 +31,10 @@ const QUOTA_LABEL: Record<string, string> = {
   r2ClassB: "R2 Class B ops / month",
   queueOps: "Queue operations today",
   queues: "Queues",
+  stacks: "Grafana stacks",
+  activeSeries: "Active metric series",
+  logsGB: "Logs GB / month",
+  tracesGB: "Traces GB / month",
 };
 
 /** "storageMB[my-db]" → "my-db · Database storage (MB)". */

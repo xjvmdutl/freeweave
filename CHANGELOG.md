@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `observability` layer and Grafana Cloud adapter: an OTLP endpoint for logs, metrics and traces on Grafana Cloud Free
+  (10,000 active series, 50 GB of logs and 50 GB of traces a month, 14-day retention, one stack per organization).
+  The key is `ORG_SLUG:glc_…`, a Cloud Access Policy token. `up` reuses the org's stack or creates one near
+  `regionHint`, then makes an access policy limited to that stack with only `metrics:write`, `logs:write` and
+  `traces:write`; outputs `otlpUrl` and the secret `otlpHeaders` for `OTEL_EXPORTER_OTLP_HEADERS`. `down` deletes the
+  token and policy, and the stack only if `up` created it. `status` reads stacks and active series from the stack and
+  this month's logs and traces from the billed-usage API, and warns about usage over the included amount or anything
+  due. `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth` and `expectedActiveSeries` feed the planner. `detect`
+  drafts one from an OpenTelemetry SDK or OTLP exporter dependency.
+
 ## 0.6.0
 
 - `queue` layer: a message queue for background jobs, deployed as a Cloudflare Queue on the Workers Free plan (10,000

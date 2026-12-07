@@ -146,5 +146,47 @@
       "en": ["Hobby is non-commercial, so `usage: commercial` stacks never land here."],
       "ko": ["Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다."]
     }
+  },
+  "grafana": {
+    "token": {
+      "en": "A Cloud Access Policy token with your organization's slug in front, as `ORG_SLUG:glc_…` (grafana.com → My Account → Access Policies → Create access policy, realm: your organization → Add token).",
+      "ko": "Cloud Access Policy 토큰 앞에 조직 슬러그를 붙여 `ORG_SLUG:glc_…` 형태로 (grafana.com → My Account → Access Policies → Create access policy, realm: 내 조직 → Add token)."
+    },
+    "read": [
+      "orgs:read",
+      "stacks:read",
+      "org-billing-info:read (for logs and traces usage)"
+    ],
+    "deploy": [
+      "stacks:read, stacks:write, stacks:delete",
+      "accesspolicies:read, accesspolicies:write, accesspolicies:delete"
+    ],
+    "outputs": {
+      "observability": [
+        "otlpUrl",
+        "stack",
+        "grafanaUrl",
+        "instanceId",
+        "region",
+        "token (secret)",
+        "otlpHeaders (secret)"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `layer: observability`, then point each component's OpenTelemetry SDK at it: `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}` and `OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`. Logs, metrics and traces all go to the one OTLP endpoint.",
+        "`up` uses the organization's one stack (Free allows one), or creates it near `regionHint` if there is none, then makes an access policy limited to that stack with only `metrics:write`, `logs:write` and `traces:write`, and a token for it. `otlpHeaders` is `Authorization=Basic base64(instanceId:token)`; Python SDKs want `Basic%20` instead of the space.",
+        "`down` deletes that token and policy. It deletes the stack only if `up` created it, never one that was already there.",
+        "Live usage: stacks and active series come from the stack, logs and traces from the billed-usage API for the current month. `status` warns when any of them passes the included amount (Free isn't billed, so data above it may be dropped) and when anything is due, which means the organization isn't on Free. FreeWeave never adds a payment method or changes the plan.",
+        "Free keeps 14 days of data and allows 3 active users; profiles (50 GB) are not tracked."
+      ],
+      "ko": [
+        "`layer: observability`로 두고, 각 컴포넌트의 OpenTelemetry SDK가 여기를 보게 합니다: `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}`, `OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`. 로그·메트릭·트레이스 모두 OTLP 엔드포인트 하나로 보냅니다.",
+        "`up`은 조직의 스택 하나를 씁니다 (Free는 하나뿐). 없으면 `regionHint` 근처에 만들고, 그 스택에만 `metrics:write`, `logs:write`, `traces:write` 권한을 가진 access policy와 토큰을 만듭니다. `otlpHeaders`는 `Authorization=Basic base64(instanceId:token)`이고, Python SDK는 공백 대신 `Basic%20`을 씁니다.",
+        "`down`은 그 토큰과 policy를 지웁니다. 스택은 `up`이 만든 경우에만 지우고, 원래 있던 스택은 지우지 않습니다.",
+        "실사용량: 스택 수와 active series는 스택 정보에서, 로그·트레이스는 이번 달 billed-usage API에서 읽습니다. 포함량을 넘으면 (Free는 과금되지 않으니 넘는 데이터는 버려질 수 있음), 또 청구 금액이 있으면 (조직이 Free가 아니라는 뜻) `status`가 경고합니다. FreeWeave는 결제 수단을 추가하거나 플랜을 바꾸지 않습니다.",
+        "Free는 데이터를 14일 보관하고 활성 사용자 3명까지입니다. 프로파일(50 GB)은 추적하지 않습니다."
+      ]
+    }
   }
 }
