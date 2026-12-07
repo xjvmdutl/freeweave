@@ -55,6 +55,7 @@
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
+    "@freeweave/adapter-atlas": "workspace:*",
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-supabase": "workspace:*",

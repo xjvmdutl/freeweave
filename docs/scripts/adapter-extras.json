@@ -55,6 +55,28 @@
     "outputs": { "database": ["projectId", "region", "url (secret)"] },
     "notes": { "en": [], "ko": [] }
   },
+  "atlas": {
+    "token": { "en": "An organization service account as `CLIENT_ID:CLIENT_SECRET` (Organization Access Manager → Applications → Service Accounts).", "ko": "조직 서비스 계정을 `CLIENT_ID:CLIENT_SECRET` 형태로 (Organization Access Manager → Applications → Service Accounts)." },
+    "read": ["Organization Read Only"],
+    "deploy": ["Organization Project Creator (it becomes Project Owner of the projects it creates)"],
+    "outputs": { "database": ["projectId", "cluster", "host", "database", "region", "url (secret)", "password (secret)"] },
+    "notes": {
+      "en": [
+        "Set `engine: mongodb`. Connect with the `mongodb` driver or Mongoose: `${db.url}` is a `mongodb+srv://` URL with the database named after the component.",
+        "FreeWeave uses one Free cluster per organization. Atlas allows one per project, but its Cloud Terms §7(b)(iii) forbid use intended to exceed usage limits, so `up` never creates projects to get more; a second MongoDB component needs another place.",
+        "Each component gets its own project (named after it) with the cluster, a `freeweave` database user and an access list open to `0.0.0.0/0`, since serverless backends have no fixed IP. The password is the only gate, and it stays in the OS keychain.",
+        "Atlas pauses a Free cluster after 30 days with no connections; resume it in the Atlas UI. `status` warns about paused clusters.",
+        "The MongoDB driver connects over TCP: a Node backend (Render) works as usual; on Cloudflare Workers, check that your driver version runs under `nodejs_compat` before placing the backend there."
+      ],
+      "ko": [
+        "`engine: mongodb`로 지정합니다. `mongodb` 드라이버나 Mongoose로 접속합니다. `${db.url}`은 `mongodb+srv://` URL이고 DB 이름은 컴포넌트 이름입니다.",
+        "FreeWeave는 조직당 Free 클러스터를 하나만 씁니다. Atlas는 프로젝트마다 하나를 허용하지만 Cloud Terms §7(b)(iii)가 사용량 한도를 넘기려는 사용을 금지해서, `up`은 클러스터를 더 얻으려고 프로젝트를 만들지 않습니다. 두 번째 MongoDB 컴포넌트는 다른 곳에 배치해야 합니다.",
+        "컴포넌트마다 이름이 같은 프로젝트를 만들고, 그 안에 클러스터, `freeweave` DB 사용자, `0.0.0.0/0`에 열린 접근 목록을 둡니다(서버리스 백엔드는 고정 IP가 없음). 비밀번호가 유일한 관문이며 OS 키체인에만 저장됩니다.",
+        "Atlas는 30일 동안 연결이 없는 Free 클러스터를 일시정지합니다. Atlas UI에서 재개할 수 있고, `status`가 일시정지된 클러스터를 경고합니다.",
+        "MongoDB 드라이버는 TCP로 접속합니다. Node 백엔드(Render)는 평소처럼 동작하고, Cloudflare Workers에 둘 때는 쓰는 드라이버 버전이 `nodejs_compat`에서 동작하는지 먼저 확인하세요."
+      ]
+    }
+  },
   "render": {
     "token": { "en": "API key from Account Settings → API Keys. It belongs to one workspace.", "ko": "Account Settings → API Keys의 API 키. 워크스페이스 하나에 속합니다." },
     "read": ["API key"],

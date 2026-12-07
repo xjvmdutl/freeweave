@@ -17,8 +17,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.5 — real apps across clouds.** `up` creates databases, storage, Worker backends and Docker backends
 > (Render) and wires them together; code that hasn't changed is not redeployed.
-> All seven adapters verify tokens; Cloudflare, Supabase, Neon, Turso and Upstash read live usage, Render's is estimated
-> (Vercel and Render have no usage API).
+> All eight adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso and Upstash read live usage, Render's is
+> estimated (Vercel and Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -77,6 +77,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read*, *Hyperdrive: Read*, *Queues: Read* | Workers requests, Hyperdrive queries and queue operations today, Hyperdrive configs, queues, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
+| MongoDB Atlas | Organization service account as `CLIENT_ID:CLIENT_SECRET` (Organization Read Only to read, Organization Project Creator to deploy) | Free clusters in the organization, and which are paused |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
 | Upstash | `EMAIL:API_KEY`: account email and a Developer API key (Console → Account → Developer API; Read Only is enough to read, Read/Write to deploy) | Databases, storage, commands and bandwidth this month |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
@@ -128,6 +129,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Render | backend (`runtime: docker`) → free web service built by Render from `repo:` (`path:` is the directory in the repo, `dockerfile:` defaults to `./Dockerfile`; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
+| MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
 | Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue | `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
@@ -329,6 +331,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
 | `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker web service deploy from a Git repo |
+| `@freeweave/adapter-atlas` | Token verify + live usage (Free clusters), MongoDB Free cluster deploy |
 | `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
 | `@freeweave/adapter-upstash` | Token verify + live usage (databases, storage, commands, bandwidth), Redis database deploy |
 | `@freeweave/adapter-vercel` | Token verify, static frontend deploy |

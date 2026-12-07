@@ -40,10 +40,11 @@ export interface BackendGuess extends Guess {
   consumesQueue?: boolean;
   /** Its wrangler config declares a queue producer. */
   producesQueue?: boolean;
+  mongoEnvKey: string;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
-  engine: "postgres" | "sqlite";
+  engine: "postgres" | "sqlite" | "mongodb";
 }
 export interface StorageGuess extends Guess {
   layer: "storage";
@@ -109,7 +110,8 @@ function backendOf(p: PackageInfo): BackendGuess | null {
     dir: p.dir,
     runtime,
     main: mainFile ? at(mainFile) : undefined,
-    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    mongoEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
     comment: `${runtime === "node-edge" ? "edge" : "Node"} backend in ${p.dir} (${why})`,
   };
 }
@@ -125,6 +127,9 @@ function databaseOf(p: PackageInfo, notes: string[]): DatabaseGuess | null {
   }
   if (declared === "postgresql" || declared === "postgres" || has(p, "pg", "postgres", "@neondatabase/serverless", "@vercel/postgres")) {
     return { layer: "database", engine: "postgres", comment: `Postgres (${declared ? `${prisma ? "Prisma" : "Drizzle"} ${declared}` : [...p.deps].filter((d) => ["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres"].includes(d)).join(", ")} in ${p.dir})` };
+  }
+  if (declared === "mongodb" || has(p, "mongodb", "mongoose")) {
+    return { layer: "database", engine: "mongodb", comment: `MongoDB (${declared ? "Prisma mongodb" : [...p.deps].filter((d) => ["mongodb", "mongoose"].includes(d)).join(", ")} in ${p.dir})` };
   }
   if (declared === "sqlite" || wranglerD1 || has(p, "better-sqlite3", "@libsql/client")) {
     return { layer: "database", engine: "sqlite", comment: `SQLite (${wranglerD1 ? "D1 in wrangler config" : declared ? `${prisma ? "Prisma" : "Drizzle"} sqlite` : "sqlite driver"} in ${p.dir})` };
@@ -147,6 +152,11 @@ function queuesOf(p: PackageInfo): { producer: boolean; consumer: boolean } {
     producer: /\[\[\s*queues\.producers\s*\]\]/.test(toml) || (jsonQueues && /"producers"\s*:/.test(json)),
     consumer: /\[\[\s*queues\.consumers\s*\]\]/.test(toml) || (jsonQueues && /"consumers"\s*:/.test(json)),
   };
+}
+
+/** The env name a Prisma datasource reads its URL from (`url = env("NAME")`). */
+function prismaEnv(p: PackageInfo): string | undefined {
+  return p.files["schema.prisma"]?.match(/datasource\s+\w+\s*\{[^}]*url\s*=\s*env\(\s*"(\w+)"\s*\)/s)?.[1];
 }
 
 function pick(keys: readonly string[], pattern: RegExp, fallback: string): string {
@@ -229,9 +239,10 @@ export function renderDraft(d: Draft): string {
       const dbc = d.components.db;
       const env: string[] = [];
       if (dbc && dbc.layer === "database" && dbc.engine === "postgres") env.push(`      ${c.dbEnvKey}: \${db.url}`);
+      if (dbc && dbc.layer === "database" && dbc.engine === "mongodb") env.push(`      ${c.mongoEnvKey}: \${db.url}`);
       if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
       if (env.length > 0) lines.push("    env:", ...env);
-      if (dbc && !(dbc.layer === "database" && dbc.engine === "postgres")) lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
+      if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
       lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
     } else if (c.layer === "queue") {

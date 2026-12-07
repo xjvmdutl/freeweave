@@ -8,6 +8,7 @@
     "docs:build": "node scripts/gen-adapters.mjs && vitepress build"
   },
   "devDependencies": {
+    "@freeweave/adapter-atlas": "workspace:*",
     "@freeweave/adapter-cloudflare": "workspace:*",
     "@freeweave/adapter-neon": "workspace:*",
     "@freeweave/adapter-render": "workspace:*",
