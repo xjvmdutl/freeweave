@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - `queue` layer: a message queue for background jobs, deployed as a Cloudflare Queue on the Workers Free plan (10,000
   queues, 10,000 operations a day, 24-hour retention). A Worker that references a queue in `env` gets a `queue`
