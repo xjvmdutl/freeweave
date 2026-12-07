@@ -21,7 +21,7 @@ export interface TopologyEdge {
   from: string;
   /** The component it reads outputs from. */
   to: string;
-  /** env keys that carry the value, e.g. ["DATABASE_URL"]. */
+  /** env keys that carry the value, e.g. ["DATABASE_URL"]; "consumes" for a backend reading a queue. */
   keys: string[];
   /** Crosses providers: extra latency, possibly egress. */
   crossCloud: boolean;
@@ -55,8 +55,8 @@ export interface Topology {
   summary: { deployed: number; planned: number; unplaced: number; crossCloudEdges: number };
 }
 
-/** Front of the stack first: frontend → backend → database → storage. */
-export const LAYER_RANK: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3 };
+/** Front of the stack first: frontend → backend → queue → database → storage. */
+export const LAYER_RANK: Record<Layer, number> = { frontend: 0, backend: 1, queue: 2, database: 3, storage: 4 };
 
 export interface TopologyInput {
   stack: Stack;
@@ -93,6 +93,9 @@ export function buildTopology(input: TopologyInput): Topology {
   for (const [name, spec] of Object.entries(stack.components)) {
     const keysByDep = new Map<string, string[]>();
     const proxied = spec.layer === "frontend" ? Object.entries(spec.proxy).map(([prefix, raw]) => [`proxy ${prefix}`, raw] as const) : [];
+    if (spec.layer === "backend") {
+      for (const q of spec.consumes) if (q in nodes) keysByDep.set(q, ["consumes"]);
+    }
     for (const [key, raw] of [...Object.entries(spec.env), ...proxied]) {
       for (const ref of referencedOutputs(raw)) {
         if (!(ref.component in nodes)) continue;

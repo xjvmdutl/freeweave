@@ -65,7 +65,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 
 | 서비스 | 토큰 확인 | 사용량 추적 | 배포 |
 | --- | --- | --- | --- |
-| Cloudflare | ✓ | Workers 요청 수, D1, R2 | 정적 프론트(Workers static assets), Worker, D1, R2 |
+| Cloudflare | ✓ | Workers 요청 수, D1, R2, Queues | 정적 프론트(Workers static assets), Worker, D1, R2, Queues |
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
@@ -94,6 +94,7 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 - R2는 무료 구간이어도 결제 수단 등록을 요구합니다. 카드 없이 해 보려면 `examples/cloudflare-edge`에서 버킷만 뺀
   `freeweave up -f stack.no-r2.yaml`을 쓰세요(Workers·정적 자산·D1은 카드가 필요 없습니다).
 - Neon·Supabase DB는 Cloudflare 커넥션 풀인 Hyperdrive를 거쳐 바인딩됩니다(`pg` → `env.PG.connectionString`). 무료 플랜은 계정당 설정 10개, 하루 10만 쿼리. 배포 토큰에 *Hyperdrive: Edit* 권한이 없으면 `env`의 접속 문자열을 그대로 씁니다. 끄려면 backend에 `hyperdrive: false`. `status`는 설정 개수와 오늘 쿼리 수도 보여 줍니다(읽기 토큰에 *Hyperdrive: Read*).
+- `queue` 컴포넌트는 Cloudflare Queue가 됩니다(무료 플랜: 하루 10,000 operation, 메시지 24시간 보관). 큐를 참조한 Worker는 보내기용 바인딩(`jobs` → `env.JOBS.send(…)`)을 받고, `consumes: [jobs]`인 backend는 consumer로 붙습니다(`queue()` 핸들러). 배포 토큰에 *Queues: Edit*, 읽기 토큰에 *Queues: Read*가 필요합니다. [stack.yaml 가이드](docs/ko/guide/stack-yaml.md) 참고.
 - 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
 
 ## 실제 앱을 클라우드 3곳에

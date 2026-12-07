@@ -81,6 +81,7 @@ export async function advanceRelocation(start: RelocationRun, io: RelocationIO):
 
   if (run.stage === "started") {
     if (run.layer === "storage") throw new RelocationError("moving storage objects is not available yet", run);
+    if (run.layer === "queue") throw new RelocationError("moving a queue is not available", run);
     if (run.layer === "database" && !io.copyData) throw new RelocationError("no way to copy database data here", run);
     const target = io.adapters.find((a) => a.meta.id === run.to);
     io.log(`Creating ${name} on ${target?.meta.displayName ?? run.to}…`);

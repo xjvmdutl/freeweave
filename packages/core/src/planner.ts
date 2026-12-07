@@ -58,7 +58,7 @@ export interface PlanInput {
 }
 
 /** Stateful layers are placed first: they are the hardest to move later. */
-const LAYER_PRIORITY: Record<Layer, number> = { database: 0, storage: 1, backend: 2, frontend: 3 };
+const LAYER_PRIORITY: Record<Layer, number> = { database: 0, storage: 1, queue: 2, backend: 3, frontend: 4 };
 
 const RELIABILITY: Record<AdapterMeta["usageApi"], number> = { official: 1, estimated: 0.6, none: 0.3 };
 
@@ -103,6 +103,7 @@ export function plan(input: PlanInput): PlanResult {
         (registered.has(meta.id) ? null : "no key registered") ??
         commercialCheck(meta, stack.usage) ??
         ((input.exclude?.[name] ?? []).includes(meta.id) ? "excluded for this run" : null) ??
+        consumerCheck(meta, spec, placedOn) ??
         pingPongCheck(name, meta.id, history, now);
       if (reason) {
         rejected.push({ provider: meta.id, reason });
@@ -161,7 +162,11 @@ export function plan(input: PlanInput): PlanResult {
       alternatives: eligible.slice(1).map((e) => e.candidate),
       rejected,
       warnings,
-      autoRelocatable: stack.policy.autoRelocate === "stateless" && autoRelocationAllowed(best.meta, spec.layer),
+      // A queue consumer stays with its queue.
+      autoRelocatable:
+        stack.policy.autoRelocate === "stateless" &&
+        autoRelocationAllowed(best.meta, spec.layer) &&
+        !(spec.layer === "backend" && spec.consumes.length > 0),
     });
   }
 
@@ -175,6 +180,19 @@ export function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string 
   }
   if (spec.layer === "database" && !(meta.engines ?? []).includes(spec.engine)) {
     return `no ${spec.engine} engine`;
+  }
+  return null;
+}
+
+/**
+ * A queue pushes its messages to a consumer on its own provider (a Cloudflare queue invokes a
+ * Worker), so a backend that consumes a queue goes where that queue went. Queues are placed first.
+ */
+function consumerCheck(meta: AdapterMeta, spec: ComponentSpec, placedOn: Readonly<Record<string, AdapterMeta>>): string | null {
+  if (spec.layer !== "backend") return null;
+  for (const q of spec.consumes) {
+    const at = placedOn[q];
+    if (at && at.id !== meta.id) return `consumes ${q}, which is on ${at.displayName}`;
   }
   return null;
 }

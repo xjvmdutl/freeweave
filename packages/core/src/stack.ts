@@ -48,6 +48,11 @@ const componentSchema = z.discriminatedUnion("layer", [
     repo: z.string().url().optional(),
     branch: z.string().optional(),
     dockerfile: z.string().optional(),
+    /**
+     * Queue components this backend consumes: the provider invokes it with batches of their messages
+     * (on Cloudflare, the Worker's `queue()` handler). A consumer runs on the queue's provider.
+     */
+    consumes: z.array(z.string()).default([]),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),
@@ -63,6 +68,15 @@ const componentSchema = z.discriminatedUnion("layer", [
   z.object({
     layer: z.literal("storage"),
     expectedSizeGB: z.number().nonnegative().default(0),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.number()).optional(),
+  }),
+  z.object({
+    /** A message queue. Producers reference it in env (or get a native binding); a backend `consumes` it. */
+    layer: z.literal("queue"),
+    /** Messages sent a day. Each one costs about three operations: write, read, delete (`queueOps`). */
+    expectedMessagesPerDay: z.number().nonnegative().default(0),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),
@@ -106,9 +120,13 @@ export function parseStack(text: string): Stack {
   return result.data;
 }
 
+/** A delivered message is written, read and deleted (acknowledged): three operations. */
+export const OPS_PER_MESSAGE = 3;
+
 /**
  * Expected quota consumption for a component, keyed by quota key.
- * Size hints map onto the conventional keys `storageMB` / `storageGB`.
+ * Size hints map onto the conventional keys `storageMB` / `storageGB`, and a queue's
+ * message count onto `queueOps` (write + read + delete per message under 64 KB).
  */
 export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   const usage: Record<string, number> = { ...(spec.expectedUsage ?? {}) };
@@ -117,6 +135,9 @@ export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   }
   if (spec.layer === "storage" && spec.expectedSizeGB > 0) {
     usage.storageGB = (usage.storageGB ?? 0) + spec.expectedSizeGB;
+  }
+  if (spec.layer === "queue" && spec.expectedMessagesPerDay > 0) {
+    usage.queueOps = (usage.queueOps ?? 0) + OPS_PER_MESSAGE * spec.expectedMessagesPerDay;
   }
   return usage;
 }

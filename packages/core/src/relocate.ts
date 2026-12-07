@@ -57,7 +57,7 @@ export interface RelocationPlanInput {
   now?: Date;
 }
 
-const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage"]);
+const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue"]);
 
 /**
  * Plan moving one deployed component to another provider. Pure: no network, no
@@ -101,6 +101,13 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
     if (capability) block("capability", `${meta.displayName} ${capability}`);
     else if (!target.implemented.deploy.includes(layer)) block("unsupported", `${meta.displayName} cannot deploy ${layer} yet`);
 
+    if (spec.layer === "backend") {
+      for (const q of spec.consumes) {
+        const at = input.resources[q]?.provider;
+        if (at && at !== to) block("capability", `${component} consumes ${q} on ${at}; a consumer runs on its queue's provider`);
+      }
+    }
+
     if (!input.registered.has(to)) block("no-key", `no ${meta.displayName} key registered (\`freeweave keys add ${to}\`)`);
     const commercial = commercialCheck(meta, stack.usage);
     if (commercial) block("commercial", commercial);
@@ -120,6 +127,7 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
 
   // Data moves supported in v1: Postgres to Postgres only.
   if (layer === "storage") block("data", "moving storage objects is not supported yet (planned for v2)");
+  if (layer === "queue") block("data", "moving a queue is not supported: messages not yet delivered would be lost");
   if (layer === "database" && spec.engine !== "postgres") block("data", `moving ${spec.engine} data is not supported`);
 
   const source = input.adapters.find((a) => a.meta.id === from);
@@ -167,7 +175,7 @@ export interface HintContext {
 }
 
 /** Easiest to move first: no data to copy. */
-const MOVE_ORDER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3 };
+const MOVE_ORDER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3, queue: 4 };
 
 /**
  * For a limit that is over or about to run out: which deployed component uses that
@@ -186,7 +194,9 @@ export function relocationHint(alert: Alert, ctx: HintContext): string | null {
   for (const [component] of candidates) {
     const spec = ctx.stack.components[component]!;
     if (spec.pin) continue;
-    if (spec.layer === "storage" || (spec.layer === "database" && spec.engine !== "postgres")) continue;
+    if (spec.layer === "storage" || spec.layer === "queue" || (spec.layer === "database" && spec.engine !== "postgres")) continue;
+    // A queue consumer stays with its queue.
+    if (spec.layer === "backend" && spec.consumes.length > 0) continue;
     const target = ctx.adapters
       .filter((a) => a.id !== alert.provider && ctx.registered.has(a.id))
       .filter((a) => !capabilityCheck(a, spec) && !commercialCheck(a, ctx.stack.usage) && !pingPongCheck(component, a.id, ctx.history ?? [], now))

@@ -28,14 +28,21 @@ export function referencedComponents(env: Record<string, string>): string[] {
 
 const referencedComponentsMap = (env: Record<string, string>) => Object.fromEntries(referencedComponents(env).map((c) => [c, true]));
 
-/** Dependency map: component → components it references (in env, and in a frontend's proxy). */
+/** Dependency map: component → components it references (in env, a frontend's proxy, a backend's `consumes`). */
 export function dependencies(stack: Stack): Record<string, string[]> {
   const deps: Record<string, string[]> = {};
   for (const [name, spec] of Object.entries(stack.components)) {
     if (name === ENV_SOURCE) throw new Error(`"${ENV_SOURCE}" is reserved for \${env.NAME}; rename that component`);
     const proxy = spec.layer === "frontend" ? spec.proxy : {};
-    const refs = [...new Set([...referencedComponents(spec.env), ...referencedComponents(proxy)])];
+    const consumes = spec.layer === "backend" ? spec.consumes : [];
+    for (const q of consumes) {
+      const target = stack.components[q];
+      if (!target) throw new Error(`${name}.consumes references unknown component "${q}"`);
+      if (target.layer !== "queue") throw new Error(`${name}.consumes lists ${q}, which is a ${target.layer}, not a queue`);
+    }
+    const refs = [...new Set([...referencedComponents(spec.env), ...referencedComponents(proxy), ...consumes])];
     for (const r of refs) {
+      if (consumes.includes(r)) continue;
       const where = r in referencedComponentsMap(spec.env) ? "env" : "proxy";
       if (!(r in stack.components)) throw new Error(`${name}.${where} references unknown component "${r}"`);
       if (r === name) throw new Error(`${name}.${where} references itself`);

@@ -1,9 +1,9 @@
 import type { ComponentSpec } from "./stack.js";
 
 /** Which part of an app a component is. */
-export type Layer = "frontend" | "backend" | "database" | "storage";
+export type Layer = "frontend" | "backend" | "database" | "storage" | "queue";
 
-export const LAYERS: readonly Layer[] = ["frontend", "backend", "database", "storage"];
+export const LAYERS: readonly Layer[] = ["frontend", "backend", "database", "storage", "queue"];
 
 /** One free-tier limit, e.g. 100 GB bandwidth per month. */
 export interface QuotaDef {

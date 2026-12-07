@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `queue` layer: a message queue for background jobs, deployed as a Cloudflare Queue on the Workers Free plan (10,000
+  queues, 10,000 operations a day, 24-hour retention). A Worker that references a queue in `env` gets a `queue`
+  binding to send; a backend with `consumes: [jobs]` is attached as the queue's consumer and placed on the queue's
+  provider. `expectedMessagesPerDay` counts three operations a message. `status` reads queue operations today
+  (GraphQL Analytics) and the number of queues. Queues are stateful: created once, never relocated. `detect` drafts
+  one from `queues` in wrangler config. Tokens need *Queues: Edit* to deploy and *Queues: Read* to read usage.
+
 ## 0.5.2
 
 - Upstash adapter (#52): `engine: redis` databases on Upstash's free plan. Token is `EMAIL:API_KEY` (a Developer API

@@ -6,12 +6,15 @@ import { parsePostgresUrl } from "./hyperdrive.js";
 
 type Call = { method: string; url: string; body?: string | FormData | Uint8Array };
 
-function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }, handlesHyperdrive = false) {
+function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?: unknown[] }, handlesHyperdrive = false, handlesQueues = false) {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init) => {
     const call = { method: init.method, url, body: init.body };
     calls.push(call);
-    const r = call.method === "GET" && /\/hyperdrive\/configs\?/.test(url) && !handlesHyperdrive ? { result: [] } : handler(call);
+    const r =
+      (call.method === "GET" && /\/hyperdrive\/configs\?/.test(url) && !handlesHyperdrive) || (call.method === "GET" && /\/queues\?/.test(url) && !handlesQueues)
+        ? { result: [] }
+        : handler(call);
     const status = r.status ?? 200;
     return { ok: status < 400, status, json: async () => ({ success: status < 400, errors: r.errors ?? [], result: r.result }) };
   };
@@ -178,6 +181,7 @@ describe("cloudflare destroy", () => {
     await cf.destroy({ resourceId: "p-api", layer: "backend" }, cred);
     expect(calls.map((c) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`)).toEqual([
       "DELETE /accounts/acc1/d1/database/d1-uuid",
+      "GET /accounts/acc1/queues?page=1&per_page=100",
       "DELETE /accounts/acc1/workers/scripts/p-api",
       "GET /accounts/acc1/hyperdrive/configs?page=1&per_page=50",
     ]);
@@ -288,6 +292,119 @@ describe("cloudflare hyperdrive", () => {
     const { fetch, calls } = fake((c) => (c.url.includes("/hyperdrive/configs?") ? { result: [{ id: "hd-1", name: "p-api--pg" }] } : { result: {} }), true);
     await createCloudflareAdapter({ fetch }).destroy({ resourceId: "p-api", layer: "backend" }, cred);
     expect(calls.map((c) => c.method + " " + c.url.replace(/^.*\/client\/v4/, "")).at(-1)).toBe("DELETE /accounts/acc1/hyperdrive/configs/hd-1");
+  });
+});
+
+describe("cloudflare queues", () => {
+  const strip = (c: Call) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`;
+  const worker = (consumes: string[], deps: DeployInput["dependencies"]) =>
+    input("api", { layer: "backend", runtime: "node-edge", main: "./dist/index.js", consumes }, { dependencies: deps });
+  const jobs = { component: "jobs", layer: "queue" as const, provider: "cloudflare", resourceId: "q-jobs", outputs: { id: "q-jobs", name: "p-jobs", binding: "JOBS" } };
+
+  it("creates a queue named after the component", async () => {
+    const { fetch, calls } = fake(() => ({ result: { queue_id: "q-1", queue_name: "p-jobs" } }));
+    const res = await createCloudflareAdapter({ fetch }).deploy(input("jobs", { layer: "queue" }), cred);
+    expect(strip(calls[0]!)).toBe("POST /accounts/acc1/queues");
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ queue_name: "p-jobs" });
+    expect(res).toEqual({ resourceId: "q-1", outputs: { id: "q-1", name: "p-jobs", binding: "JOBS" }, secrets: {} });
+  });
+
+  it("binds a queue the Worker sends to, and attaches the Worker as consumer after the upload", async () => {
+    const logs: string[] = [];
+    const { fetch, calls } = fake(
+      (c) => {
+        if (c.url.endsWith("/workers/subdomain")) return { result: { subdomain: "junho" } };
+        if (c.method === "GET" && c.url.includes("/queues?")) return { result: [{ queue_id: "q-jobs", queue_name: "p-jobs", consumers: [] }] };
+        return { result: {} };
+      },
+      false,
+      true,
+    );
+    const i = worker(["jobs", "jobs"], [jobs]);
+    await createCloudflareAdapter({ fetch }).deploy({ ...i, log: (m) => logs.push(m) }, cred);
+
+    const upload = calls.findIndex((c) => c.method === "PUT" && c.url.endsWith("/scripts/p-api"));
+    const metadata = JSON.parse(await ((calls[upload]!.body as FormData).get("metadata") as Blob).text());
+    expect(metadata.bindings).toEqual([{ type: "queue", name: "JOBS", queue_name: "p-jobs" }]);
+    const attach = calls.findIndex((c) => strip(c) === "POST /accounts/acc1/queues/q-jobs/consumers");
+    expect(attach).toBeGreaterThan(upload);
+    expect(JSON.parse(calls[attach]!.body as string)).toEqual({ script_name: "p-api", type: "worker" });
+    expect(logs).toContain("p-api consumes queue p-jobs");
+    // Listed twice, attached once.
+    expect(calls.filter((c) => c.method === "POST" && c.url.includes("/consumers"))).toHaveLength(1);
+  });
+
+  it("leaves an existing consumer alone and detaches the Worker from queues it stopped consuming", async () => {
+    const { fetch, calls } = fake(
+      (c) => {
+        if (c.url.endsWith("/workers/subdomain")) return { result: { subdomain: "junho" } };
+        if (c.method === "GET" && c.url.includes("/queues?"))
+          return {
+            result: [
+              { queue_id: "q-jobs", queue_name: "p-jobs", consumers: [{ consumer_id: "c-1", script_name: "p-api", type: "worker" }] },
+              { queue_id: "q-old", queue_name: "p-old", consumers: [{ consumer_id: "c-2", script_name: "p-api", type: "worker" }] },
+              { queue_id: "q-other", queue_name: "x", consumers: [{ consumer_id: "c-3", script_name: "someone-else", type: "worker" }] },
+            ],
+          };
+        return { result: {} };
+      },
+      false,
+      true,
+    );
+    await createCloudflareAdapter({ fetch }).deploy(worker(["jobs"], [jobs]), cred);
+    expect(calls.filter((c) => c.url.includes("/consumers")).map(strip)).toEqual(["DELETE /accounts/acc1/queues/q-old/consumers/c-2"]);
+  });
+
+  it("a producer-only Worker gets the binding and no consumer", async () => {
+    const { fetch, calls } = fake((c) => (c.url.endsWith("/workers/subdomain") ? { result: { subdomain: "junho" } } : { result: {} }));
+    await createCloudflareAdapter({ fetch }).deploy(worker([], [jobs]), cred);
+    expect(calls.some((c) => c.method === "POST" && c.url.includes("/consumers"))).toBe(false);
+  });
+
+  it("explains a queue that already has another consumer", async () => {
+    const { fetch } = fake(
+      (c) => {
+        if (c.url.endsWith("/workers/subdomain")) return { result: { subdomain: "junho" } };
+        if (c.method === "GET" && c.url.includes("/queues?"))
+          return { result: [{ queue_id: "q-jobs", queue_name: "p-jobs", consumers: [{ consumer_id: "c-9", script_name: "legacy", type: "worker" }] }] };
+        if (c.method === "POST" && c.url.includes("/consumers")) return { status: 400, errors: [{ code: 11004, message: "queue already has a consumer" }] };
+        return { result: {} };
+      },
+      false,
+      true,
+    );
+    await expect(createCloudflareAdapter({ fetch }).deploy(worker(["jobs"], [jobs]), cred)).rejects.toThrow(/p-api consume p-jobs.*already has a consumer: legacy/);
+  });
+
+  it("refuses to consume a queue that is not on Cloudflare", async () => {
+    const { fetch } = fake(() => ({ result: {} }));
+    await expect(createCloudflareAdapter({ fetch }).deploy(worker(["jobs"], [{ ...jobs, provider: "elsewhere" }]), cred)).rejects.toThrow(/only consume Cloudflare Queues/);
+  });
+
+  it("deletes a queue, and detaches a Worker from its queues before deleting it", async () => {
+    const { fetch, calls } = fake(
+      (c) =>
+        c.method === "GET" && c.url.includes("/queues?")
+          ? { result: [{ queue_id: "q-jobs", queue_name: "p-jobs", consumers: [{ consumer_id: "c-1", script_name: "p-api", type: "worker" }] }] }
+          : { result: {} },
+      false,
+      true,
+    );
+    const cf = createCloudflareAdapter({ fetch });
+    await cf.destroy({ resourceId: "p-api", layer: "backend" }, cred);
+    await cf.destroy({ resourceId: "q-jobs", layer: "queue" }, cred);
+    expect(calls.map(strip).filter((c) => !c.includes("hyperdrive"))).toEqual([
+      "GET /accounts/acc1/queues?page=1&per_page=100",
+      "DELETE /accounts/acc1/queues/q-jobs/consumers/c-1",
+      "DELETE /accounts/acc1/workers/scripts/p-api",
+      "DELETE /accounts/acc1/queues/q-jobs",
+    ]);
+  });
+
+  it("deletes a Worker even when the token cannot read queues", async () => {
+    const { fetch, calls } = fake((c) => (c.url.includes("/queues?") ? { status: 403, errors: [{ code: 10000, message: "Authentication error" }] } : { result: {} }), false, true);
+    await createCloudflareAdapter({ fetch }).destroy({ resourceId: "p-api", layer: "backend" }, cred);
+    expect(calls.map(strip)).toContain("DELETE /accounts/acc1/workers/scripts/p-api");
   });
 });
 

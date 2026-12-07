@@ -36,6 +36,10 @@ export interface BackendGuess extends Guess {
   runtime: "node-edge" | "node";
   main?: string;
   dbEnvKey: string;
+  /** Its wrangler config declares a queue consumer. */
+  consumesQueue?: boolean;
+  /** Its wrangler config declares a queue producer. */
+  producesQueue?: boolean;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
@@ -44,7 +48,10 @@ export interface DatabaseGuess extends Guess {
 export interface StorageGuess extends Guess {
   layer: "storage";
 }
-export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess;
+export interface QueueGuess extends Guess {
+  layer: "queue";
+}
+export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess | QueueGuess;
 
 export interface Draft {
   project: string;
@@ -131,6 +138,17 @@ function storageOf(p: PackageInfo): StorageGuess | null {
   return null;
 }
 
+/** Queues in wrangler config: `[[queues.producers]]` / `[[queues.consumers]]`, or `"queues": { … }` in JSON. */
+function queuesOf(p: PackageInfo): { producer: boolean; consumer: boolean } {
+  const toml = p.files["wrangler.toml"] ?? "";
+  const json = p.files["wrangler.jsonc"] ?? p.files["wrangler.json"] ?? "";
+  const jsonQueues = /"queues"\s*:/.test(json);
+  return {
+    producer: /\[\[\s*queues\.producers\s*\]\]/.test(toml) || (jsonQueues && /"producers"\s*:/.test(json)),
+    consumer: /\[\[\s*queues\.consumers\s*\]\]/.test(toml) || (jsonQueues && /"consumers"\s*:/.test(json)),
+  };
+}
+
 function pick(keys: readonly string[], pattern: RegExp, fallback: string): string {
   return keys.find((k) => pattern.test(k)) ?? fallback;
 }
@@ -144,6 +162,7 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   const backs: BackendGuess[] = [];
   let db: DatabaseGuess | null = null;
   let storage: StorageGuess | null = null;
+  let queue: QueueGuess | null = null;
   // A root package that only holds workspaces is not an app.
   const apps = packages.length > 1 ? packages.filter((p) => p.dir !== ".") : packages;
   for (const p of apps) {
@@ -152,6 +171,10 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
     else {
       const b = backendOf(p);
       if (b) backs.push(b);
+      const qs = queuesOf(p);
+      if (b && qs.consumer) b.consumesQueue = true;
+      if (b && qs.producer) b.producesQueue = true;
+      if (qs.producer || qs.consumer) queue ??= { layer: "queue", comment: `message queue (Queues in wrangler config in ${p.dir})` };
     }
     db ??= databaseOf(p, notes);
     storage ??= storageOf(p);
@@ -164,7 +187,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   for (const f of fronts) components[name("web", fronts, f)] = f;
   if (db) components.db = db;
   if (storage) components.files = storage;
-  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database or storage. Fill in components by hand.");
+  if (queue) components.jobs = queue;
+  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage or queue. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
   if (backs.some((b) => !b.main)) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
 
@@ -201,11 +225,17 @@ export function renderDraft(d: Draft): string {
     } else if (c.layer === "backend") {
       lines.push(`    runtime: ${c.runtime}`);
       if (c.main) lines.push(`    main: ${q(c.main)}`);
+      if (c.consumesQueue && d.components.jobs) lines.push("    consumes: [jobs]  # its queue() handler receives the messages");
       const dbc = d.components.db;
-      if (dbc && dbc.layer === "database" && dbc.engine === "postgres") lines.push("    env:", `      ${c.dbEnvKey}: \${db.url}`);
-      else if (dbc) lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
+      const env: string[] = [];
+      if (dbc && dbc.layer === "database" && dbc.engine === "postgres") env.push(`      ${c.dbEnvKey}: \${db.url}`);
+      if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
+      if (env.length > 0) lines.push("    env:", ...env);
+      if (dbc && !(dbc.layer === "database" && dbc.engine === "postgres")) lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
       lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
+    } else if (c.layer === "queue") {
+      lines.push("    expectedMessagesPerDay: 1000  # a guess: each message is about 3 queue operations");
     } else {
       lines.push("    expectedSizeGB: 1  # a guess");
     }
