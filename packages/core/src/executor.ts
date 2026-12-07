@@ -386,7 +386,7 @@ export async function deployComponent(
 export interface DestroyTarget {
   component: string;
   record: ResourceRecord;
-  /** Holds data: a database or a bucket. Deleting it loses that data. */
+  /** Holds data: a database, a bucket or a queue. Deleting it loses that data. */
   stateful: boolean;
   /** Deployed components that stay and still reference this one. */
   dependents: string[];

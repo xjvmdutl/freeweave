@@ -72,6 +72,13 @@ describe("queue layer", () => {
     expect(res.placements.map((p) => p.component).indexOf("jobs")).toBeLessThan(res.placements.map((p) => p.component).indexOf("worker"));
   });
 
+  it("never marks a consumer for automatic relocation", () => {
+    const s = parseStack(yaml().replace("project: shop", "project: shop\npolicy:\n  autoRelocate: stateless"));
+    const free = { ...edgeQ, tos: { ...edgeQ.tos, intentClause: false } };
+    const at = Object.fromEntries(plan({ stack: s, adapters: [free], registered: new Set(["edge"]) }).placements.map((p) => [p.component, p.autoRelocatable]));
+    expect(at).toMatchObject({ api: true, worker: false, jobs: false });
+  });
+
   it("rejects a queue whose expected operations exceed the daily allowance", () => {
     const res = plan({ stack: parseStack(yaml().replace("expectedMessagesPerDay: 1000", "expectedMessagesPerDay: 4000")), adapters: metas, registered });
     expect(res.unplaced.find((u) => u.component === "jobs")?.rejected).toContainEqual({ provider: "edge", reason: "not enough free-tier quota left (queueOps 12000/10000)" });

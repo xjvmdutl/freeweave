@@ -320,7 +320,7 @@ describe("cloudflare queues", () => {
       false,
       true,
     );
-    const i = worker(["jobs"], [jobs]);
+    const i = worker(["jobs", "jobs"], [jobs]);
     await createCloudflareAdapter({ fetch }).deploy({ ...i, log: (m) => logs.push(m) }, cred);
 
     const upload = calls.findIndex((c) => c.method === "PUT" && c.url.endsWith("/scripts/p-api"));
@@ -330,6 +330,8 @@ describe("cloudflare queues", () => {
     expect(attach).toBeGreaterThan(upload);
     expect(JSON.parse(calls[attach]!.body as string)).toEqual({ script_name: "p-api", type: "worker" });
     expect(logs).toContain("p-api consumes queue p-jobs");
+    // Listed twice, attached once.
+    expect(calls.filter((c) => c.method === "POST" && c.url.includes("/consumers"))).toHaveLength(1);
   });
 
   it("leaves an existing consumer alone and detaches the Worker from queues it stopped consuming", async () => {

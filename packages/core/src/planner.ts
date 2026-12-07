@@ -162,7 +162,11 @@ export function plan(input: PlanInput): PlanResult {
       alternatives: eligible.slice(1).map((e) => e.candidate),
       rejected,
       warnings,
-      autoRelocatable: stack.policy.autoRelocate === "stateless" && autoRelocationAllowed(best.meta, spec.layer),
+      // A queue consumer stays with its queue.
+      autoRelocatable:
+        stack.policy.autoRelocate === "stateless" &&
+        autoRelocationAllowed(best.meta, spec.layer) &&
+        !(spec.layer === "backend" && spec.consumes.length > 0),
     });
   }
 

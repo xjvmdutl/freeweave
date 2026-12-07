@@ -93,7 +93,7 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
     {
       title: "Deploy the stack",
       description:
-        "Creates databases, storage and backends on the user's free-plan accounts and wires them together. " +
+        "Creates databases, storage, queues and backends on the user's free-plan accounts and wires them together. " +
         "Without confirm it only shows what would be created or redeployed. Show that preview to the user and " +
         "call again with confirm: true only after they approve it.",
       inputSchema: {

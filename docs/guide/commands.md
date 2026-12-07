@@ -38,7 +38,7 @@ repository (`repo`) is always redeployed, because its source can change without 
 
 ## down
 
-Dependents go first. Deleting a database or bucket needs the project name typed, or `--yes --delete-data`.
+Dependents go first. Deleting a database, bucket or queue needs the project name typed, or `--yes --delete-data`.
 `--keep-data` deletes code only. R2 buckets must be empty.
 
 ## watch

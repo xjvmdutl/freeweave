@@ -99,7 +99,7 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     if (dep.layer === "storage") bindings.push({ type: "r2_bucket", name, bucket_name: dep.resourceId });
     if (dep.layer === "queue") bindings.push({ type: "queue", name, queue_name: dep.outputs.name ?? dep.resourceId });
   }
-  const consumes = input.spec.consumes.map((component) => {
+  const consumes = [...new Set(input.spec.consumes)].map((component) => {
     const dep = input.dependencies.find((d) => d.component === component);
     if (!dep || dep.provider !== "cloudflare") {
       throw new Error(`${input.component} consumes ${component}, which is not a Cloudflare queue; a Worker can only consume Cloudflare Queues.`);
