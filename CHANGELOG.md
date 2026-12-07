@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Render deploys `runtime: node` backends on its native Node.js runtime, so an Express or other Node API that `detect`
+  drafts can be placed without a Dockerfile. Built from `repo:` like Docker services; the new backend fields `build`
+  and `start` set the commands, otherwise they come from package.json in `path` (the lockfile picks npm, pnpm or
+  yarn; the `build` script runs after install; the `start` script, or `node <main>`, starts it). Redeploys update the
+  commands. The app must listen on `process.env.PORT`.
+- `@freeweave/core`: `jsonClient` has `patch`.
+
 ## 0.6.0
 
 - `queue` layer: a message queue for background jobs, deployed as a Cloudflare Queue on the Workers Free plan (10,000

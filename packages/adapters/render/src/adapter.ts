@@ -136,22 +136,27 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
     },
 
     /**
-     * A free Docker web service built by Render from spec.repo. The first `up` creates it; later
-     * ones replace its env and start a new deploy. Waits until the deploy is live.
+     * A free web service built by Render from spec.repo: from its Dockerfile (`runtime: docker`) or
+     * with Render's Node.js runtime and build/start commands (`runtime: node`). The first `up`
+     * creates it; later ones replace its env (and commands) and start a new deploy. Waits until live.
      */
     async deploy(input, cred) {
       const spec = input.spec;
       if (spec.layer !== "backend") throw new NotImplementedError(meta.id, `deploy(${spec.layer})`);
-      if (spec.runtime !== "docker") throw new Error(`Render deploys runtime: docker backends; ${input.component} is ${spec.runtime}.`);
+      if (spec.runtime !== "docker" && spec.runtime !== "node") {
+        throw new Error(`Render deploys runtime: docker or node backends; ${input.component} is ${spec.runtime}.`);
+      }
       if (!spec.repo) {
         throw new Error(`Set components.${input.component}.repo to the Git repository Render should build (e.g. https://github.com/you/app).`);
       }
       const client = api(cred);
       const ownerId = await ownerOf(cred);
       const envVars = Object.entries(input.env).map(([key, value]) => ({ key, value }));
+      const node = spec.runtime === "node" ? await nodeCommands(input) : undefined;
 
       let service = (await servicesOf(cred, ownerId, input.resourceName)).find((s) => s.name === input.resourceName);
       if (service) {
+        if (node) await client.patch(`/services/${service.id}`, { serviceDetails: { envSpecificDetails: node } });
         await client.put(`/services/${service.id}/env-vars`, envVars);
         await client.post(`/services/${service.id}/deploys`, {});
         input.log(`Render service ${service.id} redeploying`);
@@ -168,11 +173,11 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
             autoDeployTrigger: "off",
             envVars,
             serviceDetails: {
-              runtime: "docker",
+              runtime: node ? "node" : "docker",
               plan: "free",
               region: renderRegion(input.regionHint),
               numInstances: 1,
-              envSpecificDetails: { dockerfilePath: spec.dockerfile ?? "./Dockerfile", dockerContext: "." },
+              envSpecificDetails: node ?? { dockerfilePath: spec.dockerfile ?? "./Dockerfile", dockerContext: "." },
             },
           });
           service = data.service;
@@ -188,6 +193,7 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
           throw e;
         }
         input.log(`Render service ${service.id} created in ${service.serviceDetails?.region ?? renderRegion(input.regionHint)} (free plan); building ${spec.repo}`);
+        if (node) input.log(`build: ${node.buildCommand} · start: ${node.startCommand} (the app must listen on process.env.PORT)`);
       }
 
       await waitLive(cred, service, input);
@@ -210,4 +216,59 @@ export function renderRegion(hint?: string): string {
   if (hint.startsWith("eu-")) return "frankfurt";
   if (hint === "us-east") return "virginia";
   return "oregon";
+}
+
+/** Package managers by lockfile, most specific first. */
+const LOCKFILES: [file: string, install: string, run: string][] = [
+  ["pnpm-lock.yaml", "corepack enable && pnpm install --frozen-lockfile", "pnpm"],
+  ["yarn.lock", "yarn install --frozen-lockfile", "yarn"],
+  ["package-lock.json", "npm ci", "npm"],
+];
+
+/**
+ * Build and start commands for Render's Node.js runtime: `build`/`start` from stack.yaml, otherwise
+ * derived from package.json in `path` (its `build` and `start` scripts) and the lockfile beside it.
+ * Without a `start` script, `main` (relative to stack.yaml, taken to be at the repo root) runs with node.
+ */
+export async function nodeCommands(input: DeployInput): Promise<{ buildCommand: string; startCommand: string }> {
+  const spec = input.spec;
+  if (spec.layer !== "backend") throw new Error("Only backends have build and start commands.");
+  const dir = (spec.path ?? "").replace(/^\.\/?/, "").replace(/\/$/, "");
+  const at = (f: string) => (dir ? `${dir}/${f}` : f);
+  const exists = async (f: string) => input.readFile(at(f)).then(() => true, () => false);
+
+  let pkg: { scripts?: Record<string, string> } | undefined;
+  try {
+    pkg = JSON.parse(new TextDecoder().decode(await input.readFile(at("package.json"))));
+  } catch {
+    pkg = undefined;
+  }
+  if (spec.build && spec.start) return { buildCommand: spec.build, startCommand: spec.start };
+  if (!pkg) {
+    throw new Error(`No ${at("package.json")} next to stack.yaml to infer how to build ${input.component}; set its build and start commands.`);
+  }
+
+  let install = "npm install";
+  let run = "npm";
+  for (const [file, cmd, pm] of LOCKFILES) {
+    if (await exists(file)) {
+      install = cmd;
+      run = pm;
+      break;
+    }
+  }
+  const scripts = pkg.scripts ?? {};
+  const buildCommand = spec.build ?? (scripts.build ? `${install} && ${run} run build` : install);
+  let startCommand = spec.start;
+  if (!startCommand && scripts.start) startCommand = `${run} start`;
+  if (!startCommand && spec.main) {
+    const main = spec.main.replace(/^\.\//, "");
+    const rel = dir && main.startsWith(`${dir}/`) ? main.slice(dir.length + 1) : main;
+    if (/\.(ts|mts|cts|tsx)$/.test(rel)) {
+      throw new Error(`${input.component}'s main is TypeScript (${spec.main}) and package.json has no start script; add one, or set start.`);
+    }
+    startCommand = `node ${rel}`;
+  }
+  if (!startCommand) throw new Error(`Can't tell how to start ${input.component}: add a start script to ${at("package.json")}, or set start.`);
+  return { buildCommand, startCommand };
 }
