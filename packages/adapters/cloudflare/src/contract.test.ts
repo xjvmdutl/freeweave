@@ -53,10 +53,11 @@ describe.skipIf(!TOKEN)("Cloudflare API contract", () => {
     checkSnapshot(await adapter.quota(cred));
   });
 
-  it.skipIf(!WRITE)("creates and deletes a D1 database and an R2 bucket", async () => {
+  it.skipIf(!WRITE)("creates and deletes a D1 database, an R2 bucket and a queue", async () => {
     for (const [name, spec] of [
       ["db", { layer: "database", engine: "sqlite", expectedSizeMB: 0, env: {} }],
       ["files", { layer: "storage", env: {} }],
+      ["jobs", { layer: "queue", expectedMessagesPerDay: 0, env: {} }],
     ] as [string, ComponentSpec][]) {
       const res = await adapter.deploy(input(name, spec), cred);
       try {

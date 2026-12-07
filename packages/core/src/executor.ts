@@ -42,7 +42,8 @@ export interface Action {
   reason?: string;
 }
 
-const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage"]);
+/** Hold data: reused once created, never recreated (a queue holds messages not yet delivered). */
+const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue"]);
 
 /** `<project>-<component>`, lower-case, only [a-z0-9-], at most 63 characters. */
 export function resourceNameFor(project: string, component: string): string {

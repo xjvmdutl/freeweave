@@ -11,6 +11,8 @@ import { deployD1, deployR2, deployWorker } from "./deploy.js";
 import { deployFrontend } from "./frontend.js";
 import { deleteHyperdrive, listHyperdrives } from "./hyperdrive.js";
 import { meta } from "./meta.js";
+import { bindingName } from "./deploy.js";
+import { deployQueue, listQueues, removeConsumersOf } from "./queues.js";
 
 export class AccountSelectionError extends Error {
   constructor(readonly accounts: { id: string; name: string }[]) {
@@ -64,6 +66,16 @@ const R2_OPS_QUERY = `query FreeWeaveR2Ops($accountTag: string!, $start: Time, $
   }
 }`;
 
+const QUEUE_OPS_QUERY = `query FreeWeaveQueueOps($accountTag: string!, $start: Time, $end: Time) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      queueMessageOperationsAdaptiveGroups(limit: 10000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { billableOperations }
+      }
+    }
+  }
+}`;
+
 const HYPERDRIVE_QUERY = `query FreeWeaveHyperdrive($accountTag: string!, $start: Time, $end: Time) {
   viewer {
     accounts(filter: { accountTag: $accountTag }) {
@@ -101,7 +113,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
 
   return {
     meta,
-    implemented: { verify: true, quota: true, deploy: ["frontend", "backend", "database", "storage"] },
+    implemented: { verify: true, quota: true, deploy: ["frontend", "backend", "database", "storage", "queue"] },
 
     /** Valid token + the account it belongs to (GET /accounts). */
     async verify(cred: Credential): Promise<AccountIdentity> {
@@ -117,7 +129,10 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       return { provider: meta.id, accountId: chosen.id, label: chosen.name };
     },
 
-    /** Workers and Hyperdrive today, D1 storage and rows today, R2 storage and operations this month. Each part fails independently. */
+    /**
+     * Workers, Hyperdrive and queue operations today, D1 storage and rows today, R2 storage and
+     * operations this month, queue and Hyperdrive config counts. Each part fails independently.
+     */
     async quota(cred: Credential): Promise<QuotaSnapshot> {
       if (!cred.accountId) throw new Error("quota() needs the account id from verify().");
       const api = client(cred);
@@ -189,6 +204,21 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           usages.push({ key: "hyperdriveConfigs", used: configs.length, limit: limitOf("hyperdriveConfigs") });
         }),
 
+        part("Queue operations", "Account Analytics: Read", async () => {
+          const data = await api.graphql<Accounts<{ queueMessageOperationsAdaptiveGroups: { sum: { billableOperations: number } }[] }>>(
+            QUEUE_OPS_QUERY,
+            { accountTag, start: dayStart.toISOString(), end: t.toISOString() },
+          );
+          const rows = data.viewer.accounts[0]?.queueMessageOperationsAdaptiveGroups ?? [];
+          const used = rows.reduce((s, r) => s + (r.sum.billableOperations ?? 0), 0);
+          usages.push({ key: "queueOps", used, limit: limitOf("queueOps"), resetsAt: nextReset.toISOString() });
+        }),
+
+        part("Queues", "Queues: Read", async () => {
+          const queues = await listQueues(api, accountTag);
+          usages.push({ key: "queues", used: queues.length, limit: limitOf("queues") });
+        }),
+
         part("Workers requests", "Account Analytics: Read", async () => {
           const data = await api.graphql<Accounts<{ workersInvocationsAdaptive: { sum: { requests: number } }[] }>>(WORKERS_QUERY, {
             accountTag,
@@ -236,7 +266,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       return { provider: meta.id, takenAt: t.toISOString(), confidence: "official", usages, warnings };
     },
 
-    /** D1 for databases, R2 for storage, a Worker for backends, Workers static assets for frontends. */
+    /** D1 for databases, R2 for storage, a queue for queues, a Worker for backends, Workers static assets for frontends. */
     async deploy(input, cred) {
       if (!cred.accountId) throw new Error("deploy() needs the account id from verify().");
       const api = client(cred);
@@ -245,6 +275,8 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           return deployD1(api, input, cred);
         case "storage":
           return deployR2(api, input, cred);
+        case "queue":
+          return deployQueue(api, input, cred, bindingName(input.component));
         case "backend":
           return deployWorker(api, input, cred);
         case "frontend":
@@ -253,7 +285,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
           throw new NotImplementedError(meta.id, `deploy(${(input.spec as { layer: string }).layer})`);
       }
     },
-    /** D1 database, R2 bucket (must be empty) or Worker, by the layer it was deployed for. */
+    /** D1 database, R2 bucket (must be empty), queue or Worker, by the layer it was deployed for. */
     async destroy(resource, cred) {
       if (!cred.accountId) throw new Error("destroy() needs the account id from verify().");
       const api = client(cred);
@@ -261,7 +293,15 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       try {
         if (resource.layer === "database") await api.request("DELETE", `${base}/d1/database/${resource.resourceId}`);
         else if (resource.layer === "storage") await api.request("DELETE", `${base}/r2/buckets/${resource.resourceId}`);
+        else if (resource.layer === "queue") await api.request("DELETE", `${base}/queues/${resource.resourceId}`);
         else {
+          if (resource.layer === "backend") {
+            // Detach it from the queues it consumes first. A token without Queues access could not have attached any.
+            await removeConsumersOf(api, cred.accountId, resource.resourceId).catch((e: unknown) => {
+              if (e instanceof CloudflareApiError && (e.status === 401 || e.status === 403)) return;
+              throw e;
+            });
+          }
           await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}`);
           if (resource.layer === "backend") {
             // A token without Hyperdrive access could not have made any configs.

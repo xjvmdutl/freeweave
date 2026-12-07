@@ -107,6 +107,11 @@ describe("quota", () => {
       url.endsWith("/graphql") && body?.includes("hyperdriveQueriesAdaptiveGroups")
         ? { json: { data: { viewer: { accounts: [{ hyperdriveQueriesAdaptiveGroups: [{ count: 7_000 }, { count: 500 }] }] } }, errors: null } }
         : undefined,
+    (url, body) =>
+      url.endsWith("/graphql") && body?.includes("queueMessageOperationsAdaptiveGroups")
+        ? { json: { data: { viewer: { accounts: [{ queueMessageOperationsAdaptiveGroups: [{ sum: { billableOperations: 2_400 } }, { sum: { billableOperations: 600 } }] }] } }, errors: null } }
+        : undefined,
+    (url) => (url.includes("/queues?page=") ? ok([{ queue_id: "q-1", queue_name: "p-jobs" }]) : undefined),
     (url) => (url.includes("/hyperdrive/configs?page=") ? ok([{ id: "hd-1" }, { id: "hd-2" }]) : undefined),
     (url) =>
       url.includes("/d1/database?page=")
@@ -117,7 +122,7 @@ describe("quota", () => {
         : undefined,
   ];
 
-  it("measures Workers requests since 00:00 UTC, D1 and R2", async () => {
+  it("measures Workers requests and queue operations since 00:00 UTC, D1 and R2", async () => {
     const { fetch, calls } = fakeFetch(routes);
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
     expect(snap.usages).toEqual([
@@ -125,6 +130,8 @@ describe("quota", () => {
       { key: "d1RowsWritten", used: 45_000, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
       { key: "hyperdriveConfigs", used: 2, limit: 10 },
       { key: "hyperdriveQueries", used: 7_500, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
+      { key: "queueOps", used: 3_000, limit: 10_000, resetsAt: "2026-12-05T00:00:00.000Z" },
+      { key: "queues", used: 1, limit: 10_000 },
       { key: "r2ClassA", used: 1050, limit: 1_000_000, resetsAt: "2027-01-01T00:00:00.000Z" },
       { key: "r2ClassB", used: 9000, limit: 10_000_000, resetsAt: "2027-01-01T00:00:00.000Z" },
       { key: "storageGB", used: 3.5, limit: 10 },
@@ -137,6 +144,8 @@ describe("quota", () => {
     expect(JSON.parse(r2Call.body!).variables).toMatchObject({ start: "2026-12-01T00:00:00.000Z" });
     const hdCall = calls.find((c) => c.body?.includes("hyperdriveQueriesAdaptiveGroups"))!;
     expect(JSON.parse(hdCall.body!).variables).toMatchObject({ start: "2026-12-04T00:00:00.000Z" });
+    const queueCall = calls.find((c) => c.body?.includes("queueMessageOperationsAdaptiveGroups"))!;
+    expect(JSON.parse(queueCall.body!).variables).toMatchObject({ start: "2026-12-04T00:00:00.000Z" });
     const workersCall = calls.find((c) => c.body?.includes("workersInvocationsAdaptive"))!;
     expect(JSON.parse(workersCall.body!).variables).toMatchObject({ accountTag: "acc1", start: "2026-12-04T00:00:00.000Z" });
     expect(snap.warnings).toEqual([expect.stringContaining('"main" is at 450 MB of the 500 MB per-database cap')]);
@@ -147,7 +156,7 @@ describe("quota", () => {
       url.includes("/d1/database") ? { status: 403, json: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } } : undefined;
     const { fetch } = fakeFetch([denied, ...routes]);
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
-    expect(snap.usages.map((u) => u.key)).toEqual(["d1RowsRead", "d1RowsWritten", "hyperdriveConfigs", "hyperdriveQueries", "r2ClassA", "r2ClassB", "storageGB", "workerRequests"]);
+    expect(snap.usages.map((u) => u.key)).toEqual(["d1RowsRead", "d1RowsWritten", "hyperdriveConfigs", "hyperdriveQueries", "queueOps", "queues", "r2ClassA", "r2ClassB", "storageGB", "workerRequests"]);
     expect(snap.warnings?.[0]).toMatch(/D1 storage.*'D1: Read'/);
   });
 });

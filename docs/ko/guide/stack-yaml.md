@@ -51,15 +51,49 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `docker`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`) |
+| `backend` | `runtime`(`node-edge`, `node`, `docker`), `main`(진입 파일, TS·JS), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`) |
 | `database` | `engine`(`postgres`, `sqlite`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
+| `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
 
 ## `${컴포넌트.출력}`으로 연결하기
 
 `env` 값에서 다른 컴포넌트의 출력을 참조할 수 있습니다. 예: `${db.url}`, `${api.url}`. 의존 순서대로 배포하고, 배포 직전에
 값을 채웁니다. 어떤 출력이 있는지는 [어댑터 페이지](/ko/adapters/)에 있습니다. 비밀 출력(접속 문자열, 비밀번호)은 키체인에서
 읽어 비밀값으로 넘깁니다. 프론트엔드의 env는 공개(`/__freeweave/env.json`)라서, 비밀값을 받게 되는 프론트엔드는 거부합니다.
+
+## `queue`로 백그라운드 작업 돌리기
+
+`queue` 컴포넌트는 요청을 붙잡아 둘 필요 없는 일(메일 발송, 웹훅, 이미지 리사이즈)을 넘기는 메시지 큐입니다.
+지금은 Cloudflare만 제공합니다(Workers Free 플랜의 Cloudflare Queues).
+
+```yaml
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  env:
+    JOBS_QUEUE: ${jobs.name}   # 큐를 참조하면 바인딩도 생깁니다: env.JOBS.send({ to, subject })
+worker:
+  layer: backend
+  runtime: node-edge
+  main: ./worker/src/index.ts  # export default { async queue(batch, env) { … } }
+  consumes: [jobs]
+jobs:
+  layer: queue
+  expectedMessagesPerDay: 1000
+```
+
+- `env`에서 큐를 참조한 Worker는 컴포넌트 이름의 바인딩(`jobs` → `env.JOBS`)을 받아 `send()`·`sendBatch()`로 보냅니다.
+- `consumes`에 큐를 적은 backend는 그 큐의 consumer로 붙어, `queue()` 핸들러가 메시지를 묶음으로 받습니다. 큐와 같은
+  서비스에 배치되고, `relocate`도 다른 곳으로 옮기지 않습니다. Worker 하나가 여러 큐를 소비할 수 있습니다.
+- 큐는 DB처럼 상태가 있는 리소스입니다. `up`은 한 번 만들고 재사용하며, 전달 안 된 메시지가 사라지므로 `relocate`로
+  옮기지 않습니다.
+- 다른 클라우드의 backend도 `${jobs.name}`·`${jobs.id}`를 참조할 수는 있지만 바인딩이 없어, Cloudflare REST API를 직접
+  불러야 합니다.
+
+무료 플랜은 메시지를 24시간 보관하고, 모든 큐를 합쳐 하루 10,000 operation까지입니다. 자세한 건
+[Cloudflare 페이지](/ko/adapters/cloudflare)에 있습니다.
 
 ## `proxy`로 한 주소에서 서비스하기
 

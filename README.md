@@ -74,7 +74,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 
 | Provider | Token | What FreeWeave reads |
 | --- | --- | --- |
-| Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read*, *Hyperdrive: Read* | Workers requests and Hyperdrive queries today, Hyperdrive configs, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
+| Cloudflare | Custom token, read-only: *Account Settings: Read*, *Account Analytics: Read*, *D1: Read*, *Hyperdrive: Read*, *Queues: Read* | Workers requests, Hyperdrive queries and queue operations today, Hyperdrive configs, queues, D1 storage and rows read/written today, R2 storage and Class A/B operations this month |
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
@@ -124,7 +124,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 
 | Provider | Deploys | Outputs (`${component.output}`) |
 | --- | --- | --- |
-| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2 | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` |
+| Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2, queue → Cloudflare Queues | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Queue: `id`, `name`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Render | backend (`runtime: docker`) → free web service built by Render from `repo:` (`path:` is the directory in the repo, `dockerfile:` defaults to `./Dockerfile`; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
@@ -143,6 +143,11 @@ A Neon or Supabase database goes through [Hyperdrive](https://developers.cloudfl
 connection pool: `pg` → `env.PG.connectionString`. The free plan allows 10 Hyperdrive configs per account and 100,000
 queries a day. This needs *Hyperdrive: Edit* on the deploy token; without it the Worker keeps the plain connection
 string from `env`. `hyperdrive: false` on the backend turns it off.
+
+A `queue` component becomes a Cloudflare Queue (free plan: 10,000 operations a day, messages kept 24 hours). A Worker
+that references it gets a binding to send (`jobs` → `env.JOBS.send(…)`), and a backend with `consumes: [jobs]` is
+attached as its consumer (`queue()` handler). The deploy token needs *Queues: Edit*. See
+[stack.yaml](docs/guide/stack-yaml.md#background-jobs-with-a-queue).
 
 ## A real app on three clouds
 

@@ -52,9 +52,10 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
+| `backend` | `runtime` (`node-edge`, `node` or `docker`), `main` (entry, TS or JS), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`) |
 | `database` | `engine` (`postgres`, `sqlite` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
+| `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
 
 ## Wiring with `${component.output}`
 
@@ -63,6 +64,41 @@ dependency order, and references are resolved just before each deploy. Which out
 [adapter page](/adapters/). Secret outputs (connection strings, passwords) come from the keychain and are passed as
 secrets; a frontend that would receive one is refused, because a frontend's env is public
 (`/__freeweave/env.json` next to its files).
+
+## Background jobs with a `queue`
+
+A `queue` component is a message queue for work that shouldn't hold up a request: emails, webhooks, resizing images.
+Today only Cloudflare offers it (Cloudflare Queues on the Workers Free plan).
+
+```yaml
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  env:
+    JOBS_QUEUE: ${jobs.name}   # referencing the queue also binds it: env.JOBS.send({ to, subject })
+worker:
+  layer: backend
+  runtime: node-edge
+  main: ./worker/src/index.ts  # exports default { async queue(batch, env) { … } }
+  consumes: [jobs]
+jobs:
+  layer: queue
+  expectedMessagesPerDay: 1000
+```
+
+- A Worker that references the queue in `env` gets a binding named after it (`jobs` → `env.JOBS`) to `send()` and
+  `sendBatch()`.
+- A backend listed with `consumes` is attached as the queue's consumer: its `queue()` handler receives the messages
+  in batches. It is placed on the queue's provider, and `relocate` won't move it elsewhere. A Worker can consume
+  several queues.
+- A queue is stateful like a database: `up` creates it once and reuses it, and `relocate` won't move it, since
+  messages not yet delivered would be lost.
+- A backend on another cloud can reference `${jobs.name}` or `${jobs.id}`, but it has no binding; it would have to
+  call Cloudflare's REST API itself.
+
+The free plan keeps a message 24 hours and allows 10,000 operations a day across all queues; the
+[Cloudflare page](/adapters/cloudflare) has the details.
 
 ## One origin with `proxy`
 

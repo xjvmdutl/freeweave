@@ -2,12 +2,13 @@ import type { Layer, Topology, TopologyNode } from "@freeweave/core";
 
 const esc = (s: string) => s.replace(/"/g, "#quot;").replace(/</g, "#lt;").replace(/>/g, "#gt;");
 
-/** Mermaid shape per layer: stadium, box, cylinder, parallelogram. */
+/** Mermaid shape per layer: stadium, box, cylinder, parallelogram, flag. */
 const SHAPE: Record<Layer, [string, string]> = {
   frontend: ["([", "])"],
   backend: ["[", "]"],
   database: ["[(", ")]"],
   storage: ["[/", "/]"],
+  queue: [">", "]"],
 };
 
 function nodeLine(id: string, n: TopologyNode): string {

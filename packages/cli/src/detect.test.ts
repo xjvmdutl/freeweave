@@ -38,6 +38,21 @@ describe("freeweave detect", () => {
     expect(draft.notes).toEqual([]);
   });
 
+  it("drafts a queue from wrangler config and wires its producer and consumer", () => {
+    pkg(".", { name: "mail", private: true });
+    pkg("apps/api", { name: "api", dependencies: { hono: "4" } });
+    write("apps/api/wrangler.toml", 'name = "api"\nmain = "src/index.ts"\n[[queues.producers]]\nbinding = "JOBS"\nqueue = "mail-jobs"\n');
+    pkg("apps/sender", { name: "sender" });
+    write("apps/sender/wrangler.jsonc", '{ "name": "sender", "main": "src/index.ts", "queues": { "consumers": [{ "queue": "mail-jobs" }] } }');
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", env: { JOBS_QUEUE: "${jobs.name}" }, consumes: [] },
+      sender: { layer: "backend", consumes: ["jobs"] },
+      jobs: { layer: "queue", expectedMessagesPerDay: 1000 },
+    });
+  });
+
   it("drafts Express + Prisma Postgres and wires DATABASE_URL from .env.example", () => {
     pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
     write("src/index.ts", "");
