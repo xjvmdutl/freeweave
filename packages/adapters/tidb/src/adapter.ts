@@ -52,12 +52,33 @@ export function parseTidbKey(key: string): { publicKey: string; privateKey: stri
   return { publicKey, privateKey };
 }
 
+/** HTTP Digest (RFC 7616) signs each request with MD5 hashes; nothing here stores a password hash. */
 const md5 = (s: string) => createHash("md5").update(s).digest("hex");
 
 /** The fields of a `WWW-Authenticate: Digest …` challenge. */
 export function parseDigestChallenge(header: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of header.replace(/^\s*Digest\s+/i, "").matchAll(/(\w+)=(?:"([^"]*)"|([^,\s]*))/g)) out[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? "";
+  let rest = header.trim();
+  if (rest.slice(0, 7).toLowerCase() === "digest ") rest = rest.slice(7);
+  // key=value or key="value", separated by commas; a quoted value may hold commas.
+  let i = 0;
+  while (i < rest.length) {
+    while (i < rest.length && (rest[i] === "," || rest[i] === " ")) i++;
+    const eq = rest.indexOf("=", i);
+    if (eq < 0) break;
+    const key = rest.slice(i, eq).trim().toLowerCase();
+    let value: string;
+    if (rest[eq + 1] === '"') {
+      const close = rest.indexOf('"', eq + 2);
+      value = rest.slice(eq + 2, close < 0 ? rest.length : close);
+      i = close < 0 ? rest.length : close + 1;
+    } else {
+      const comma = rest.indexOf(",", eq + 1);
+      value = rest.slice(eq + 1, comma < 0 ? rest.length : comma).trim();
+      i = comma < 0 ? rest.length : comma;
+    }
+    if (key) out[key] = value;
+  }
   return out;
 }
 
@@ -112,10 +133,9 @@ export function tidbRegionPreference(hint?: string): string[] {
   return ["aws-us-east-1", "aws-us-west-2"];
 }
 
-/** 24 random characters from letters and digits: within the 8–64 limit and safe in a URL. */
+/** 24 base64url characters (144 random bits): within the 8–64 limit and safe in a URL. */
 function randomPassword(): string {
-  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  return [...randomBytes(24)].map((b) => abc[b % abc.length]).join("");
+  return randomBytes(18).toString("base64url");
 }
 
 /** Connection strings for the `test` database over verified TLS: mysql2/Drizzle, and Prisma. */

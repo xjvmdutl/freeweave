@@ -73,7 +73,8 @@ describe("helpers", () => {
 
   it("parses a Digest challenge and signs a request as RFC 7616 describes", () => {
     const c = parseDigestChallenge(CHALLENGE);
-    expect(c).toMatchObject({ realm: "tidb.cloud", nonce: "n0nce", algorithm: "MD5", qop: "auth" });
+    expect(c).toMatchObject({ realm: "tidb.cloud", nonce: "n0nce", algorithm: "MD5", qop: "auth", stale: "false", domain: "" });
+    expect(parseDigestChallenge('digest qop="auth,auth-int",nonce=abc')).toEqual({ qop: "auth,auth-int", nonce: "abc" });
     const h = digestAuthorization(c, "PUBKEY", "privkey", "GET", "/v1beta1/clusters?pageSize=100", "cn");
     const md5 = (s: string) => createHash("md5").update(s).digest("hex");
     const expected = md5(`${md5("PUBKEY:tidb.cloud:privkey")}:n0nce:00000001:cn:auth:${md5("GET:/v1beta1/clusters?pageSize=100")}`);
