@@ -216,6 +216,10 @@ Deleting a database or bucket asks you to type the project name. `down` warns wh
 uses one being deleted, removes each deleted resource from `state.json` and its secrets from the keychain, and stops at
 the first failure. R2 buckets must be empty before Cloudflare lets them go.
 
+State (`.freeweave/state.json`) belongs to the directory and records one project: `up`, `down` and `relocate` refuse
+a stack whose `project` differs from the one deployed there, so one stack's `down` can't delete another's resources.
+`down` also names deployed components that are no longer in the stack file before deleting them.
+
 ## Stay under the limits: `watch`
 
 ```bash

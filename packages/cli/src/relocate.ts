@@ -24,7 +24,7 @@ import { loadUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
-import { loadState, saveState, type State } from "./state.js";
+import { loadState, projectMismatch, saveState, type State } from "./state.js";
 import { collectSnapshots } from "./status.js";
 import { secretKey } from "./up.js";
 
@@ -114,6 +114,11 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
   const file = resolve(deps.cwd, values.file!);
   const stack = parseStack(readFileSync(file, "utf8"));
   const state = loadState(deps.cwd);
+  const mismatch = projectMismatch(state, stack.project);
+  if (mismatch) {
+    error(mismatch);
+    return 1;
+  }
   const names = (id: string) => deps.adapters.find((a) => a.meta.id === id)?.meta.displayName ?? id;
 
   // --resume / --rollback / --finish work on the saved run.

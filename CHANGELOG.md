@@ -6,6 +6,11 @@
   node-redis or redis-py get `REDIS_URL: ${cache.redisUrl}` (or the app's `REDIS_URL`/`CACHE_URL`/`KV_URL` name),
   the Upstash SDK gets `UPSTASH_REDIS_REST_URL` and `_TOKEN`. A Worker with a TCP client gets a note to use
   @upstash/redis.
+- State records its project (#90). `up`, `down` and `relocate` refuse a stack whose `project` differs from the one
+  deployed in the directory, instead of sharing `.freeweave/state.json`, where the second project's `down` deleted
+  the first's resources too. Once `down` deletes everything, the directory is free again. `down` names deployed
+  components that are no longer in the stack file before deleting them. States written before this record no
+  project and are adopted by the next `up`.
 - TiDB Cloud adapter and the `mysql` engine: a `database` with `engine: mysql` becomes a TiDB Cloud Starter cluster
   (MySQL-compatible; five free per organization, each with 5 GiB of row storage and 50 million Request Units a month,
   throttled rather than billed past that). No spending limit is ever set. The key is `PUBLIC_KEY:PRIVATE_KEY` (HTTP

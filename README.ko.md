@@ -153,6 +153,10 @@ freeweave down --yes --delete-data  # 비대화형, 데이터 포함
 
 DB나 버킷을 지울 때는 프로젝트 이름을 직접 입력해야 합니다. R2 버킷은 비어 있어야 지워집니다.
 
+상태 파일(`.freeweave/state.json`)은 폴더마다 하나이고 프로젝트 하나만 기록합니다. 이미 다른 `project`가 배포된 폴더에서는
+`up`, `down`, `relocate`가 실행을 거부하므로, 한 스택의 `down`이 다른 스택의 리소스를 지우지 않습니다. `down`은 stack 파일에서
+빠진 컴포넌트도 지우기 전에 따로 알려 줍니다.
+
 ## 한도 감시: `watch`
 
 ```bash

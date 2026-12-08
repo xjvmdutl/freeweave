@@ -33,5 +33,5 @@ components:
       GREETING: hi from FreeWeave
 ```
 
-Keep one stack per directory: FreeWeave's state (`.freeweave/state.json`) belongs to the directory, and
-`down` deletes everything recorded there.
+Keep one stack per directory: FreeWeave's state (`.freeweave/state.json`) belongs to the directory and records
+one project, so `up` refuses a second project there until the first is deleted with `down`.
