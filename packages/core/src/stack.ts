@@ -60,6 +60,13 @@ const componentSchema = z.discriminatedUnion("layer", [
      * (on Cloudflare, the Worker's `queue()` handler). A consumer runs on the queue's provider.
      */
     consumes: z.array(z.string()).default([]),
+    /**
+     * internal: only components wired to this backend in stack.yaml may call it; every call is signed
+     * and checked (see docs/guide/mesh.md). public (default): anyone may.
+     */
+    ingress: z.enum(["public", "internal"]).default("public"),
+    /** With ingress: internal, paths still open to anyone: exact, or a prefix ending in "/*" (health checks, webhooks). */
+    publicPaths: z.array(z.string().regex(/^\/[^?#]*$/, "a path such as /health or /webhooks/*")).default([]),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.number()).optional(),
@@ -113,6 +120,13 @@ export const stackSchema = z.object({
   components: z.record(componentSchema).refine((c) => Object.keys(c).length > 0, {
     message: "at least one component is required",
   }),
+  /** Private wiring between components (docs/guide/mesh.md). */
+  mesh: z
+    .object({
+      /** report: unsigned calls to internal backends are logged and let through. enforce: answered 401. */
+      mode: z.enum(["report", "enforce"]).default("report"),
+    })
+    .default({}),
   policy: z
     .object({
       warnAt: z.number().gt(0).lte(1).default(0.8),

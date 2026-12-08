@@ -1,0 +1,31 @@
+{
+  "name": "@freeweave/mesh",
+  "version": "0.1.0",
+  "description": "FreeWeave private wiring: sign calls between the components of a stack and check them on the receiving side (Node, Workers, Express, Hono).",
+  "license": "MIT",
+  "type": "module",
+  "author": "Junho Kim (https://github.com/xjvmdutl)",
+  "homepage": "https://xjvmdutl.github.io/freeweave/guide/mesh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xjvmdutl/freeweave.git",
+    "directory": "packages/mesh"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./spec/mesh-v1.json": "./spec/mesh-v1.json"
+  },
+  "files": ["dist", "!dist/**/*.map", "spec", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json"
+  }
+}

@@ -17,6 +17,8 @@ export class KeychainUnavailableError extends Error {
       `The OS keychain is not available (${cause instanceof Error ? cause.message : String(cause)}). ` +
         (provider.startsWith("output:")
           ? "Deploy outputs such as database passwords can only be stored in the keychain."
+          : provider.startsWith("master:")
+            ? "The mesh master key can only be stored in the keychain."
           : `Set the token in an environment variable instead: ${envVarFor(provider)}.`),
     );
     this.name = "KeychainUnavailableError";

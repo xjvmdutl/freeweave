@@ -1,7 +1,9 @@
 # Private wiring (mesh)
 
-::: warning Design, being built
-This page is the design. Nothing on it works yet; the phases at the end say what comes first.
+::: warning Phase 1 of 3
+Phase 1 works: `ingress`, `publicPaths` and `mesh.mode`, the checks before deploying, keys and their injection,
+signing in the Cloudflare proxy Worker, and `@freeweave/mesh` for Node and Workers. The rest of this page is the
+design for phases 2 and 3 (see the table at the end). `@freeweave/mesh` isn't on npm yet.
 :::
 
 Free tiers give every service a public URL, and providers share no private network. FreeWeave can't make the
@@ -85,7 +87,7 @@ All of these are secret env (secret bindings on Cloudflare): never printed, neve
 | | `FREEWEAVE_MESH_MODE` | `report` or `enforce` (plain) |
 | | `FREEWEAVE_MESH_PUBLIC_PATHS` | `["/health", "/webhooks/*"]` (plain) |
 | Backend caller | `FREEWEAVE_MESH` | `{"caller": "worker", "peers": {"api": {"url": "https://api-…", "key": "<key>"}}}` |
-| Frontend caller | (binding on its proxy Worker) | the keys for the backends its `proxy` points at |
+| Frontend caller | `FREEWEAVE_MESH_PROXY` (secret binding on its proxy Worker) | the keys for the backends its `proxy` points at |
 
 A new edge changes the receiver's key list and the caller's env, so `up` redeploys exactly those two. The
 receiver is deployed first (deploy order follows the wiring, and `up` waits until a Render deploy is live), so a
@@ -136,7 +138,7 @@ v1
 - **No nonce in v1.** A replay cache doesn't work across Worker isolates or restarts. Within 60 s a captured
   request can be repeated; requests that must not repeat need their own idempotency key.
 
-The repository will carry test vectors (`spec/mesh-v1.json`) that every helper (Node, Python, Java) is tested
+The repository carries test vectors (`packages/mesh/spec/mesh-v1.json`) that every helper (Node, Python, Java) is tested
 against, so callers and receivers in different languages agree byte for byte.
 
 ## Checking
@@ -152,6 +154,32 @@ The receiver's middleware, in order:
 5. Otherwise pass, with the caller's name available to the app (`req.freeweaveCaller`).
 
 The mode is `enforce` but the key list is missing or unreadable → every request gets 401. It fails closed.
+
+## Using the helper (Node, Workers)
+
+```ts
+// Receiver (Express, Connect, node:http): first, before body parsers and routes
+import { freeweaveMesh } from "@freeweave/mesh";
+app.use(freeweaveMesh());                 // req.freeweaveCaller is the verified caller
+
+// Receiver (Hono)
+import { honoMesh } from "@freeweave/mesh";
+app.use(honoMesh());
+
+// Receiver (a Worker)
+import { withMesh } from "@freeweave/mesh";
+export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")) };
+
+// Caller (Node): reads FREEWEAVE_MESH from process.env
+import { meshFetch } from "@freeweave/mesh";
+await meshFetch("http://api/users/42");
+
+// Caller (a Worker): its env holds FREEWEAVE_MESH
+import { createMeshFetch } from "@freeweave/mesh";
+const res = await createMeshFetch(env)("http://api/users/42");
+```
+
+Without FreeWeave's env (running locally) the receiver lets everything through and `meshFetch` is plain `fetch`.
 
 ## Who signs, who checks
 
@@ -233,7 +261,7 @@ like `relocate`:
 
 | Phase | What |
 | --- | --- |
-| 1 | `mesh`, `ingress`, `publicPaths` and the pre-deploy checks; master key and derived keys; injection; the Cloudflare proxy Worker signs; `@freeweave/mesh` for Node (check, `meshFetch`, `/__freeweave/mesh`); test vectors |
+| 1 (done) | `mesh`, `ingress`, `publicPaths` and the pre-deploy checks; master key and derived keys; injection; the Cloudflare proxy Worker signs; `@freeweave/mesh` for Node (check, `meshFetch`, `/__freeweave/mesh`); test vectors |
 | 2 | Probe after `up` and `freeweave mesh status`; locks in the graph; Worker backends sign and check automatically; Worker → Worker service bindings; Python helpers |
 | 3 | `freeweave mesh rotate`; Java filter; body signing |
 

@@ -1,7 +1,8 @@
 # 내부 연결 (mesh)
 
-::: warning 설계 문서, 구현 중
-이 페이지는 설계입니다. 아직 동작하는 것은 없고, 무엇부터 만드는지는 맨 아래 단계 표에 있습니다.
+::: warning 3단계 중 1단계
+1단계는 동작합니다: `ingress`, `publicPaths`, `mesh.mode`, 배포 전 확인, 키 생성과 주입, Cloudflare 프록시 Worker의 서명,
+Node와 Workers용 `@freeweave/mesh`. 나머지는 2·3단계 설계입니다(맨 아래 표 참고). `@freeweave/mesh`는 아직 npm에 올라가지 않았습니다.
 :::
 
 무료 티어는 모든 서비스에 공개 주소를 주고, 공급자끼리는 내부망을 나누지 않습니다. FreeWeave가 네트워크를 내부망으로
@@ -84,7 +85,7 @@ components:
 | | `FREEWEAVE_MESH_MODE` | `report` 또는 `enforce` (일반 값) |
 | | `FREEWEAVE_MESH_PUBLIC_PATHS` | `["/health", "/webhooks/*"]` (일반 값) |
 | 백엔드인 부르는 쪽 | `FREEWEAVE_MESH` | `{"caller": "worker", "peers": {"api": {"url": "https://api-…", "key": "<key>"}}}` |
-| 프런트엔드인 부르는 쪽 | (프록시 Worker의 바인딩) | `proxy`가 가리키는 백엔드들의 키 |
+| 프런트엔드인 부르는 쪽 | `FREEWEAVE_MESH_PROXY` (프록시 Worker의 비밀 바인딩) | `proxy`가 가리키는 백엔드들의 키 |
 
 연결을 새로 만들면 받는 쪽의 키 목록과 부르는 쪽의 env가 바뀌므로, `up`은 정확히 그 둘만 다시 배포합니다. 배포 순서가
 연결을 따르고 `up`은 Render 배포가 live가 될 때까지 기다리므로, 받는 쪽이 먼저 배포됩니다. 그래서 부르는 쪽이 받는
@@ -135,7 +136,7 @@ v1
 - **v1에는 nonce가 없습니다.** 재전송 캐시는 Worker isolate 사이나 재시작 뒤에는 동작하지 않습니다. 60초 안에는 가로챈
   요청을 반복할 수 있으니, 반복되면 안 되는 요청은 자체 idempotency 키를 써야 합니다.
 
-저장소에 테스트 벡터(`spec/mesh-v1.json`)를 두고 모든 헬퍼(Node, Python, Java)를 그것으로 테스트합니다. 그래서 언어가
+저장소에 테스트 벡터(`packages/mesh/spec/mesh-v1.json`)를 두고 모든 헬퍼(Node, Python, Java)를 그것으로 테스트합니다. 그래서 언어가
 다른 부르는 쪽과 받는 쪽도 바이트 단위로 일치합니다.
 
 ## 확인
@@ -151,6 +152,32 @@ v1
 5. 그 밖에는 통과하고, 앱이 부르는 쪽 이름을 쓸 수 있게 둠 (`req.freeweaveCaller`).
 
 모드가 `enforce`인데 키 목록이 없거나 읽을 수 없으면 모든 요청에 401로 답합니다. 실패하면 닫힙니다.
+
+## 헬퍼 쓰기 (Node, Workers)
+
+```ts
+// 받는 쪽 (Express, Connect, node:http): 본문 파서와 라우트보다 먼저
+import { freeweaveMesh } from "@freeweave/mesh";
+app.use(freeweaveMesh());                 // req.freeweaveCaller가 확인된 부르는 쪽
+
+// 받는 쪽 (Hono)
+import { honoMesh } from "@freeweave/mesh";
+app.use(honoMesh());
+
+// 받는 쪽 (Worker)
+import { withMesh } from "@freeweave/mesh";
+export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")) };
+
+// 부르는 쪽 (Node): process.env의 FREEWEAVE_MESH를 읽음
+import { meshFetch } from "@freeweave/mesh";
+await meshFetch("http://api/users/42");
+
+// 부르는 쪽 (Worker): env에 FREEWEAVE_MESH가 있음
+import { createMeshFetch } from "@freeweave/mesh";
+const res = await createMeshFetch(env)("http://api/users/42");
+```
+
+FreeWeave가 넣는 env가 없으면(로컬 실행) 받는 쪽은 모두 통과시키고, `meshFetch`는 일반 `fetch`입니다.
 
 ## 누가 서명하고 누가 확인하나
 
@@ -228,7 +255,7 @@ Render 배포는 몇 분 걸려서, 키를 한 번에 바꾸면 그 사이에 40
 
 | 단계 | 내용 |
 | --- | --- |
-| 1 | `mesh`, `ingress`, `publicPaths`와 배포 전 확인; 마스터 키와 파생 키; 주입; Cloudflare 프록시 Worker 서명; Node용 `@freeweave/mesh` (확인, `meshFetch`, `/__freeweave/mesh`); 테스트 벡터 |
+| 1 (완료) | `mesh`, `ingress`, `publicPaths`와 배포 전 확인; 마스터 키와 파생 키; 주입; Cloudflare 프록시 Worker 서명; Node용 `@freeweave/mesh` (확인, `meshFetch`, `/__freeweave/mesh`); 테스트 벡터 |
 | 2 | `up` 뒤 확인과 `freeweave mesh status`; 그래프 자물쇠; Worker 백엔드 자동 서명·확인; Worker → Worker 서비스 바인딩; Python 헬퍼 |
 | 3 | `freeweave mesh rotate`; Java 필터; 본문 서명 |
 

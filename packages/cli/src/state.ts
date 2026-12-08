@@ -21,6 +21,8 @@ export interface State {
   history: RelocationRecord[];
   /** component → relocation under way (`freeweave relocate`). */
   relocations: Record<string, RelocationRun>;
+  /** Mesh edge ("web>api") → key epoch, and the next one while a rotation is under way. Not secret. */
+  meshEpochs?: Record<string, { current: number; next?: number }>;
 }
 
 const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });

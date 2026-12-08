@@ -70,6 +70,7 @@
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^3.25.0"
+    "zod": "^3.25.0",
+    "@freeweave/mesh": "workspace:*"
   }
 }

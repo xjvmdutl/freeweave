@@ -128,6 +128,12 @@ export interface DeployInput {
   secretEnvKeys: string[];
   /** A frontend's proxy with every ${component.output} resolved: path prefix → URL. */
   proxy?: Record<string, string>;
+  /**
+   * Private wiring: the frontend's name and, per proxied prefix that points at an internal backend, the key
+   * its proxy signs with (docs/guide/mesh.md). Secret: bind it as one, never publish it with the frontend's env.
+   * An adapter whose proxy can't sign must refuse to deploy when this has keys.
+   */
+  meshProxy?: { caller: string; keys: Record<string, string> };
   /** Direct dependencies already deployed (for provider-native bindings, e.g. a Worker → D1). */
   dependencies: DeployedDependency[];
   regionHint?: string;

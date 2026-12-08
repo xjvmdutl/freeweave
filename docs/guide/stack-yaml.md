@@ -40,6 +40,7 @@ policy:
 | `project` | Name used for every resource: `<project>-<component>` |
 | `usage` | `commercial` excludes free plans that are non-commercial or whose terms are unreviewed |
 | `regionHint` | Where most users are, e.g. `ap-northeast`, `us-east`, `eu-central` |
+| `mesh.mode` | `report` (default) or `enforce`: what an internal backend does with an unsigned call. See [Private wiring](./mesh.md) |
 | `policy.warnAt` | Share of a limit at which `status` and `watch` warn (default `0.8`) |
 | `policy.autoRelocate` | `none` (default) or `stateless` |
 | `policy.weights` | Planner weights: `headroom`, `latency`, `colocation`, `reliability` |
@@ -52,7 +53,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
+| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
 | `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |

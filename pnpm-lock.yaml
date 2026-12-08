@@ -77,6 +77,10 @@ importers:
       '@freeweave/core':
         specifier: workspace:*
         version: link:../../core
+    devDependencies:
+      '@freeweave/mesh':
+        specifier: workspace:*
+        version: link:../../mesh
 
   packages/adapters/grafana:
     dependencies:
@@ -171,6 +175,9 @@ importers:
       '@freeweave/core':
         specifier: workspace:*
         version: link:../core
+      '@freeweave/mesh':
+        specifier: workspace:*
+        version: link:../mesh
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@3.25.76)
@@ -186,6 +193,8 @@ importers:
       zod:
         specifier: ^3.24.0
         version: 3.25.76
+
+  packages/mesh: {}
 
 packages:
 
