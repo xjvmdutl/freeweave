@@ -29,6 +29,9 @@ importers:
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../packages/adapters/cloudflare
+      '@freeweave/adapter-grafana':
+        specifier: workspace:*
+        version: link:../packages/adapters/grafana
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../packages/adapters/neon
@@ -58,6 +61,12 @@ importers:
         version: link:../../core
 
   packages/adapters/cloudflare:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/grafana:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -114,6 +123,9 @@ importers:
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../adapters/cloudflare
+      '@freeweave/adapter-grafana':
+        specifier: workspace:*
+        version: link:../adapters/grafana
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../adapters/neon

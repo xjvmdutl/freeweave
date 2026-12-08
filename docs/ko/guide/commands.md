@@ -37,7 +37,7 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 
 ## down
 
-의존하는 쪽부터 지웁니다. DB·버킷·큐는 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
+의존하는 쪽부터 지웁니다. DB·버킷·큐·observability 스택은 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
 R2 버킷은 비어 있어야 지워집니다.
 
 ## watch

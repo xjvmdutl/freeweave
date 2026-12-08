@@ -17,7 +17,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, SQLite, MongoDB, Redis), storage, queues,
 > Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
-> All eight adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso and Upstash read live usage, Render's is
+> All nine adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash and Grafana Cloud read live usage, Render's is
 > estimated (Vercel and Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
@@ -80,6 +80,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | MongoDB Atlas | Organization service account as `CLIENT_ID:CLIENT_SECRET` (Organization Read Only to read, Organization Project Creator to deploy) | Free clusters in the organization, and which are paused |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
 | Upstash | `EMAIL:API_KEY`: account email and a Developer API key (Console → Account → Developer API; Read Only is enough to read, Read/Write to deploy) | Databases, storage, commands and bandwidth this month |
+| Grafana Cloud | `ORG_SLUG:glc_…`: a Cloud Access Policy token for the organization (*orgs:read*, *stacks:read*, *org-billing-info:read* to read; plus *stacks:write*, *stacks:delete*, *accesspolicies:read/write/delete* to deploy) | Stacks, active metric series, logs and traces ingested this month, and anything billed |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 
@@ -131,6 +132,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
 | Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue | `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) |
+| Grafana Cloud | observability → the organization's one Free stack (created near `regionHint` if there is none), an access policy limited to that stack with only *metrics/logs/traces:write*, and its token. `down` deletes the token and policy, and the stack only if `up` created it. Never adds billing or changes the plan | `otlpUrl`, `stack`, `grafanaUrl`, `instanceId`, `region`, secret `token`, `otlpHeaders` (for `OTEL_EXPORTER_OTLP_HEADERS`) |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 
@@ -150,6 +152,10 @@ A `queue` component becomes a Cloudflare Queue (free plan: 10,000 operations a d
 that references it gets a binding to send (`jobs` → `env.JOBS.send(…)`), and a backend with `consumes: [jobs]` is
 attached as its consumer (`queue()` handler). The deploy token needs *Queues: Edit*. See
 [stack.yaml](docs/guide/stack-yaml.md#background-jobs-with-a-queue).
+
+An `observability` component becomes a Grafana Cloud Free stack (10,000 active series, 50 GB of logs and of traces
+a month). Point the OpenTelemetry SDK at it with `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}` and
+`OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`. See [stack.yaml](docs/guide/stack-yaml.md#logs-metrics-and-traces-with-observability).
 
 ## A real app on three clouds
 

@@ -56,6 +56,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | `database` | `engine` (`postgres`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
+| `observability` | `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth`, `expectedActiveSeries` (see below) |
 
 ## Wiring with `${component.output}`
 
@@ -99,6 +100,35 @@ jobs:
 
 The free plan keeps a message 24 hours and allows 10,000 operations a day across all queues; the
 [Cloudflare page](/adapters/cloudflare) has the details.
+
+## Logs, metrics and traces with `observability`
+
+An `observability` component is an OTLP endpoint the other components send their telemetry to. Today only Grafana
+Cloud offers it (the Free plan: 10,000 active metric series, 50 GB of logs and 50 GB of traces a month, 14 days kept).
+
+```yaml
+api:
+  layer: backend
+  runtime: node
+  main: ./api/src/index.ts
+  env:
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}
+    OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}   # secret: Authorization=Basic …
+    OTEL_SERVICE_NAME: api
+obs:
+  layer: observability
+  expectedLogsGBPerMonth: 2
+  expectedTracesGBPerMonth: 1
+  expectedActiveSeries: 2000
+```
+
+- Any OpenTelemetry SDK reads those two variables; logs, metrics and traces all go to the one endpoint.
+- `otlpHeaders` is a secret output, so only backends can take it; a frontend's env is public.
+- The stack is stateful: `up` makes it (or its token) once and reuses it, and `relocate` won't move it, since its data
+  stays behind.
+- The three `expected…` fields are checked against the monthly allowances before anything is placed.
+
+The [Grafana Cloud page](/adapters/grafana) has the token scopes and what `status` reads.
 
 ## One origin with `proxy`
 

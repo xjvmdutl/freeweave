@@ -83,6 +83,25 @@ describe("freeweave detect", () => {
     expect(draft.notes.join("\n")).not.toMatch(/no entry file/);
   });
 
+  it("wires OTLP into a Python backend that uses the OpenTelemetry exporter", () => {
+    write("requirements.txt", "flask\ngunicorn\nopentelemetry-distro\nopentelemetry-exporter-otlp-proto-http\n");
+    write("app.py", "");
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components.api).toMatchObject({ runtime: "python", env: { OTEL_EXPORTER_OTLP_ENDPOINT: "${obs.otlpUrl}" } });
+    expect(stack.components.obs).toMatchObject({ layer: "observability" });
+  });
+
+  it("drafts an observability component for an OpenTelemetry exporter and wires the OTLP env", () => {
+    pkg(".", { name: "todo", dependencies: { express: "5", "@opentelemetry/sdk-node": "0.57", "@opentelemetry/exporter-trace-otlp-http": "0.57" } });
+    write("src/index.ts", "");
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", env: { OTEL_EXPORTER_OTLP_ENDPOINT: "${obs.otlpUrl}", OTEL_EXPORTER_OTLP_HEADERS: "${obs.otlpHeaders}" } },
+      obs: { layer: "observability", expectedLogsGBPerMonth: 1, expectedTracesGBPerMonth: 1, expectedActiveSeries: 1000 },
+    });
+  });
+
   it("drafts Express + Prisma Postgres and wires DATABASE_URL from .env.example", () => {
     pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
     write("src/index.ts", "");

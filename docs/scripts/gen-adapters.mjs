@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import atlas from "@freeweave/adapter-atlas";
 import cloudflare from "@freeweave/adapter-cloudflare";
+import grafana from "@freeweave/adapter-grafana";
 import neon from "@freeweave/adapter-neon";
 import render from "@freeweave/adapter-render";
 import turso from "@freeweave/adapter-turso";
@@ -14,7 +15,7 @@ import vercel from "@freeweave/adapter-vercel";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const extras = JSON.parse(readFileSync(join(root, "scripts/adapter-extras.json"), "utf8"));
-const adapters = [cloudflare, supabase, neon, atlas, render, turso, upstash, vercel];
+const adapters = [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, vercel];
 
 const T = {
   en: {
