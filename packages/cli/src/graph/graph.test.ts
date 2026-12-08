@@ -100,11 +100,69 @@ describe("renderHtml", () => {
   });
 });
 
+describe("renderHtml quotas", () => {
+  const usage = (key: string, used: number, limit: number, relevant = true, estimated = false) => ({ key, used, limit, ratio: used / limit, estimated, relevant });
+  const t = {
+    ...topology,
+    clusters: topology.clusters.map((c) =>
+      c.provider === "edge"
+        ? {
+            ...c,
+            usages: [
+              usage("workerRequests", 50, 100),
+              usage("queueOps", 0, 100, false),
+              usage("queues", 0, 10, false),
+              usage("instanceHours", 769, 750, true, true),
+              usage("hyperdriveQueries", 10, 100, false),
+            ],
+          }
+        : c,
+    ),
+  };
+  const html = renderHtml(t, new Date("2026-12-04T00:00:00Z"), [
+    { id: "edge:instanceHours:over", kind: "over", provider: "edge", key: "instanceHours", message: "EDGE · instanceHours is at its free-tier limit." },
+    { id: "edge:hyperdriveQueries:forecast", kind: "forecast", provider: "edge", key: "hyperdriveQueries", message: "EDGE · hyperdriveQueries is at 10% and on track to run out around 2026-12-04 18:00 UTC, before the 2026-12-05 00:00 UTC reset." },
+  ]);
+  const shown = html.slice(0, html.indexOf('<details class="more"'));
+
+  it("shows quotas this stack uses and folds the rest", () => {
+    expect(shown).toContain("Worker requests today");
+    expect(shown).not.toContain("Queue operations today");
+    expect(html).toMatch(/<summary>2 more quotas this stack doesn't use<\/summary>[\s\S]*Queue operations today/);
+  });
+
+  it("marks estimates and keeps a risky quota up front even if unused here", () => {
+    expect(shown).toContain(">~103%</div>");
+    expect(shown).toContain('class="tag est"');
+    expect(shown).toContain("Hyperdrive queries today");
+    expect(shown).toContain(">runs out early</span>");
+    expect(shown).toMatch(/id="q-edge-hyperdriveQueries"[\s\S]*?class="arc warm"/);
+  });
+
+  it("gathers alerts in a banner above the board", () => {
+    const top = html.slice(0, html.indexOf('id="board"'));
+    expect(top).toContain("2 quotas need attention");
+    expect(top).toContain('<a href="#q-edge-instanceHours">EDGE · Instance hours / month</a>');
+    expect(top).toContain("769 / 750 (~103%, estimated)");
+    expect(top).toContain("out around 2026-12-04 18:00 UTC");
+    expect(top.indexOf("at the limit")).toBeLessThan(top.indexOf("runs out early"));
+  });
+
+  it("has no banner when nothing is at risk", () => {
+    expect(renderHtml(topology, new Date())).not.toContain('class="alerts');
+  });
+});
+
 describe("quotaLabel", () => {
   it("names known quotas and per-resource ones", () => {
     expect(quotaLabel("workerRequests")).toBe("Worker requests today");
     expect(quotaLabel("storageMB[app]")).toBe("app · Database storage (MB)");
     expect(quotaLabel("somethingNew")).toBe("somethingNew");
+  });
+
+  it("names every quota a bundled adapter reports", async () => {
+    const { builtInAdapters } = await import("../adapters.js");
+    for (const a of builtInAdapters) for (const q of a.meta.quotas) expect(quotaLabel(q.key), `${a.meta.id}.${q.key}`).not.toBe(q.key);
   });
 });
 

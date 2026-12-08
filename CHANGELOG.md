@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `graph` dashboard: clusters wrap to the next row instead of scrolling sideways. Each cluster shows the quotas for
+  layers it runs (or that are already in use) and folds the rest under "N more". Every bundled quota has a readable
+  name, and names wrap instead of being cut off. Estimated numbers (Render instance hours) read `~N%` with an `est.`
+  tag. With `--live`, quotas at 80% or more, or on track to run out before they reset (from `.freeweave/usage.jsonl`,
+  which `watch` writes), turn orange or red and are gathered in a banner at the top with links to their rings.
 - Grafana Cloud: an `observability` component no longer counts against `stacks`. Every Free org already has its
   one stack and `deploy` reuses it, so on a new account the planner rejected Grafana with `stacks 2/1`. Checked
   against a real Free org (#83): `up` reuses the stack and makes a write-only token, a trace sent with

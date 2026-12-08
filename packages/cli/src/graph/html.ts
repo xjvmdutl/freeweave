@@ -1,4 +1,4 @@
-import type { Layer, Topology, TopologyCluster, TopologyNode } from "@freeweave/core";
+import type { Alert, ClusterUsage, Layer, Topology, TopologyCluster, TopologyNode } from "@freeweave/core";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -38,7 +38,19 @@ const QUOTA_LABEL: Record<string, string> = {
   tracesGB: "Traces GB / month",
   buckets: "Buckets",
   clusters: "Clusters",
+  freeClusters: "Free clusters",
+  databases: "Databases",
+  commands: "Commands / month",
+  rowsRead: "Rows read / month",
+  rowsWritten: "Rows written / month",
+  hyperdriveConfigs: "Hyperdrive configs",
+  hyperdriveQueries: "Hyperdrive queries today",
+  instanceHours: "Instance hours / month",
 };
+
+type Risk = Alert["kind"];
+const riskKey = (provider: string, key: string) => `${provider}:${key}`;
+const anchor = (provider: string, key: string) => `q-${provider}-${key}`.replace(/[^\w-]+/g, "-");
 
 /** "storageMB[my-db]" → "my-db · Database storage (MB)". */
 export function quotaLabel(key: string): string {
@@ -59,22 +71,72 @@ function heptagon(size: number): string {
   return `<svg class="hept" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><polygon points="${pts}"/></svg>`;
 }
 
-/** Donut gauge, like a resource-quota ring. */
-function gauge(key: string, used: number, limit: number, ratio: number): string {
-  const pct = Math.min(100, Math.round(ratio * 100));
-  const level = ratio >= 0.8 ? "hot" : ratio >= 0.6 ? "warm" : "ok";
+/** Ring colour: red at the limit or past the warning line, orange when the trend runs out early or above 60%. */
+function level(u: ClusterUsage, risk: Risk | undefined): "hot" | "warm" | "ok" {
+  if (risk === "over" || risk === "warn" || u.ratio >= 0.8) return "hot";
+  if (risk === "forecast" || u.ratio >= 0.6) return "warm";
+  return "ok";
+}
+
+/** Donut gauge, like a resource-quota ring. Estimates read "~N%" and carry an "est." tag. */
+function gauge(provider: string, u: ClusterUsage, risk: Risk | undefined): string {
+  const pct = Math.round(u.ratio * 100);
+  const lv = level(u, risk);
   const r = 22;
   const c = 2 * Math.PI * r;
-  const dash = (Math.min(ratio, 1) * c || 0).toFixed(2);
-  return `<div class="gauge" title="${esc(quotaLabel(key))}: ${fmt(used)} / ${fmt(limit)}">
+  const dash = (Math.min(u.ratio, 1) * c || 0).toFixed(2);
+  const label = quotaLabel(u.key);
+  const tags = [
+    u.estimated ? `<span class="tag est" title="Estimated by FreeWeave: the provider has no usage API for this">est.</span>` : "",
+    risk === "forecast" ? `<span class="tag soon" title="On track to run out before it resets">runs out early</span>` : "",
+  ].join("");
+  const title = `${label}: ${fmt(u.used)} / ${fmt(u.limit)}${u.estimated ? " (estimated)" : ""}`;
+  return `<div class="gauge${risk ? " risky" : ""}" id="${anchor(provider, u.key)}" title="${esc(title)}">
     <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
       <circle class="track" cx="28" cy="28" r="${r}"/>
-      <circle class="arc ${level}" cx="28" cy="28" r="${r}" stroke-dasharray="${dash} ${c.toFixed(2)}" transform="rotate(-90 28 28)"/>
+      <circle class="arc ${lv}" cx="28" cy="28" r="${r}" stroke-dasharray="${dash} ${c.toFixed(2)}" transform="rotate(-90 28 28)"/>
     </svg>
-    <div class="gauge-pct ${level}">${pct}%</div>
-    <div class="gauge-label">${esc(quotaLabel(key))}</div>
-    <div class="gauge-num">${fmt(used)} / ${fmt(limit)}</div>
+    <div class="gauge-pct ${lv}">${u.estimated ? "~" : ""}${pct}%</div>
+    <div class="gauge-label">${esc(label)}</div>
+    <div class="gauge-num">${fmt(u.used)} / ${fmt(u.limit)}</div>
+    ${tags ? `<div class="tags">${tags}</div>` : ""}
   </div>`;
+}
+
+/** Quotas for what this stack runs (or already uses) up front, riskiest first; the rest folded away. */
+function gauges(c: TopologyCluster, risks: ReadonlyMap<string, Risk>): string {
+  if (!c.usages.length) return `<div class="no-usage">no live usage · run with --live</div>`;
+  const risk = (u: ClusterUsage) => risks.get(riskKey(c.provider, u.key));
+  const shown = c.usages.filter((u) => u.relevant || risk(u)).sort((a, b) => Number(!!risk(b)) - Number(!!risk(a)) || b.ratio - a.ratio);
+  const rest = c.usages.filter((u) => !shown.includes(u));
+  const ring = (u: ClusterUsage) => gauge(c.provider, u, risk(u));
+  const more = rest.length
+    ? `<details class="more"><summary>${rest.length} more quota${rest.length === 1 ? "" : "s"} this stack doesn't use</summary><div class="gauges">${rest.map(ring).join("")}</div></details>`
+    : "";
+  return `${shown.length ? `<div class="gauges">${shown.map(ring).join("")}</div>` : ""}${more}`;
+}
+
+const RISK_TEXT: Record<Exclude<Risk, "note">, string> = { over: "at the limit", warn: "near the limit", forecast: "runs out early" };
+
+/** Everything that needs attention, gathered above the board. */
+function banner(alerts: readonly Alert[], t: Topology): string {
+  if (!alerts.length) return "";
+  const name = (p: string) => t.clusters.find((c) => c.provider === p)?.displayName ?? p;
+  const order: Risk[] = ["over", "warn", "forecast", "note"];
+  const items = [...alerts]
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    .map((a) => {
+      if (a.kind === "note" || !a.key) return `<li class="note"><span class="kind">note</span>${esc(a.message)}</li>`;
+      const u = t.clusters.find((c) => c.provider === a.provider)?.usages.find((x) => x.key === a.key);
+      const when = /on track to run out around ([^,.]+(?:UTC)?)/.exec(a.message)?.[1];
+      const detail = u ? `${fmt(u.used)} / ${fmt(u.limit)} (${u.estimated ? "~" : ""}${Math.round(u.ratio * 100)}%${u.estimated ? ", estimated" : ""})` : "";
+      return `<li class="${a.kind}"><span class="kind">${RISK_TEXT[a.kind]}</span><a href="#${anchor(a.provider, a.key)}">${esc(name(a.provider))} · ${esc(quotaLabel(a.key))}</a> <span class="det">${esc(detail)}${when ? ` · out around ${esc(when)}` : ""}</span></li>`;
+    });
+  const serious = alerts.filter((a) => a.kind !== "note").length;
+  return `<section class="alerts${alerts.some((a) => a.kind === "over" || a.kind === "warn") ? " hot" : ""}">
+    <h3>${serious ? `${serious} quota${serious === 1 ? " needs" : "s need"} attention` : "Notes from providers"}</h3>
+    <ul>${items.join("")}</ul>
+  </section>`;
 }
 
 function node(n: TopologyNode): string {
@@ -106,15 +168,12 @@ function tiers(components: string[], t: Topology, used: number[]): string {
     .join("");
 }
 
-function cluster(c: TopologyCluster, t: Topology, used: number[]): string {
+function cluster(c: TopologyCluster, t: Topology, used: number[], risks: ReadonlyMap<string, Risk>): string {
   const running = c.components.filter((n) => t.nodes[n]!.status === "deployed").length;
   const badges = [
     c.commercialAllowed ? `<span class="badge">commercial OK</span>` : `<span class="badge warn">non-commercial</span>`,
     c.intentClause ? `<span class="badge">manual moves only</span>` : "",
   ].join("");
-  const gauges = c.usages.length
-    ? `<div class="gauges">${c.usages.map((u) => gauge(u.key, u.used, u.limit, u.ratio)).join("")}</div>`
-    : `<div class="no-usage">no live usage · run with --live</div>`;
   return `<section class="cluster">
     <header>
       ${heptagon(30)}
@@ -122,7 +181,7 @@ function cluster(c: TopologyCluster, t: Topology, used: number[]): string {
     </header>
     <div class="badges">${badges}</div>
     <div class="tiers">${tiers(c.components, t, used)}</div>
-    ${gauges}
+    ${gauges(c, risks)}
   </section>`;
 }
 
@@ -131,8 +190,9 @@ function cluster(c: TopologyCluster, t: Topology, used: number[]): string {
  * one rounded cluster per provider, components as round nodes in aligned rows
  * (entry → services → data), wiring as curved edges, free-tier usage as rings.
  */
-export function renderHtml(t: Topology, generatedAt: Date): string {
+export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Alert[] = []): string {
   const s = t.summary;
+  const risks = new Map(alerts.filter((a) => a.key && a.kind !== "note").map((a) => [riskKey(a.provider, a.key!), a.kind]));
   const used = [...new Set(Object.values(t.nodes).map((n) => TIER[n.layer]))].sort();
   const pending = t.unplaced.length
     ? `<section class="cluster pending">
@@ -164,10 +224,10 @@ export function renderHtml(t: Topology, generatedAt: Date): string {
   .chip { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:5px 14px 5px 10px; font-size:13px; display:flex; align-items:center; gap:7px; box-shadow:0 1px 2px rgba(20,30,50,.05); }
   .chip i { width:9px; height:9px; border-radius:50%; display:inline-block; }
   .chip b { font-variant-numeric: tabular-nums; }
-  .board { position:relative; display:flex; gap:110px; align-items:flex-start; overflow-x:auto; padding:8px 6px 28px; }
+  .board { position:relative; display:flex; flex-wrap:wrap; gap:56px 96px; align-items:flex-start; padding:8px 6px 28px; }
   svg.wires { position:absolute; inset:0; pointer-events:none; overflow:visible; z-index:2; }
   .cluster { position:relative; z-index:1; background:var(--card); border:1.5px solid var(--line); border-radius:36px; padding:20px 22px 22px;
-    min-width:320px; flex:0 0 auto; box-shadow:0 10px 28px rgba(20,30,50,.07); }
+    min-width:min(320px, 100%); max-width:100%; flex:0 1 auto; box-shadow:0 10px 28px rgba(20,30,50,.07); }
   .cluster.pending { border-style:dashed; border-color:var(--hot); }
   .cluster header { display:flex; gap:12px; align-items:center; }
   .hept polygon { fill:var(--accent); opacity:.92; }
@@ -201,15 +261,35 @@ export function renderHtml(t: Topology, generatedAt: Date): string {
   .node-detail a { color:var(--accent); text-decoration:none; }
   code { font:11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--muted); }
   .gauges { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:10px; padding:12px 10px; border-radius:26px; background:var(--bg); }
-  .gauge { position:relative; width:86px; text-align:center; }
+  .gauge { position:relative; width:96px; text-align:center; padding:4px 2px; border-radius:14px; scroll-margin:80px; }
+  .gauge.risky { background:color-mix(in srgb, var(--hot) 8%, transparent); }
+  .gauge:target { outline:2px solid var(--accent); }
   .gauge svg { display:block; margin:0 auto; }
   .gauge .track { fill:none; stroke:var(--line); stroke-width:6; }
   .gauge .arc { fill:none; stroke-width:6; stroke-linecap:round; }
   .arc.ok { stroke:var(--ok); } .arc.warm { stroke:var(--warm); } .arc.hot { stroke:var(--hot); }
   .gauge-pct { position:absolute; top:19px; left:0; right:0; font-size:12px; font-weight:700; font-variant-numeric: tabular-nums; }
   .gauge-pct.hot { color:var(--hot); } .gauge-pct.warm { color:var(--warm); }
-  .gauge-label { font-size:11px; color:var(--muted); line-height:1.25; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .gauge-label { font-size:11px; color:var(--muted); line-height:1.25; margin-top:4px; overflow-wrap:anywhere; }
   .gauge-num { font-size:10.5px; color:var(--muted); font-variant-numeric: tabular-nums; opacity:.85; }
+  .tags { display:flex; flex-wrap:wrap; gap:3px; justify-content:center; margin-top:3px; }
+  .tag { font-size:9.5px; line-height:1; padding:3px 6px; border-radius:999px; border:1px solid var(--line); color:var(--muted); background:var(--card); }
+  .tag.soon { color:var(--warm); border-color:var(--warm); }
+  .more { margin-top:8px; contain:inline-size; }
+  .more summary { cursor:pointer; font-size:12px; color:var(--muted); text-align:center; list-style:none; padding:6px; }
+  .more summary::-webkit-details-marker { display:none; }
+  .more summary::before { content:"▸ "; } .more[open] summary::before { content:"▾ "; }
+  .more .gauges { margin-top:4px; opacity:.85; }
+  .alerts { background:var(--card); border:1.5px solid var(--warm); border-radius:20px; padding:12px 18px; margin:-10px 0 26px; max-width:960px; }
+  .alerts.hot { border-color:var(--hot); }
+  .alerts h3 { margin:0 0 6px; font-size:14px; }
+  .alerts ul { margin:0; padding:0; list-style:none; display:grid; gap:5px; }
+  .alerts li { font-size:13px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .alerts a { color:var(--ink); font-weight:600; text-decoration:none; } .alerts a:hover { text-decoration:underline; }
+  .alerts .det { color:var(--muted); font-variant-numeric: tabular-nums; }
+  .alerts .kind { font-size:11px; font-weight:700; border-radius:999px; padding:1px 9px; color:#fff; background:var(--warm); white-space:nowrap; }
+  .alerts .over .kind, .alerts .warn .kind { background:var(--hot); }
+  .alerts .note .kind { background:var(--muted); }
   .no-usage { font-size:12px; color:var(--muted); margin-top:10px; padding:10px 14px; border-radius:999px; background:var(--bg); text-align:center; }
   .legend { display:flex; gap:22px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-top:6px; align-items:center; }
   .legend .ln::before { content:""; display:inline-block; width:24px; height:0; border-top:2px solid var(--muted); vertical-align:middle; margin-right:6px; }
@@ -230,9 +310,10 @@ export function renderHtml(t: Topology, generatedAt: Date): string {
     <span class="chip"><i style="background:var(--hot)"></i><b>${s.unplaced}</b> pending</span>
     <span class="chip"><i style="background:var(--cross)"></i><b>${s.crossCloudEdges}</b> cross-cloud link${s.crossCloudEdges === 1 ? "" : "s"}</span>
   </div>
+  ${banner(alerts, t)}
   <div class="board" id="board">
     <svg class="wires" id="wires"></svg>
-    ${t.clusters.map((c) => cluster(c, t, used)).join("")}
+    ${t.clusters.map((c) => cluster(c, t, used, risks)).join("")}
     ${pending}
   </div>
   <div class="legend"><span class="ring">running</span><span class="ring planned">planned</span><span class="ln">wired in the same provider</span><span class="ln cross">cross-cloud (latency, egress)</span></div>
@@ -279,7 +360,9 @@ function draw() {
   for (const tx of labels) svg.appendChild(tx);
 }
 addEventListener("load", draw); addEventListener("resize", draw);
-document.getElementById("board").addEventListener("scroll", draw);
+// Opening "more quotas" or wrapping cards moves the nodes, so redraw on any size change.
+document.addEventListener("toggle", draw, true);
+if (window.ResizeObserver) new ResizeObserver(draw).observe(document.getElementById("board"));
 </script>
 </body>
 </html>

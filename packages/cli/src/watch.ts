@@ -26,7 +26,8 @@ const KEEP_DAYS = 35;
 const usagePath = (cwd: string) => join(stateDir(cwd), "usage.jsonl");
 const alertsPath = (cwd: string) => join(stateDir(cwd), "alerts.json");
 
-function readHistory(cwd: string, now: Date): UsageRecord[] {
+/** Recent readings from .freeweave/usage.jsonl (written by watch), for trend forecasts. */
+export function readHistory(cwd: string, now: Date): UsageRecord[] {
   const p = usagePath(cwd);
   if (!existsSync(p)) return [];
   const cutoff = now.getTime() - KEEP_DAYS * 86_400_000;
