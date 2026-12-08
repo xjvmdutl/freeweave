@@ -47,12 +47,15 @@ export interface BackendGuess extends Guess {
   mongoEnvKey: string;
   /** It uses the QStash SDK (@upstash/qstash, or qstash on PyPI). */
   usesQStash?: boolean;
+  /** Its Redis client: "tcp" (ioredis, node-redis, redis-py) reads a redis(s):// URL, "rest" (Upstash SDK) a REST URL and token. */
+  redisClient?: "tcp" | "rest";
+  redisEnvKey: string;
   /** It depends on an OpenTelemetry SDK or OTLP exporter. */
   exportsOtlp?: boolean;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
-  engine: "postgres" | "sqlite" | "mongodb" | "mysql";
+  engine: "postgres" | "sqlite" | "mongodb" | "mysql" | "redis";
   /** Prisma reads the URL, which wants its own TLS parameter (`sslaccept`) for MySQL. */
   prisma?: boolean;
 }
@@ -128,6 +131,7 @@ function pythonBackendOf(p: PackageInfo): BackendGuess | null {
     path: p.dir === "." ? undefined : `./${p.dir}`,
     dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
     mongoEnvKey: pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+    redisEnvKey: pick(p.envKeys, /^(REDIS|CACHE|KV)_?URL$/, "REDIS_URL"),
     comment: `Python backend in ${p.dir} (${framework})`,
   };
 }
@@ -149,6 +153,7 @@ function backendOf(p: PackageInfo): BackendGuess | null {
     main: mainFile ? at(mainFile) : undefined,
     dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
     mongoEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+    redisEnvKey: pick(p.envKeys, /^(REDIS|CACHE|KV)_?URL$/, "REDIS_URL"),
     comment: `${runtime === "node-edge" ? "edge" : "Node"} backend in ${p.dir} (${why})`,
   };
 }
@@ -179,6 +184,18 @@ function databaseOf(p: PackageInfo, notes: string[]): DatabaseGuess | null {
     return { layer: "database", engine: "sqlite", comment: `SQLite (${wranglerD1 ? "D1 in wrangler config" : declared ? `${prisma ? "Prisma" : "Drizzle"} sqlite` : "sqlite driver"} in ${p.dir})` };
   }
   return null;
+}
+
+/** Redis clients, npm and PyPI. A cache next to the main database, so it is its own component. */
+const REDIS_TCP = ["ioredis", "redis"];
+const REDIS_REST = ["@upstash/redis", "upstash-redis"];
+
+function cacheOf(p: PackageInfo): { guess: DatabaseGuess; client: "tcp" | "rest" } | null {
+  const rest = REDIS_REST.find((d) => p.deps.has(d));
+  const tcp = REDIS_TCP.find((d) => p.deps.has(d));
+  const dep = rest ?? tcp;
+  if (!dep) return null;
+  return { guess: { layer: "database", engine: "redis", comment: `Redis (${dep} in ${p.dir})` }, client: rest ? "rest" : "tcp" };
 }
 
 function storageOf(p: PackageInfo): StorageGuess | null {
@@ -231,6 +248,7 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   let storage: StorageGuess | null = null;
   let queue: QueueGuess | null = null;
   let obs: ObservabilityGuess | null = null;
+  let cache: DatabaseGuess | null = null;
   // A root package.json that only holds workspaces is not an app (a root Python project is).
   const apps = packages.length > 1 ? packages.filter((p) => p.dir !== "." || p.python) : packages;
   for (const p of apps) {
@@ -250,6 +268,12 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
       if (b && otel) b.exportsOtlp = true;
       if (otel) obs ??= { layer: "observability", comment: `logs, metrics and traces over OTLP (${otel} in ${p.dir})` };
     }
+    const redis = cacheOf(p);
+    if (redis) {
+      cache ??= redis.guess;
+      const b = backs.find((x) => x.dir === p.dir);
+      if (b) b.redisClient = redis.client;
+    }
     db ??= databaseOf(p, notes);
     storage ??= storageOf(p);
   }
@@ -260,12 +284,16 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   for (const b of backs) components[name("api", backs, b)] = b;
   for (const f of fronts) components[name("web", fronts, f)] = f;
   if (db) components.db = db;
+  if (cache) components.cache = cache;
   if (storage) components.files = storage;
   if (queue) components.jobs = queue;
   if (obs) components.obs = obs;
   if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue or telemetry. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
   if (backs.some((b) => !b.main && b.runtime !== "python")) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
+  if (backs.some((b) => b.runtime === "node-edge" && b.redisClient === "tcp")) {
+    notes.push("A Worker can't open Redis TCP connections (ioredis, redis): use @upstash/redis there, then wire UPSTASH_REDIS_REST_URL and _TOKEN from ${cache.url} and ${cache.token}.");
+  }
   if (backs.some((b) => b.runtime === "python")) notes.push("Python backends deploy on Render, which builds from Git: set `repo:` on them. A Django app also needs `start:` unless it lists gunicorn.");
 
   const root = packages.find((p) => p.dir === ".");
@@ -315,6 +343,8 @@ export function renderDraft(d: Draft): string {
         else if (c.runtime === "python") env.push(`      ${c.dbEnvKey}: \${db.url}  # TLS is required; SQLAlchemy wants mysql+pymysql:// and ssl in connect_args`);
         else env.push(`      ${c.dbEnvKey}: \${db.url}  # TLS is required (mysql2 reads ssl from the URL)`);
       }
+      if (c.redisClient === "tcp" && d.components.cache) env.push(`      ${c.redisEnvKey}: \${cache.redisUrl}  # rediss:// (TLS), password included`);
+      if (c.redisClient === "rest" && d.components.cache) env.push("      UPSTASH_REDIS_REST_URL: ${cache.url}", "      UPSTASH_REDIS_REST_TOKEN: ${cache.token}");
       if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
       if (c.usesQStash && d.components.jobs) {
         env.push(
@@ -328,7 +358,7 @@ export function renderDraft(d: Draft): string {
       if (env.length > 0) lines.push("    env:", ...env);
       if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
-      lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
+      lines.push(`    engine: ${c.engine}`, `    expectedSizeMB: ${c.engine === "redis" ? 10 : 100}  # a guess: set what you expect after a few months`);
     } else if (c.layer === "queue" && c.qstash) {
       lines.push("    pin: upstash  # QStash", "    expectedMessagesPerDay: 100  # a guess: the free plan allows 1,000 deliveries a day, retries included");
     } else if (c.layer === "queue") {
