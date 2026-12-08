@@ -55,6 +55,12 @@ export interface AdapterMeta {
   engines?: string[];
   /** Region ids such as "ap-northeast", or "global-edge". */
   regions: string[];
+  /**
+   * How queues reach their consumer (queue layer only). "consumer" (default): the provider invokes a
+   * consumer on its own platform, which a backend declares with `consumes`. "url": each message is sent
+   * to an HTTPS URL the producer names (Upstash QStash), so there is no `consumes` link.
+   */
+  queueDelivery?: "consumer" | "url";
   quotas: QuotaDef[];
   /** false until someone checks the numbers against the provider's pricing page. */
   limitsVerified: boolean;

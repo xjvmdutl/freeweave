@@ -5,7 +5,7 @@ name: API contract
 # optional: a missing secret skips that adapter's tests. Set the repository variable
 # FREEWEAVE_CONTRACT_WRITE=1 to also create and delete throwaway resources
 # (Cloudflare D1 + R2, a Neon project, a Turso database, an Upstash Redis database: its account must
-# have none, since the free plan allows one; an Atlas Free cluster: its organization must have none; a Grafana Cloud access policy and token, on the
+# have none, since the free plan allows one, and a QStash queue: QStash must be opened once; an Atlas Free cluster: its organization must have none; a Grafana Cloud access policy and token, on the
 # org's one stack, which is created and deleted only if the org has none; an empty B2 bucket and its key); Supabase, Vercel and Render stay read-only.
 on:
   schedule:

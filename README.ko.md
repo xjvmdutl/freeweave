@@ -71,7 +71,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | MongoDB Atlas | ✓ | 조직의 Free 클러스터 수, 일시정지 여부 | MongoDB Free(M0) 클러스터 (조직당 1개) |
 | Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js·Python 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
-| Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도) |
+| Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭, QStash 큐 수 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도), QStash 큐 (URL로 전달, 하루 1,000번) |
 | Grafana Cloud | ✓ | 스택 수, active series, 이번 달 로그·트레이스 수집량, 청구 여부 | OTLP 엔드포인트용 Free 스택과 쓰기 전용 토큰 (조직당 스택 1개) |
 | Backblaze B2 | ✓ | 공개 사용량 API 없음 | 비공개 버킷과 그 버킷 전용 애플리케이션 키 (S3 호환, 10 GB 무료, 카드 불필요) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |

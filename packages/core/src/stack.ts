@@ -149,7 +149,8 @@ export const OPS_PER_MESSAGE = 3;
 /**
  * Expected quota consumption for a component, keyed by quota key.
  * Size hints map onto the conventional keys `storageMB` / `storageGB`, and a queue's
- * message count onto `queueOps` (write + read + delete per message under 64 KB), and an observability
+ * message count onto `queueOps` (write + read + delete per message under 64 KB) and `queueMessages`
+ * (providers that bill per delivered message), and an observability
  * component's volumes onto `logsGB` / `tracesGB` / `activeSeries`.
  */
 export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
@@ -162,6 +163,7 @@ export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   }
   if (spec.layer === "queue" && spec.expectedMessagesPerDay > 0) {
     usage.queueOps = (usage.queueOps ?? 0) + OPS_PER_MESSAGE * spec.expectedMessagesPerDay;
+    usage.queueMessages = (usage.queueMessages ?? 0) + spec.expectedMessagesPerDay;
   }
   if (spec.layer === "observability") {
     if (spec.expectedLogsGBPerMonth > 0) usage.logsGB = (usage.logsGB ?? 0) + spec.expectedLogsGBPerMonth;

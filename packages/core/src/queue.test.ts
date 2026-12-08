@@ -47,7 +47,7 @@ describe("queue layer", () => {
     expect(s.components.jobs).toMatchObject({ layer: "queue", expectedMessagesPerDay: 1000 });
     expect(s.components.worker).toMatchObject({ layer: "backend", consumes: ["jobs"] });
     expect(s.components.api).toMatchObject({ consumes: [] });
-    expect(expectedUsageOf(s.components.jobs!)).toEqual({ queueOps: 3000 });
+    expect(expectedUsageOf(s.components.jobs!)).toEqual({ queueOps: 3000, queueMessages: 1000 });
   });
 
   it("makes producers and consumers depend on the queue", () => {
@@ -70,6 +70,20 @@ describe("queue layer", () => {
     expect(res.placements.find((p) => p.component === "worker")!.rejected).toContainEqual({ provider: "other", reason: "consumes jobs, which is on Edge Co" });
     // Queues are placed before backends.
     expect(res.placements.map((p) => p.component).indexOf("jobs")).toBeLessThan(res.placements.map((p) => p.component).indexOf("worker"));
+  });
+
+  it("keeps a consumed queue off providers that deliver to URLs, but lets them take one nobody consumes", () => {
+    const urlQ: AdapterMeta = { ...edgeQ, id: "pushq", network: "pushnet", layers: ["queue"], queueDelivery: "url", quotas: [{ key: "queueMessages", unit: "messages", period: "day", limit: 1000, layers: ["queue"] }] };
+    const adapters = [urlQ, edgeQ, other];
+    const reg = new Set(adapters.map((m) => m.id));
+    const consumed = plan({ stack: parseStack(yaml()), adapters, registered: reg });
+    expect(consumed.placements.find((p) => p.component === "jobs")!.provider).toBe("edge");
+    expect(consumed.placements.find((p) => p.component === "jobs")!.rejected).toContainEqual({
+      provider: "pushq",
+      reason: "delivers messages to a URL, so worker can't consume jobs with consumes (send to its URL instead)",
+    });
+    const free = plan({ stack: parseStack(yaml().replace("consumes: [jobs]", "consumes: []")), adapters: [urlQ, other], registered: new Set(["pushq", "other"]) });
+    expect(free.placements.find((p) => p.component === "jobs")!.provider).toBe("pushq");
   });
 
   it("never marks a consumer for automatic relocation", () => {

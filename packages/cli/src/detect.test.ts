@@ -91,6 +91,17 @@ describe("freeweave detect", () => {
     expect(stack.components.obs).toMatchObject({ layer: "observability" });
   });
 
+  it("drafts a QStash queue on Upstash for the QStash SDK and wires its env", () => {
+    pkg(".", { name: "todo", dependencies: { express: "5", "@upstash/qstash": "2" } });
+    write("src/index.ts", "");
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components.jobs).toMatchObject({ layer: "queue", pin: "upstash", expectedMessagesPerDay: 100 });
+    expect(stack.components.api).toMatchObject({
+      env: { QSTASH_URL: "${jobs.url}", QSTASH_TOKEN: "${jobs.token}", QSTASH_CURRENT_SIGNING_KEY: "${jobs.currentSigningKey}", QSTASH_NEXT_SIGNING_KEY: "${jobs.nextSigningKey}" },
+    });
+    expect(stack.components.api).toMatchObject({ consumes: [] });
+  });
+
   it("drafts an observability component for an OpenTelemetry exporter and wires the OTLP env", () => {
     pkg(".", { name: "todo", dependencies: { express: "5", "@opentelemetry/sdk-node": "0.57", "@opentelemetry/exporter-trace-otlp-http": "0.57" } });
     write("src/index.ts", "");

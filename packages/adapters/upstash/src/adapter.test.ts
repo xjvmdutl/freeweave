@@ -1,6 +1,6 @@
 import type { FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
-import { createUpstashAdapter, parseUpstashToken, upstashRegion } from "./adapter.js";
+import { createUpstashAdapter, parseUpstashToken, pickQStash, qstashUrl, queueNameFor, upstashRegion, type QStashUser } from "./adapter.js";
 
 type Route = (method: string, url: string, body: unknown) => { status?: number; json: unknown } | undefined;
 
@@ -72,6 +72,7 @@ describe("upstash quota", () => {
       { key: "storageMB", used: 3.4, limit: 250 },
       { key: "commands", used: 12_345, limit: 500_000, resetsAt: "2027-01-01T00:00:00.000Z" },
       { key: "bandwidthGB", used: 2.5, limit: 10, resetsAt: "2027-01-01T00:00:00.000Z" },
+      { key: "queues", used: 0, limit: 10 },
     ]);
     expect(snap.confidence).toBe("official");
     expect(snap.warnings).toEqual([]);
@@ -80,7 +81,7 @@ describe("upstash quota", () => {
   it("reports zero usage on an account with no database", async () => {
     const { fetch } = fake((_m, url) => (url.endsWith("/redis/databases") ? { json: null } : undefined));
     const snap = await createUpstashAdapter({ fetch }).quota(cred);
-    expect(snap.usages.map((u) => u.used)).toEqual([0, 0, 0, 0]);
+    expect(snap.usages.map((u) => u.used)).toEqual([0, 0, 0, 0, 0]);
   });
 
   it("warns about a paid database and about stats it can't read", async () => {
@@ -212,5 +213,99 @@ describe("upstashRegion", () => {
       "us-west-2",
       "us-east-1",
     ]);
+  });
+});
+
+const qUser = (extra: Partial<QStashUser> = {}): QStashUser => ({ id: "qu-1", token: "qstash-tok", region: "eu-central-1", type: "free", active: true, ...extra });
+
+describe("QStash helpers", () => {
+  it("picks the account's QStash region nearest the hint", () => {
+    const eu = qUser();
+    const us = qUser({ id: "qu-2", region: "us-east-1" });
+    expect(pickQStash([eu, us], "us-west")).toBe(us);
+    expect(pickQStash([eu, us], "ap-northeast")).toBe(eu);
+    expect(pickQStash([us], "eu-central")).toBe(us);
+    expect(pickQStash([qUser({ active: false })])).toBeUndefined();
+  });
+
+  it("builds the regional API host and queue names", () => {
+    expect(qstashUrl("us-east-1")).toBe("https://qstash-us-east-1.upstash.io");
+    expect(qstashUrl(undefined)).toBe("https://qstash-eu-central-1.upstash.io");
+    expect(queueNameFor("Shop.Jobs")).toBe("shop-jobs");
+  });
+});
+
+describe("QStash queues", () => {
+  const queueInput = (logs: string[] = []) =>
+    ({
+      project: "p",
+      component: "jobs",
+      spec: { layer: "queue", expectedMessagesPerDay: 100, env: {} },
+      resourceName: "p-jobs",
+      env: {},
+      secretEnvKeys: [],
+      dependencies: [],
+      regionHint: "ap-northeast",
+      baseDir: ".",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: (m: string) => logs.push(m),
+    }) as never;
+  const Q = "https://qstash-eu-central-1.upstash.io";
+
+  it("creates a queue on the account's free QStash and returns its token and signing keys", async () => {
+    const { fetch, calls, bodies, auth } = fake((m, url) => {
+      if (url.endsWith("/qstash/users")) return { json: [qUser()] };
+      if (m === "GET" && url === `${Q}/v2/queues`) return { json: [{ name: "other" }] };
+      if (m === "POST" && url === `${Q}/v2/queues`) return { json: undefined };
+      if (url === `${Q}/v2/keys`) return { json: { current: "sig_cur", next: "sig_next" } };
+      return undefined;
+    });
+    const res = await createUpstashAdapter({ fetch }).deploy(queueInput(), cred);
+    expect(calls).toEqual(["GET /qstash/users", `GET ${Q}/v2/queues`, `POST ${Q}/v2/queues`, `GET ${Q}/v2/keys`]);
+    expect(bodies).toEqual([{ queueName: "p-jobs", parallelism: 1, paused: false }]);
+    expect(auth[1]).toBe("Bearer qstash-tok");
+    expect(res).toEqual({
+      resourceId: "qstash/qu-1/p-jobs",
+      outputs: { name: "p-jobs", url: Q, enqueueUrl: `${Q}/v2/enqueue/p-jobs/`, region: "eu-central-1" },
+      secrets: { token: "qstash-tok", currentSigningKey: "sig_cur", nextSigningKey: "sig_next" },
+    });
+  });
+
+  it("refuses when QStash isn't set up, isn't free, or has no queue left", async () => {
+    const none = fake((_m, url) => (url.endsWith("/qstash/users") ? { json: [] } : undefined));
+    await expect(createUpstashAdapter({ fetch: none.fetch }).deploy(queueInput(), cred)).rejects.toThrow(/open QStash once/);
+    const paid = fake((_m, url) => (url.endsWith("/qstash/users") ? { json: [qUser({ type: "paid" })] } : undefined));
+    await expect(createUpstashAdapter({ fetch: paid.fetch }).deploy(queueInput(), cred)).rejects.toThrow(/paid plan/);
+    const full = fake((m, url) => {
+      if (url.endsWith("/qstash/users")) return { json: [qUser()] };
+      if (m === "GET" && url === `${Q}/v2/queues`) return { json: Array.from({ length: 10 }, (_, i) => ({ name: `q${i}` })) };
+      return undefined;
+    });
+    await expect(createUpstashAdapter({ fetch: full.fetch }).deploy(queueInput(), cred)).rejects.toThrow(/allows 10 queues/);
+    expect(full.calls).not.toContain(`POST ${Q}/v2/queues`);
+  });
+
+  it("counts queues in quota", async () => {
+    const { fetch } = fake((_m, url) => {
+      if (url.endsWith("/redis/databases")) return { json: [] };
+      if (url.endsWith("/qstash/users")) return { json: [qUser()] };
+      if (url === `${Q}/v2/queues`) return { json: [{ name: "a" }, { name: "b" }] };
+      return undefined;
+    });
+    const snap = await createUpstashAdapter({ fetch }).quota(cred);
+    expect(snap.usages.find((u) => u.key === "queues")).toEqual({ key: "queues", used: 2, limit: 10 });
+    expect(snap.warnings).toEqual([]);
+  });
+
+  it("deletes the queue, and treats a missing queue or QStash as gone", async () => {
+    const ok = fake((m, url) => (url.endsWith("/qstash/users") ? { json: [qUser()] } : m === "DELETE" ? { json: undefined } : undefined));
+    await createUpstashAdapter({ fetch: ok.fetch }).destroy({ resourceId: "qstash/qu-1/p-jobs", layer: "queue" }, cred);
+    expect(ok.calls).toEqual(["GET /qstash/users", `DELETE ${Q}/v2/queues/p-jobs`]);
+    const gone = fake((_m, url) => (url.endsWith("/qstash/users") ? { json: [qUser()] } : undefined));
+    await expect(createUpstashAdapter({ fetch: gone.fetch }).destroy({ resourceId: "qstash/qu-1/p-jobs", layer: "queue" }, cred)).resolves.toBeUndefined();
+    const noUser = fake((_m, url) => (url.endsWith("/qstash/users") ? { json: [] } : undefined));
+    await createUpstashAdapter({ fetch: noUser.fetch }).destroy({ resourceId: "qstash/qu-1/p-jobs", layer: "queue" }, cred);
+    expect(noUser.calls).toEqual(["GET /qstash/users"]);
   });
 });

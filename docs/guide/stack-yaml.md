@@ -69,7 +69,7 @@ secrets; a frontend that would receive one is refused, because a frontend's env 
 ## Background jobs with a `queue`
 
 A `queue` component is a message queue for work that shouldn't hold up a request: emails, webhooks, resizing images.
-Today only Cloudflare offers it (Cloudflare Queues on the Workers Free plan).
+Cloudflare Queues (Workers Free plan) and Upstash QStash (below) offer it.
 
 ```yaml
 api:
@@ -100,6 +100,32 @@ jobs:
 
 The free plan keeps a message 24 hours and allows 10,000 operations a day across all queues; the
 [Cloudflare page](/adapters/cloudflare) has the details.
+
+### Queues that call a URL: Upstash QStash
+
+On Upstash a queue is a [QStash](https://upstash.com/docs/qstash) queue. QStash doesn't run a consumer: each message
+names an HTTPS URL, and QStash POSTs it there, retrying on failure. So any backend, on any cloud, can receive messages,
+but nothing uses `consumes` (a queue that a backend `consumes` never lands on Upstash).
+
+```yaml
+api:
+  layer: backend
+  runtime: node
+  env:
+    QSTASH_URL: ${jobs.url}
+    QSTASH_TOKEN: ${jobs.token}
+    QSTASH_CURRENT_SIGNING_KEY: ${jobs.currentSigningKey}   # verify that a delivery came from QStash
+    QSTASH_NEXT_SIGNING_KEY: ${jobs.nextSigningKey}
+jobs:
+  layer: queue
+  pin: upstash
+  expectedMessagesPerDay: 100
+```
+
+Send with `@upstash/qstash`: `client.queue({ queueName: "<jobs.name>" }).enqueueJSON({ url, body })`, or POST to
+`${jobs.enqueueUrl}<destination URL>` with `Authorization: Bearer <token>`. The free plan allows 1,000 deliveries a
+day (each retry counts), 10 queues, and 1 MB a message. Open QStash once in the Upstash console before `up`; `token`
+is the account's QStash token, not one limited to the queue.
 
 ## Logs, metrics and traces with `observability`
 
