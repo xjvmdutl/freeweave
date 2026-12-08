@@ -8,7 +8,7 @@ import { loadUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
-import { deployedMap, loadState, saveState } from "./state.js";
+import { deployedMap, loadState, projectMismatch, saveState } from "./state.js";
 import { collectSnapshots } from "./status.js";
 
 export interface UpDeps {
@@ -60,6 +60,11 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   const registered = new Set(Object.keys(state.accounts));
   if (registered.size === 0) {
     error("No providers registered. Use `freeweave keys add <provider>`.");
+    return 1;
+  }
+  const mismatch = projectMismatch(state, stack.project);
+  if (mismatch) {
+    error(mismatch);
     return 1;
   }
   const moving = Object.keys(state.relocations);
@@ -154,6 +159,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
         storedSecrets = true;
       }
       state.resources[c] = record;
+      state.project = stack.project;
       saveState(deps.cwd, state);
     },
     baseDir,

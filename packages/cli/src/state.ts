@@ -8,6 +8,12 @@ import type { RelocationRecord, RelocationRun, ResourceRecord } from "@freeweave
  */
 export interface State {
   tosAcceptedAt: string | null;
+  /**
+   * The stack project whose resources this directory's state records, set by the first `up`. State
+   * belongs to the directory, so a second project here would share it, and its `down` would delete
+   * the first project's resources too.
+   */
+  project?: string | null;
   /** provider → account id (one account per provider). */
   accounts: Record<string, string>;
   /** component → what `up` deployed (public outputs only). */
@@ -31,6 +37,16 @@ export function loadState(cwd: string): State {
 export function saveState(cwd: string, state: State): void {
   mkdirSync(stateDir(cwd), { recursive: true });
   writeFileSync(statePath(cwd), JSON.stringify(state, null, 2) + "\n");
+}
+
+/**
+ * Why `project` can't use this directory's state, or null if it can: another project's resources are
+ * recorded here. A state with no resources is free, whatever project it last held.
+ */
+export function projectMismatch(state: State, project: string): string | null {
+  const other = state.project;
+  if (!other || other === project || Object.keys(state.resources).length === 0) return null;
+  return `This directory's state (.freeweave/state.json) belongs to project ${other}, not ${project}: run ${project} from its own directory, or \`freeweave down\` ${other} first.`;
 }
 
 /** component → provider it is deployed on, for the planner. */

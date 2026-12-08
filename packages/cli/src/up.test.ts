@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
@@ -84,6 +84,16 @@ describe("up", () => {
     expect(state.resources.db).toMatchObject({ provider: "pg", resourceId: "pg-1", outputs: { host: "h" } });
     expect(JSON.stringify(state)).not.toContain("pw@");
     expect(JSON.parse((await store.get(secretKey("demo", "db")))!)).toEqual({ url: "postgres://u:pw@h/db" });
+  });
+
+  it("records its project, and refuses another project in the same directory", async () => {
+    expect(await run(["--yes"])).toBe(0);
+    expect(loadState(cwd).project).toBe("demo");
+    writeFileSync(join(cwd, "b.yaml"), readFileSync(join(cwd, "stack.yaml"), "utf8").replace("project: demo", "project: second"));
+    const a = adapters();
+    expect(await run(["-f", "b.yaml", "--yes"], a)).toBe(1);
+    expect(out.at(-1)).toMatch(/belongs to project demo, not second/);
+    expect(a.deployed).toEqual([]);
   });
 
   it("reuses the database on the second run and skips code that hasn't changed", async () => {

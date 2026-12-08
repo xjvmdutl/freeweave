@@ -112,4 +112,28 @@ describe("down", () => {
     expect(await run([])).toBe(1);
     expect(out.at(-1)).toMatch(/Not interactive/);
   });
+
+  it("refuses another project's state and deletes nothing", async () => {
+    saveState(cwd, { ...loadState(cwd), project: "other" });
+    const a = adapters();
+    expect(await run(["--yes", "--delete-data"], a)).toBe(1);
+    expect(out.at(-1)).toMatch(/belongs to project other, not demo/);
+    expect(a.deleted).toEqual([]);
+  });
+
+  it("names deployed components that aren't in the stack file any more", async () => {
+    const st = loadState(cwd);
+    st.resources.cache = { provider: "pg", layer: "database", resourceId: "pg-2", outputs: {}, at: "x" };
+    saveState(cwd, st);
+    expect(await run(["--yes", "--delete-data"])).toBe(0);
+    expect(out.join("\n")).toMatch(/Not in stack\.yaml any more, deleted too: cache/);
+  });
+
+  it("frees the directory for another project once everything is deleted", async () => {
+    saveState(cwd, { ...loadState(cwd), project: "demo" });
+    expect(await run(["api", "--yes"])).toBe(0);
+    expect(loadState(cwd).project).toBe("demo");
+    expect(await run(["--yes", "--delete-data"])).toBe(0);
+    expect(loadState(cwd).project).toBeNull();
+  });
 });

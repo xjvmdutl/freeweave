@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { parseStack, planDestroy, type ProviderAdapter } from "@freeweave/core";
 import { table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
-import { loadState, saveState } from "./state.js";
+import { loadState, projectMismatch, saveState } from "./state.js";
 import { secretKey } from "./up.js";
 
 export interface DownDeps {
@@ -41,6 +41,11 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
 
   const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
   const state = loadState(deps.cwd);
+  const mismatch = projectMismatch(state, stack.project);
+  if (mismatch) {
+    error(mismatch);
+    return 1;
+  }
   const moving = Object.keys(state.relocations);
   if (moving.length) {
     error(`A relocation is under way (${moving.join(", ")}): it holds a second copy. Run \`freeweave relocate ${moving[0]} --finish\` or \`--rollback\` first.`);
@@ -65,6 +70,8 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
   for (const t of targets) {
     if (t.dependents.length) log(`! ${t.dependents.join(", ")} still use ${t.component} and will break.`);
   }
+  const gone = targets.filter((t) => !(t.component in stack.components)).map((t) => t.component);
+  if (gone.length) log(`! Not in ${values.file} any more, deleted too: ${gone.join(", ")}. If they belong to another stack, stop here.`);
 
   // Tokens for every provider first, so nothing is half-deleted for want of a key.
   const creds = new Map<string, { provider: string; token: string; accountId?: string }>();
@@ -113,6 +120,7 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
       return 1;
     }
     delete state.resources[t.component];
+    if (Object.keys(state.resources).length === 0) state.project = null;
     saveState(deps.cwd, state);
     await deps.store.delete(secretKey(stack.project, t.component)).catch(() => false);
     log(`✓ ${t.component} deleted`);
