@@ -35,6 +35,7 @@ const QUOTA_LABEL: Record<string, string> = {
   activeSeries: "Active metric series",
   logsGB: "Logs GB / month",
   tracesGB: "Traces GB / month",
+  buckets: "Buckets",
 };
 
 /** "storageMB[my-db]" → "my-db · Database storage (MB)". */

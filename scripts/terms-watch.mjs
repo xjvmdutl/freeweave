@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { parseArgs } from "node:util";
 import { changeIssue, runTermsWatch } from "../packages/core/dist/index.js";
 import { meta as atlas } from "../packages/adapters/atlas/dist/index.js";
+import { meta as b2 } from "../packages/adapters/b2/dist/index.js";
 import { meta as cloudflare } from "../packages/adapters/cloudflare/dist/index.js";
 import { meta as grafana } from "../packages/adapters/grafana/dist/index.js";
 import { meta as neon } from "../packages/adapters/neon/dist/index.js";
@@ -63,7 +64,7 @@ async function report(meta, changes) {
 }
 
 const previous = existsSync(values.snapshot) ? JSON.parse(readFileSync(values.snapshot, "utf8")) : {};
-const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, vercel], previous, fetchPage, report });
+const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, b2, vercel], previous, fetchPage, report });
 writeFileSync(values.out, JSON.stringify(result.next, null, 2) + "\n");
 
 const rows = result.pages.map((p) => `| ${p.provider} | ${p.kind} | ${p.url} | ${p.status}${p.detail ? ` (${p.detail})` : ""} |`);

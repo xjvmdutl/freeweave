@@ -17,8 +17,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, SQLite, MongoDB, Redis), storage, queues,
 > Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
-> All nine adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash and Grafana Cloud read live usage, Render's is
-> estimated (Vercel and Render have no usage API).
+> All ten adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash and Grafana Cloud read live usage, Render's is
+> estimated (Vercel, Render and Backblaze B2 have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -81,6 +81,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
 | Upstash | `EMAIL:API_KEY`: account email and a Developer API key (Console → Account → Developer API; Read Only is enough to read, Read/Write to deploy) | Databases, storage, commands and bandwidth this month |
 | Grafana Cloud | `ORG_SLUG:glc_…`: a Cloud Access Policy token for the organization (*orgs:read*, *stacks:read*, *org-billing-info:read* to read; plus *stacks:write*, *stacks:delete*, *accesspolicies:read/write/delete* to deploy) | Stacks, active metric series, logs and traces ingested this month, and anything billed |
+| Backblaze B2 | `KEY_ID:APPLICATION_KEY`: an application key for all buckets (*listBuckets*, *writeBuckets*, *deleteBuckets*, *listKeys*, *writeKeys*, *deleteKeys*), or the master key | Account only — B2 publishes no usage API |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 
@@ -133,6 +134,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
 | Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue | `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) |
 | Grafana Cloud | observability → the organization's one Free stack (created near `regionHint` if there is none), an access policy limited to that stack with only *metrics/logs/traces:write*, and its token. `down` deletes the token and policy, and the stack only if `up` created it. Never adds billing or changes the plan | `otlpUrl`, `stack`, `grafanaUrl`, `instanceId`, `region`, secret `token`, `otlpHeaders` (for `OTEL_EXPORTER_OTLP_HEADERS`) |
+| Backblaze B2 | storage → a private bucket (named `<project>-<component>-<random>`, since names are global) in the account's data region, and an application key that can only use that bucket. `down` deletes both, and refuses while the bucket still has files | `bucket`, `endpoint` (S3), `region`, `accessKeyId`, secret `secretAccessKey` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 
@@ -156,6 +158,9 @@ attached as its consumer (`queue()` handler). The deploy token needs *Queues: Ed
 An `observability` component becomes a Grafana Cloud Free stack (10,000 active series, 50 GB of logs and of traces
 a month). Point the OpenTelemetry SDK at it with `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}` and
 `OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`. See [stack.yaml](docs/guide/stack-yaml.md#logs-metrics-and-traces-with-observability).
+A `storage` component can also become a Backblaze B2 bucket (10 GB free, no payment method needed), for any S3 client:
+`AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`, `S3_ENDPOINT: ${files.endpoint}`.
+B2 has no usage API, so `status` can't show its usage.
 
 ## A real app on three clouds
 
