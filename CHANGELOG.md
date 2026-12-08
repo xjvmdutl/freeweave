@@ -8,6 +8,11 @@
   yarn; the `build` script runs after install; the `start` script, or `node <main>`, starts it). Redeploys update the
   commands. The app must listen on `process.env.PORT`.
 - `@freeweave/core`: `jsonClient` has `patch`.
+- Render deploys `runtime: python` backends on its native Python runtime. Without `build`/`start`, the commands come
+  from `path`: uv (`uv.lock`), Poetry (`poetry.lock`), pip (`requirements.txt`) or `pip install .`, and uvicorn for
+  FastAPI, gunicorn for Flask and Django (project from manage.py), otherwise `python <main>`, all on `0.0.0.0:$PORT`.
+- `detect` drafts FastAPI, Flask and Django backends from requirements.txt or pyproject.toml (with `path:` and a
+  `repo:` reminder for Render), and Postgres or MongoDB from Python drivers (psycopg, asyncpg, pymongo, motor…).
 - `observability` layer and Grafana Cloud adapter: an OTLP endpoint for logs, metrics and traces on Grafana Cloud Free
   (10,000 active series, 50 GB of logs and 50 GB of traces a month, 14-day retention, one stack per organization).
   The key is `ORG_SLUG:glc_…`, a Cloud Access Policy token. `up` reuses the org's stack or creates one near

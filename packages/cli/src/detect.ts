@@ -19,6 +19,8 @@ export interface PackageInfo {
   files: Record<string, string>;
   /** Keys from .env.example / .env.sample. */
   envKeys: string[];
+  /** A Python project (requirements.txt or pyproject.toml, no package.json); deps are normalised requirement names. */
+  python?: boolean;
 }
 
 type Guess = { comment: string };
@@ -33,7 +35,9 @@ export interface FrontendGuess extends Guess {
 export interface BackendGuess extends Guess {
   layer: "backend";
   dir: string;
-  runtime: "node-edge" | "node";
+  runtime: "node-edge" | "node" | "python";
+  /** Directory the provider builds in (Render's root directory), when it isn't the repo root. */
+  path?: string;
   main?: string;
   dbEnvKey: string;
   /** Its wrangler config declares a queue consumer. */
@@ -101,7 +105,29 @@ function wranglerMain(p: PackageInfo): string | undefined {
   return fromToml ?? fromJson;
 }
 
+const PY_FRAMEWORKS = ["fastapi", "flask", "django"];
+const PY_ENTRY_FILES = ["main.py", "app.py", "app/main.py", "src/main.py", "server.py"];
+
+function pythonBackendOf(p: PackageInfo): BackendGuess | null {
+  const framework = PY_FRAMEWORKS.find((f) => p.deps.has(f));
+  if (!framework) return null;
+  const at = (f: string) => (p.dir === "." ? `./${f}` : `./${p.dir}/${f}`);
+  // Django starts from <project>.wsgi, not a file; the others from their app module.
+  const mainFile = framework === "django" ? undefined : PY_ENTRY_FILES.find((f) => p.files[`exists:${f}`] !== undefined);
+  return {
+    layer: "backend",
+    dir: p.dir,
+    runtime: "python",
+    main: mainFile ? at(mainFile) : undefined,
+    path: p.dir === "." ? undefined : `./${p.dir}`,
+    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    mongoEnvKey: pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+    comment: `Python backend in ${p.dir} (${framework})`,
+  };
+}
+
 function backendOf(p: PackageInfo): BackendGuess | null {
+  if (p.python) return pythonBackendOf(p);
   const at = (f: string) => (p.dir === "." ? `./${f.replace(/^\.\//, "")}` : `./${p.dir}/${f.replace(/^\.\//, "")}`);
   const wrangler = wranglerMain(p);
   const edge = wrangler !== undefined || has(p, "wrangler", "hono", "itty-router", "@cloudflare/workers-types");
@@ -130,11 +156,13 @@ function databaseOf(p: PackageInfo, notes: string[]): DatabaseGuess | null {
     notes.push(`${p.dir}: ${prisma ? "Prisma" : "Drizzle"} is set to MySQL; no free MySQL adapter yet, so no database was drafted.`);
     return null;
   }
-  if (declared === "postgresql" || declared === "postgres" || has(p, "pg", "postgres", "@neondatabase/serverless", "@vercel/postgres")) {
-    return { layer: "database", engine: "postgres", comment: `Postgres (${declared ? `${prisma ? "Prisma" : "Drizzle"} ${declared}` : [...p.deps].filter((d) => ["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres"].includes(d)).join(", ")} in ${p.dir})` };
+  const PG = ["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres", "psycopg", "psycopg2", "psycopg2-binary", "asyncpg"];
+  const MONGO = ["mongodb", "mongoose", "pymongo", "motor", "beanie", "mongoengine"];
+  if (declared === "postgresql" || declared === "postgres" || has(p, ...PG)) {
+    return { layer: "database", engine: "postgres", comment: `Postgres (${declared ? `${prisma ? "Prisma" : "Drizzle"} ${declared}` : [...p.deps].filter((d) => PG.includes(d)).join(", ")} in ${p.dir})` };
   }
-  if (declared === "mongodb" || has(p, "mongodb", "mongoose")) {
-    return { layer: "database", engine: "mongodb", comment: `MongoDB (${declared ? "Prisma mongodb" : [...p.deps].filter((d) => ["mongodb", "mongoose"].includes(d)).join(", ")} in ${p.dir})` };
+  if (declared === "mongodb" || has(p, ...MONGO)) {
+    return { layer: "database", engine: "mongodb", comment: `MongoDB (${declared ? "Prisma mongodb" : [...p.deps].filter((d) => MONGO.includes(d)).join(", ")} in ${p.dir})` };
   }
   if (declared === "sqlite" || wranglerD1 || has(p, "better-sqlite3", "@libsql/client")) {
     return { layer: "database", engine: "sqlite", comment: `SQLite (${wranglerD1 ? "D1 in wrangler config" : declared ? `${prisma ? "Prisma" : "Drizzle"} sqlite` : "sqlite driver"} in ${p.dir})` };
@@ -159,9 +187,17 @@ function queuesOf(p: PackageInfo): { producer: boolean; consumer: boolean } {
   };
 }
 
-/** An OpenTelemetry SDK or OTLP exporter among the dependencies, by name. */
+/** An OpenTelemetry SDK or OTLP exporter among the dependencies (npm or Python), by name. */
 function otlpOf(p: PackageInfo): string | undefined {
-  return [...p.deps].find((d) => d === "@opentelemetry/sdk-node" || d === "@vercel/otel" || (d.startsWith("@opentelemetry/exporter-") && d.includes("otlp")));
+  return [...p.deps].find(
+    (d) =>
+      d === "@opentelemetry/sdk-node" ||
+      d === "@vercel/otel" ||
+      (d.startsWith("@opentelemetry/exporter-") && d.includes("otlp")) ||
+      // Python: opentelemetry-exporter-otlp(-proto-http|-grpc), or the distro that pulls it in.
+      d.startsWith("opentelemetry-exporter-otlp") ||
+      d === "opentelemetry-distro",
+  );
 }
 
 /** The env name a Prisma datasource reads its URL from (`url = env("NAME")`). */
@@ -184,8 +220,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   let storage: StorageGuess | null = null;
   let queue: QueueGuess | null = null;
   let obs: ObservabilityGuess | null = null;
-  // A root package that only holds workspaces is not an app.
-  const apps = packages.length > 1 ? packages.filter((p) => p.dir !== ".") : packages;
+  // A root package.json that only holds workspaces is not an app (a root Python project is).
+  const apps = packages.length > 1 ? packages.filter((p) => p.dir !== "." || p.python) : packages;
   for (const p of apps) {
     const f = frontendOf(p, notes);
     if (f) fronts.push(f);
@@ -215,7 +251,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   if (obs) components.obs = obs;
   if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue or telemetry. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
-  if (backs.some((b) => !b.main)) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
+  if (backs.some((b) => !b.main && b.runtime !== "python")) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
+  if (backs.some((b) => b.runtime === "python")) notes.push("Python backends deploy on Render, which builds from Git: set `repo:` on them. A Django app also needs `start:` unless it lists gunicorn.");
 
   const root = packages.find((p) => p.dir === ".");
   return { project: slug(root?.name ?? fallbackName), components, notes };
@@ -250,6 +287,10 @@ export function renderDraft(d: Draft): string {
     } else if (c.layer === "backend") {
       lines.push(`    runtime: ${c.runtime}`);
       if (c.main) lines.push(`    main: ${q(c.main)}`);
+      if (c.runtime === "python") {
+        if (c.path) lines.push(`    path: ${q(c.path)}  # Render builds and starts it in this directory`);
+        lines.push("    # repo: https://github.com/you/app  # Render builds Python from Git: set this before `freeweave up`");
+      }
       if (c.consumesQueue && d.components.jobs) lines.push("    consumes: [jobs]  # its queue() handler receives the messages");
       const dbc = d.components.db;
       const env: string[] = [];
@@ -293,10 +334,44 @@ function readSmallFile(path: string): string | null {
   }
 }
 
+/** Requirement names from requirements.txt or pyproject.toml, lower-case with `_`/`.` as `-` (extras dropped). */
+function pythonDeps(text: string): Set<string> {
+  const names = new Set<string>();
+  const matches = [...text.matchAll(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/gm), ...text.matchAll(/["']([A-Za-z0-9][A-Za-z0-9._-]*)/g)];
+  for (const m of matches) names.add(m[1]!.toLowerCase().replace(/[._]/g, "-"));
+  return names;
+}
+
+function envKeysIn(abs: string): string[] {
+  const keys: string[] = [];
+  for (const e of [".env.example", ".env.sample", ".dev.vars.example"]) {
+    for (const m of (readSmallFile(join(abs, e)) ?? "").matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=/gm)) keys.push(m[1]!);
+  }
+  return keys;
+}
+
+/** A directory with requirements.txt or pyproject.toml and no package.json. */
+function readPythonProject(root: string, dir: string): PackageInfo | null {
+  const abs = join(root, dir);
+  const requirements = readSmallFile(join(abs, "requirements.txt"));
+  const pyproject = readSmallFile(join(abs, "pyproject.toml"));
+  if (requirements === null && pyproject === null) return null;
+  const files: Record<string, string> = {};
+  for (const e of [...PY_ENTRY_FILES, "manage.py"]) if (existsSync(join(abs, e))) files[`exists:${e}`] = "";
+  return {
+    dir,
+    name: pyproject?.match(/^\s*name\s*=\s*["']([^"'\n]+)["']/m)?.[1],
+    deps: pythonDeps(`${requirements ?? ""}\n${pyproject ?? ""}`),
+    files,
+    envKeys: envKeysIn(abs),
+    python: true,
+  };
+}
+
 function readPackage(root: string, dir: string): PackageInfo | null {
   const abs = join(root, dir);
   const manifest = readSmallFile(join(abs, "package.json"));
-  if (manifest === null) return null;
+  if (manifest === null) return readPythonProject(root, dir);
   let pkg: { name?: string; main?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   try {
     pkg = JSON.parse(manifest);
@@ -312,10 +387,7 @@ function readPackage(root: string, dir: string): PackageInfo | null {
   read("prisma/schema.prisma");
   read("schema.prisma");
   for (const e of ENTRY_FILES) if (existsSync(join(abs, e))) files[`exists:${e}`] = "";
-  const envKeys: string[] = [];
-  for (const e of [".env.example", ".env.sample", ".dev.vars.example"]) {
-    for (const m of (readSmallFile(join(abs, e)) ?? "").matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=/gm)) envKeys.push(m[1]!);
-  }
+  const envKeys = envKeysIn(abs);
   return {
     dir,
     name: pkg.name,
@@ -326,7 +398,7 @@ function readPackage(root: string, dir: string): PackageInfo | null {
   };
 }
 
-/** The root package and every package.json up to two levels below it (apps/web, packages/api, server, ...). */
+/** The root package and every package.json (or Python project) up to two levels below it (apps/web, packages/api, server, ...). */
 export function scanRepo(root: string): PackageInfo[] {
   const out: PackageInfo[] = [];
   const rootPkg = readPackage(root, ".");

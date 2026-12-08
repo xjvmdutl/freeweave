@@ -10,6 +10,7 @@ import {
   type QuotaSnapshot,
 } from "@freeweave/core";
 import { meta } from "./meta.js";
+import { pythonCommands } from "./python.js";
 
 export const RENDER_API = "https://api.render.com/v1";
 const HOUR = 3_600_000;
@@ -137,14 +138,14 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
 
     /**
      * A free web service built by Render from spec.repo: from its Dockerfile (`runtime: docker`) or
-     * with Render's Node.js runtime and build/start commands (`runtime: node`). The first `up`
+     * with Render's Node.js or Python runtime and build/start commands (`runtime: node` / `python`). The first `up`
      * creates it; later ones replace its env (and commands) and start a new deploy. Waits until live.
      */
     async deploy(input, cred) {
       const spec = input.spec;
       if (spec.layer !== "backend") throw new NotImplementedError(meta.id, `deploy(${spec.layer})`);
-      if (spec.runtime !== "docker" && spec.runtime !== "node") {
-        throw new Error(`Render deploys runtime: docker or node backends; ${input.component} is ${spec.runtime}.`);
+      if (spec.runtime !== "docker" && spec.runtime !== "node" && spec.runtime !== "python") {
+        throw new Error(`Render deploys runtime: docker, node or python backends; ${input.component} is ${spec.runtime}.`);
       }
       if (!spec.repo) {
         throw new Error(`Set components.${input.component}.repo to the Git repository Render should build (e.g. https://github.com/you/app).`);
@@ -152,7 +153,8 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
       const client = api(cred);
       const ownerId = await ownerOf(cred);
       const envVars = Object.entries(input.env).map(([key, value]) => ({ key, value }));
-      const node = spec.runtime === "node" ? await nodeCommands(input) : undefined;
+      // A native runtime builds with commands instead of a Dockerfile.
+      const node = spec.runtime === "node" ? await nodeCommands(input) : spec.runtime === "python" ? await pythonCommands(input) : undefined;
 
       let service = (await servicesOf(cred, ownerId, input.resourceName)).find((s) => s.name === input.resourceName);
       if (service) {
@@ -173,7 +175,7 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
             autoDeployTrigger: "off",
             envVars,
             serviceDetails: {
-              runtime: node ? "node" : "docker",
+              runtime: node ? spec.runtime : "docker",
               plan: "free",
               region: renderRegion(input.regionHint),
               numInstances: 1,
@@ -193,7 +195,8 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
           throw e;
         }
         input.log(`Render service ${service.id} created in ${service.serviceDetails?.region ?? renderRegion(input.regionHint)} (free plan); building ${spec.repo}`);
-        if (node) input.log(`build: ${node.buildCommand} · start: ${node.startCommand} (the app must listen on process.env.PORT)`);
+        if (node) input.log(`build: ${node.buildCommand} · start: ${node.startCommand} (the app must listen on ${spec.runtime === "python" ? "0.0.0.0:$PORT" : "process.env.PORT"})`);
+        if (spec.runtime === "python") input.log("Python version: Render's default for new services, or .python-version at the repo root");
       }
 
       await waitLive(cred, service, input);
