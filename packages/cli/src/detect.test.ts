@@ -148,6 +148,20 @@ describe("freeweave detect", () => {
     expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.url}" } });
   });
 
+  it("drafts MySQL from mysql2 or a Prisma MySQL datasource and wires the right URL", () => {
+    pkg(".", { name: "todo", dependencies: { express: "5", mysql2: "3" } });
+    write("src/index.ts", "");
+    let stack = parseStack(detect(root).yaml);
+    expect(stack.components.db).toMatchObject({ layer: "database", engine: "mysql" });
+    expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.url}" } });
+
+    pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
+    write("prisma/schema.prisma", 'datasource db {\n  provider = "mysql"\n  url = env("DATABASE_URL")\n}\n');
+    stack = parseStack(detect(root).yaml);
+    expect(stack.components.db).toMatchObject({ engine: "mysql" });
+    expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.prismaUrl}" } });
+  });
+
   it("flags what a static deploy cannot do instead of guessing", () => {
     pkg(".", { name: "blog", dependencies: { next: "15", "drizzle-orm": "1" } });
     write("next.config.mjs", "export default {}");
@@ -155,7 +169,8 @@ describe("freeweave detect", () => {
 
     const { draft, yaml } = detect(root);
     expect(draft.notes.join("\n")).toMatch(/Next.js without `output: "export"`/);
-    expect(draft.notes.join("\n")).toMatch(/MySQL; no free MySQL adapter/);
+    expect(draft.notes.join("\n")).not.toMatch(/MySQL/);
+    expect(parseStack(yaml).components.db).toMatchObject({ layer: "database", engine: "mysql" });
     expect(yaml).toMatch(/# NOTE: .*Next\.js/);
     expect(parseStack(yaml).components.web).toMatchObject({ framework: "nextjs", dist: "./out" });
   });

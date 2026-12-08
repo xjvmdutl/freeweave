@@ -257,5 +257,44 @@
         "저장 10 GB까지 무료이고, 이그레스는 저장량의 3배까지 무료입니다. 결제 수단이 없는 계정에는 Backblaze가 공개하지 않은 일일 트랜잭션 한도가 있습니다(콘솔의 Caps & Alerts에서 확인). 사용량 API가 없어 `status`는 B2 사용량을 보여 주지 못하고, 계획은 `expectedSizeGB`를 씁니다. 카드를 등록했다면 Caps & Alerts에서 한도를 $0로 두어 과금되지 않게 하세요."
       ]
     }
+  },
+  "tidb": {
+    "token": {
+      "en": "An organization API key as `PUBLIC_KEY:PRIVATE_KEY` (TiDB Cloud console → Organization Settings → API Keys). Requests use HTTP Digest auth.",
+      "ko": "조직 API 키를 `PUBLIC_KEY:PRIVATE_KEY` 형태로 (TiDB Cloud 콘솔 → Organization Settings → API Keys). 요청은 HTTP Digest 인증을 씁니다."
+    },
+    "read": [
+      "Any role that can list the organization's projects and clusters"
+    ],
+    "deploy": [
+      "Organization Owner, or Project Owner of the default project (create and delete clusters)"
+    ],
+    "outputs": {
+      "database": [
+        "clusterId",
+        "host",
+        "port",
+        "user",
+        "database",
+        "region",
+        "url (secret)",
+        "prismaUrl (secret)",
+        "password (secret)"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `engine: mysql`. `up` creates a TiDB Cloud Starter cluster (MySQL-compatible) with no spending limit in the AWS region nearest `regionHint`, waits until it is ACTIVE, and sets a generated root password. The user is `<userPrefix>.root`; the database is `test`.",
+        "TLS is required. `url` carries mysql2's `ssl={\"rejectUnauthorized\":true}` (Drizzle, mysql2); `prismaUrl` carries `sslaccept=strict` for Prisma. Python drivers need TLS set in their own options.",
+        "Each organization gets five free Starter instances (5 GiB row storage, 5 GiB columnar storage and 50 million Request Units a month each). Past its quota a free instance refuses new connections until the month resets; it is never billed, because FreeWeave never sets a spending limit. `status` counts instances and warns about one that has a spending limit; the API returns no storage or RU usage.",
+        "Connections idle for 340 seconds on AWS are closed and transactions are limited to 30 minutes: set a connection lifetime of about 5 minutes in your pool."
+      ],
+      "ko": [
+        "`engine: mysql`로 지정합니다. `up`은 `regionHint`에 가까운 AWS 리전에 spending limit 없는 TiDB Cloud Starter 클러스터(MySQL 호환)를 만들고, ACTIVE가 될 때까지 기다린 뒤 생성한 root 비밀번호를 설정합니다. 사용자는 `<userPrefix>.root`, DB는 `test`입니다.",
+        "TLS가 필수입니다. `url`에는 mysql2용 `ssl={\"rejectUnauthorized\":true}`(Drizzle, mysql2), `prismaUrl`에는 Prisma용 `sslaccept=strict`가 붙어 있습니다. Python 드라이버는 각자의 옵션으로 TLS를 켜야 합니다.",
+        "조직마다 무료 Starter 인스턴스 5개를 줍니다(각각 한 달 row 스토리지 5 GiB, columnar 5 GiB, Request Unit 5천만). 한도를 넘은 무료 인스턴스는 그달이 끝날 때까지 새 연결을 거부하고, FreeWeave가 spending limit을 설정하지 않으므로 과금되지 않습니다. `status`는 인스턴스 수를 세고 spending limit이 있는 인스턴스를 경고합니다. API가 스토리지·RU 사용량은 주지 않습니다.",
+        "AWS에서는 340초 동안 쉬는 연결이 끊기고 트랜잭션은 30분까지입니다. 커넥션 풀의 연결 수명을 5분 정도로 두세요."
+      ]
+    }
   }
 }

@@ -53,7 +53,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
 | `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
-| `database` | `engine` (`postgres`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
+| `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
 | `observability` | `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth`, `expectedActiveSeries` (see below) |

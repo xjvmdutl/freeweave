@@ -3,6 +3,7 @@ import cloudflare from "@freeweave/adapter-cloudflare";
 import b2 from "@freeweave/adapter-b2";
 import grafana from "@freeweave/adapter-grafana";
 import neon from "@freeweave/adapter-neon";
+import tidb from "@freeweave/adapter-tidb";
 import supabase from "@freeweave/adapter-supabase";
 import render from "@freeweave/adapter-render";
 import turso from "@freeweave/adapter-turso";
@@ -11,4 +12,4 @@ import vercel from "@freeweave/adapter-vercel";
 import type { ProviderAdapter } from "@freeweave/core";
 
 /** Built-in adapters. Community adapters (freeweave-adapter-*) are added at startup by loadAdapters(). */
-export const builtInAdapters: readonly ProviderAdapter[] = [atlas, b2, cloudflare, grafana, neon, render, supabase, turso, upstash, vercel];
+export const builtInAdapters: readonly ProviderAdapter[] = [atlas, b2, cloudflare, grafana, neon, render, supabase, tidb, turso, upstash, vercel];

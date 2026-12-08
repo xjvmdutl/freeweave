@@ -52,7 +52,9 @@ export interface BackendGuess extends Guess {
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
-  engine: "postgres" | "sqlite" | "mongodb";
+  engine: "postgres" | "sqlite" | "mongodb" | "mysql";
+  /** Prisma reads the URL, which wants its own TLS parameter (`sslaccept`) for MySQL. */
+  prisma?: boolean;
 }
 export interface StorageGuess extends Guess {
   layer: "storage";
@@ -124,7 +126,7 @@ function pythonBackendOf(p: PackageInfo): BackendGuess | null {
     runtime: "python",
     main: mainFile ? at(mainFile) : undefined,
     path: p.dir === "." ? undefined : `./${p.dir}`,
-    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
     mongoEnvKey: pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
     comment: `Python backend in ${p.dir} (${framework})`,
   };
@@ -145,7 +147,7 @@ function backendOf(p: PackageInfo): BackendGuess | null {
     dir: p.dir,
     runtime,
     main: mainFile ? at(mainFile) : undefined,
-    dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|DB)_?URL$/, "DATABASE_URL"),
+    dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
     mongoEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
     comment: `${runtime === "node-edge" ? "edge" : "Node"} backend in ${p.dir} (${why})`,
   };
@@ -156,9 +158,14 @@ function databaseOf(p: PackageInfo, notes: string[]): DatabaseGuess | null {
   const drizzle = Object.entries(p.files).find(([f]) => f.startsWith("drizzle.config"))?.[1]?.match(/dialect\s*:\s*["'](\w+)["']/)?.[1];
   const wranglerD1 = /d1_databases/.test(p.files["wrangler.toml"] ?? "") || /d1_databases/.test(p.files["wrangler.jsonc"] ?? p.files["wrangler.json"] ?? "");
   const declared = prisma ?? drizzle;
-  if (declared === "mysql") {
-    notes.push(`${p.dir}: ${prisma ? "Prisma" : "Drizzle"} is set to MySQL; no free MySQL adapter yet, so no database was drafted.`);
-    return null;
+  const MYSQL = ["mysql2", "mysql", "pymysql", "mysqlclient", "aiomysql", "mysql-connector-python"];
+  if (declared === "mysql" || has(p, ...MYSQL)) {
+    return {
+      layer: "database",
+      engine: "mysql",
+      ...(prisma === "mysql" ? { prisma: true } : {}),
+      comment: `MySQL (${declared ? `${prisma ? "Prisma" : "Drizzle"} mysql` : [...p.deps].filter((d) => MYSQL.includes(d)).join(", ")} in ${p.dir})`,
+    };
   }
   const PG = ["pg", "postgres", "@neondatabase/serverless", "@vercel/postgres", "psycopg", "psycopg2", "psycopg2-binary", "asyncpg"];
   const MONGO = ["mongodb", "mongoose", "pymongo", "motor", "beanie", "mongoengine"];
@@ -303,6 +310,11 @@ export function renderDraft(d: Draft): string {
       const env: string[] = [];
       if (dbc && dbc.layer === "database" && dbc.engine === "postgres") env.push(`      ${c.dbEnvKey}: \${db.url}`);
       if (dbc && dbc.layer === "database" && dbc.engine === "mongodb") env.push(`      ${c.mongoEnvKey}: \${db.url}`);
+      if (dbc && dbc.layer === "database" && dbc.engine === "mysql") {
+        if (dbc.prisma) env.push(`      ${c.dbEnvKey}: \${db.prismaUrl}  # TLS is required (sslaccept=strict)`);
+        else if (c.runtime === "python") env.push(`      ${c.dbEnvKey}: \${db.url}  # TLS is required; SQLAlchemy wants mysql+pymysql:// and ssl in connect_args`);
+        else env.push(`      ${c.dbEnvKey}: \${db.url}  # TLS is required (mysql2 reads ssl from the URL)`);
+      }
       if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
       if (c.usesQStash && d.components.jobs) {
         env.push(

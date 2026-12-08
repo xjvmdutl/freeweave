@@ -15,9 +15,9 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 ![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
 
-> Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, SQLite, MongoDB, Redis), storage, queues,
+> Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, MySQL, SQLite, MongoDB, Redis), storage, queues,
 > Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
-> All ten adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash and Grafana Cloud read live usage, Render's is
+> All eleven adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud read live usage, Render's is
 > estimated (Vercel, Render and Backblaze B2 have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
@@ -65,9 +65,9 @@ freeweave plan --live -v
 ```
 
 **In your own repo**, `freeweave init` drafts `stack.yaml` from what it finds: Vite/Next/Astro/SvelteKit/Nuxt
-frontends, Workers (wrangler, Hono), Node (Express, Fastify, Nest) or Python (FastAPI, Flask, Django) backends, Postgres or SQLite from Prisma, Drizzle
+frontends, Workers (wrangler, Hono), Node (Express, Fastify, Nest) or Python (FastAPI, Flask, Django) backends, Postgres, MySQL or SQLite from Prisma, Drizzle
 or the driver, R2/S3 storage, and env names from `.env.example`. Each guess carries a comment saying why, and what it
-can't deploy as-is (a Next.js app without static export, MySQL) is listed at the top. `freeweave detect` prints the
+can't deploy as-is (a Next.js app without static export) is listed at the top. `freeweave detect` prints the
 draft without writing anything; the MCP server offers it as `freeweave_detect`, so an agent can refine it from the code.
 
 **Which token to create**
@@ -78,6 +78,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Supabase | Personal access token | Active projects, DB size per project, Storage size (read-only SQL) |
 | Neon | Personal API key (org keys can't identify the account) | Storage per project and in total |
 | MongoDB Atlas | Organization service account as `CLIENT_ID:CLIENT_SECRET` (Organization Read Only to read, Organization Project Creator to deploy) | Free clusters in the organization, and which are paused |
+| TiDB Cloud | Organization API key as `PUBLIC_KEY:PRIVATE_KEY` (Organization Owner, or Project Owner of the default project, to deploy) | Starter instances in the organization, and any with a spending limit |
 | Turso | Platform API token (personal account) | Databases, storage, rows read and written this month |
 | Upstash | `EMAIL:API_KEY`: account email and a Developer API key (Console → Account → Developer API; Read Only is enough to read, Read/Write to deploy) | Databases, storage, commands and bandwidth this month, QStash queues |
 | Grafana Cloud | `ORG_SLUG:glc_…`: a Cloud Access Policy token for the organization (*orgs:read*, *stacks:read*, *org-billing-info:read* to read; plus *stacks:write*, *stacks:delete*, *accesspolicies:read/write/delete* to deploy) | Stacks, active metric series, logs and traces ingested this month, and anything billed |
@@ -130,6 +131,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2, queue → Cloudflare Queues | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Queue: `id`, `name`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Render | backend (`runtime: docker`, `node` or `python`) → free web service built by Render from `repo:` (`path:` is the directory in the repo; `dockerfile:` defaults to `./Dockerfile`; for `node`, `build:`/`start:` default to package.json's scripts and lockfile; for `python`, to requirements.txt/pyproject.toml (pip, uv or Poetry) and uvicorn/gunicorn for FastAPI, Flask or Django; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
+| TiDB Cloud | database (`engine: mysql`) → a Starter cluster (MySQL-compatible) with no spending limit in the AWS region nearest `regionHint`, root password generated. Five free per organization; past its monthly quota an instance refuses new connections instead of billing. TLS is required | `clusterId`, `host`, `port`, `user`, `database`, `region`, secret `url` (mysql2), `prismaUrl` (Prisma), `password` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
 | Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue. queue → a QStash queue on the account's free QStash (open it once in the console first; 10 queues, 1,000 deliveries a day). QStash POSTs each message to a URL, so no backend `consumes` it | Redis: `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) · Queue: `name`, `url`, `enqueueUrl`, `region`, secret `token`, `currentSigningKey`, `nextSigningKey` |

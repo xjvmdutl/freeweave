@@ -44,6 +44,9 @@ importers:
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../packages/adapters/supabase
+      '@freeweave/adapter-tidb':
+        specifier: workspace:*
+        version: link:../packages/adapters/tidb
       '@freeweave/adapter-turso':
         specifier: workspace:*
         version: link:../packages/adapters/turso
@@ -99,6 +102,12 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/adapters/tidb:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/adapters/turso:
     dependencies:
       '@freeweave/core':
@@ -147,6 +156,9 @@ importers:
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../adapters/supabase
+      '@freeweave/adapter-tidb':
+        specifier: workspace:*
+        version: link:../adapters/tidb
       '@freeweave/adapter-turso':
         specifier: workspace:*
         version: link:../adapters/turso
