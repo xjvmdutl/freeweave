@@ -32,7 +32,34 @@ describe("buildTopology", () => {
       ["edge", ["web", "api", "files"]],
       ["pg", ["db"]],
     ]);
-    expect(topo.clusters[1]?.usages).toEqual([{ key: "storageMB", used: 250, limit: 500, ratio: 0.5 }]);
+    expect(topo.clusters[1]?.usages).toEqual([{ key: "storageMB", used: 250, limit: 500, ratio: 0.5, estimated: false, relevant: true }]);
+  });
+
+  it("flags estimates and quotas for layers the cluster doesn't run", () => {
+    const t = buildTopology({
+      stack,
+      adapters: all,
+      resources,
+      placements,
+      snapshots: {
+        edge: {
+          provider: "edge",
+          takenAt: "x",
+          confidence: "estimated",
+          usages: [
+            { key: "requests", used: 0, limit: 100 },
+            { key: "storageMB", used: 0, limit: 100 },
+            { key: "storageMB[old-db]", used: 2, limit: 10 },
+          ],
+        },
+      },
+    });
+    const edge = t.clusters.find((c) => c.provider === "edge")!;
+    expect(edge.usages.map((u) => [u.key, u.relevant, u.estimated])).toEqual([
+      ["requests", true, true], // limits the backend this cluster runs
+      ["storageMB", false, true], // database layer, none here, nothing used
+      ["storageMB[old-db]", true, true], // already in use
+    ]);
   });
 
   it("marks deployed, planned and unplaced components", () => {

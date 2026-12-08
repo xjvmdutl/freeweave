@@ -32,6 +32,10 @@ export interface ClusterUsage {
   used: number;
   limit: number;
   ratio: number;
+  /** The provider has no usage API for it; the number is FreeWeave's estimate. */
+  estimated: boolean;
+  /** It limits a layer this stack has on the provider, or something is already used. */
+  relevant: boolean;
 }
 
 export interface TopologyCluster {
@@ -119,11 +123,25 @@ export function buildTopology(input: TopologyInput): Topology {
   const clusters: TopologyCluster[] = [...providers.entries()].map(([provider, components]) => {
     const meta = input.adapters.find((a) => a.id === provider);
     const snap = input.snapshots?.[provider];
+    const layersHere = new Set(components.map((c) => nodes[c]!.layer));
+    const relevant = (key: string, used: number) => {
+      if (used > 0) return true;
+      const base = key.replace(/\[.*\]$/, "");
+      const q = meta?.quotas.find((x) => x.key === base);
+      return !q || !q.layers || q.layers.some((l) => layersHere.has(l));
+    };
     return {
       provider,
       displayName: meta?.displayName ?? provider,
       components: components.sort(byRank),
-      usages: (snap?.usages ?? []).map((u) => ({ key: u.key, used: u.used, limit: u.limit, ratio: u.limit > 0 ? u.used / u.limit : 0 })),
+      usages: (snap?.usages ?? []).map((u) => ({
+        key: u.key,
+        used: u.used,
+        limit: u.limit,
+        ratio: u.limit > 0 ? u.used / u.limit : 0,
+        estimated: snap?.confidence === "estimated",
+        relevant: relevant(u.key, u.used),
+      })),
       commercialAllowed: meta?.tos.commercialAllowed ?? false,
       intentClause: meta?.tos.intentClause ?? true,
     };

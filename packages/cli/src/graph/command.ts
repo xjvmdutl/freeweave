@@ -2,12 +2,16 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildTopology, parseStack, plan, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import { buildTopology, evaluateAlerts, parseStack, plan, type Alert, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
 import type { SecretStore } from "../secrets.js";
 import { deployedMap, loadState, stateDir } from "../state.js";
 import { collectSnapshots } from "../status.js";
 import { renderHtml } from "./html.js";
 import { renderMermaid } from "./mermaid.js";
+import { readHistory } from "../watch.js";
+
+/** Same line `freeweave watch` warns at by default. */
+const WARN_AT = 0.8;
 
 export interface GraphDeps {
   adapters: readonly ProviderAdapter[];
@@ -53,11 +57,16 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
   const state = loadState(deps.cwd);
   const metas = deps.adapters.map((a) => a.meta);
   const registered = new Set(Object.keys(state.accounts));
+  const now = (deps.now ?? (() => new Date()))();
   let snapshots: Record<string, QuotaSnapshot> = {};
+  let alerts: Alert[] = [];
   if (values.live) {
     const live = await collectSnapshots(state, deps.adapters, deps.store, deps.env);
     snapshots = live.snapshots;
     for (const p of live.problems) error(`- ${p}`);
+    // Trends come from what `freeweave watch` has recorded; without it only the warning line applies.
+    const displayName = (id: string) => metas.find((m) => m.id === id)?.displayName ?? id;
+    alerts = evaluateAlerts(snapshots, readHistory(deps.cwd, now), { warnAt: WARN_AT, now, displayName });
   }
   const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) }).placements : [];
   const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots });
@@ -75,7 +84,7 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
 
   const out = resolve(deps.cwd, values.out ?? `${relative(deps.cwd, stateDir(deps.cwd))}/graph.html`);
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, renderHtml(topology, (deps.now ?? (() => new Date()))()));
+  writeFileSync(out, renderHtml(topology, now, alerts));
   const s = topology.summary;
   log(`${topology.clusters.length} clusters · ${s.deployed} deployed · ${s.planned} planned · ${s.unplaced} unplaced · ${s.crossCloudEdges} cross-cloud links`);
   log(`Wrote ${relative(deps.cwd, out) || out}${values.open ? "" : " — open it in a browser, or re-run with --open"}`);

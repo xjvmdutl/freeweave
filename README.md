@@ -301,6 +301,9 @@ freeweave graph --format mermaid        # paste into a README or issue; GitHub r
 Drawn like a cluster dashboard: one rounded cluster per provider, each component a round node in aligned rows
 (entry → services → data) with a status ring (running, planned, pending), free-tier usage as quota rings, and the
 wiring as edges labelled with the env keys. Links that cross providers are dashed: they add latency and may cost egress.
+Each cluster shows the quotas for what the stack runs there (or already uses); the rest fold under "N more". Estimates
+read `~N%` with an `est.` tag. With `--live`, quotas at 80% or more, or on track to run out before they reset (from
+the readings `freeweave watch` records), turn orange or red and are listed in a banner at the top.
 The page is a single self-contained file: no server, no external scripts, no secrets.
 
 ![FreeWeave graph: a Cloudflare cluster with web, api and files as round nodes, a Supabase cluster with db, quota rings, and a dashed cross-cloud link](docs/graph.png)
