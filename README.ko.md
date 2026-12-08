@@ -57,7 +57,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 ```
 
 **내 리포에서는** `freeweave init`이 코드를 읽고 `stack.yaml` 초안을 만듭니다. 프론트엔드(Vite·Next·Astro·SvelteKit·Nuxt),
-백엔드(wrangler·Hono는 edge, Express·Fastify·Nest는 Node), DB(Prisma·Drizzle·드라이버로 Postgres/SQLite), R2·S3 스토리지,
+백엔드(wrangler·Hono는 edge, Express·Fastify·Nest는 Node, FastAPI·Flask·Django는 Python), DB(Prisma·Drizzle·드라이버로 Postgres/SQLite), R2·S3 스토리지,
 `.env.example`의 env 이름까지 보고, 줄마다 왜 그렇게 판단했는지 주석을 답니다. 그대로는 배포할 수 없는 것(정적 export가 없는 Next.js, MySQL)은
 맨 위에 적어 둡니다. 파일을 쓰지 않고 보기만 하려면 `freeweave detect`, MCP에서는 `freeweave_detect`.
 
@@ -69,7 +69,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | MongoDB Atlas | ✓ | 조직의 Free 클러스터 수, 일시정지 여부 | MongoDB Free(M0) 클러스터 (조직당 1개) |
-| Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
+| Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js·Python 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |

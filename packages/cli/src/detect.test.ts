@@ -53,6 +53,36 @@ describe("freeweave detect", () => {
     });
   });
 
+  it("drafts a FastAPI backend with Postgres next to a Vite frontend", () => {
+    pkg("web", { name: "web", dependencies: { react: "19" }, devDependencies: { vite: "6" } });
+    write("backend/requirements.txt", "fastapi==0.115\nuvicorn[standard]\npsycopg[binary]\n");
+    write("backend/app/main.py", "");
+    write("backend/.env.example", "DATABASE_URL=\n");
+
+    const { draft, yaml } = detect(root);
+    const stack = parseStack(yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", runtime: "python", main: "./backend/app/main.py", path: "./backend", env: { DATABASE_URL: "${db.url}" } },
+      db: { layer: "database", engine: "postgres" },
+      web: { layer: "frontend", env: { VITE_API_URL: "${api.url}" } },
+    });
+    expect(yaml).toMatch(/# repo: https:\/\/github\.com\/you\/app/);
+    expect(draft.notes.join("\n")).toMatch(/set `repo:`/);
+  });
+
+  it("drafts a Django project at the repo root without a main file", () => {
+    write("pyproject.toml", '[project]\nname = "shop"\ndependencies = ["Django>=5", "gunicorn", "pymongo"]\n');
+    write("manage.py", "");
+
+    const { draft, yaml } = detect(root);
+    expect(draft.project).toBe("shop");
+    const stack = parseStack(yaml);
+    expect(stack.components.api).toMatchObject({ layer: "backend", runtime: "python" });
+    expect(stack.components.api).not.toHaveProperty("main");
+    expect(stack.components.db).toMatchObject({ layer: "database", engine: "mongodb" });
+    expect(draft.notes.join("\n")).not.toMatch(/no entry file/);
+  });
+
   it("drafts Express + Prisma Postgres and wires DATABASE_URL from .env.example", () => {
     pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
     write("src/index.ts", "");

@@ -170,11 +170,11 @@ describe("render deploy", () => {
     await expect(createRenderAdapter({ fetch }).deploy(input(), { ...cred, accountId: "tea-1" })).rejects.toThrow(/nothing was created/);
   });
 
-  it("needs a repo and a docker or node runtime", async () => {
+  it("needs a repo and a docker, node or python runtime", async () => {
     const { fetch } = fake(() => undefined);
     const a = createRenderAdapter({ fetch });
     await expect(a.deploy(input({ repo: undefined }), cred)).rejects.toThrow(/repo/);
-    await expect(a.deploy(input({ runtime: "python" }), cred)).rejects.toThrow(/runtime: docker or node/);
+    await expect(a.deploy(input({ runtime: "ruby" }), cred)).rejects.toThrow(/runtime: docker, node or python/);
   });
 
   const files = (map: Record<string, string>) => async (p: string) => {
@@ -201,6 +201,27 @@ describe("render deploy", () => {
       envSpecificDetails: { buildCommand: "corepack enable && pnpm install --frozen-lockfile && pnpm run build", startCommand: "pnpm start" },
     });
     expect(logs.some((l) => l.includes("process.env.PORT"))).toBe(true);
+  });
+
+  it("creates a free Python service with commands from requirements.txt", async () => {
+    const logs: string[] = [];
+    const { fetch, bodies } = fake((m, url) => {
+      if (url.includes("/services?")) return { json: [] };
+      if (m === "POST" && url.endsWith("/services")) return { status: 201, json: { service } };
+      if (url.includes("/deploys?limit=1")) return { json: [{ deploy: { id: "d", status: "live" } }] };
+      return undefined;
+    });
+    const i = { ...input({ runtime: "python", main: "./backend/main.py" }, logs), readFile: files({ "backend/requirements.txt": "fastapi==0.115\nuvicorn[standard]\n" }) };
+    await createRenderAdapter({ fetch, sleep: noSleep }).deploy(i, { ...cred, accountId: "tea-1" });
+    expect((bodies[0] as { serviceDetails: unknown }).serviceDetails).toEqual({
+      runtime: "python",
+      plan: "free",
+      region: "singapore",
+      numInstances: 1,
+      envSpecificDetails: { buildCommand: "pip install -r requirements.txt", startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT" },
+    });
+    expect(logs.some((l) => l.includes("0.0.0.0:$PORT"))).toBe(true);
+    expect(logs.some((l) => l.includes(".python-version"))).toBe(true);
   });
 
   it("updates the commands of an existing Node service before redeploying", async () => {

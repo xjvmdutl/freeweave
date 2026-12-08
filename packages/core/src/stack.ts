@@ -49,8 +49,9 @@ const componentSchema = z.discriminatedUnion("layer", [
     branch: z.string().optional(),
     dockerfile: z.string().optional(),
     /**
-     * runtime: node on a provider that builds from `repo` (Render): the build and start commands, run
-     * in `path`. Omitted, they come from package.json (`build` and `start` scripts) and the lockfile.
+     * runtime: node or python on a provider that builds from `repo` (Render): the build and start
+     * commands, run in `path`. Omitted, they come from package.json (`build` and `start` scripts) and the
+     * lockfile, or for Python from requirements.txt / pyproject.toml and the framework (FastAPI, Flask, Django).
      */
     build: z.string().optional(),
     start: z.string().optional(),

@@ -2,7 +2,8 @@ import type { AdapterMeta } from "@freeweave/core";
 
 /**
  * Render free web services built from a Git repository: a Dockerfile (`runtime: docker`) or Render's
- * native Node.js runtime (`runtime: node`, with build and start commands).
+ * native Node.js or Python runtime (`runtime: node` / `python`, with build and start commands). Free
+ * instances take Python web services too (https://render.com/docs/free, read 2026-12-08).
  *
  * Limits read 2026-12-06 (https://render.com/docs/free):
  * - 750 free instance hours per workspace per calendar month; when they run out every free web
@@ -34,7 +35,7 @@ export const meta: AdapterMeta = {
   displayName: "Render",
   network: "render",
   layers: ["backend"],
-  runtimes: ["docker", "node"],
+  runtimes: ["docker", "node", "python"],
   regions: ["us-west", "us-east", "eu-central", "ap-southeast"],
   quotas: [{ key: "instanceHours", unit: "hours", period: "month", limit: 750, layers: ["backend"], perComponent: 720 }],
   limitsVerified: true,
