@@ -76,7 +76,7 @@ export function keyNameFor(bucketName: string): string {
 
 /** `https://s3.us-west-004.backblazeb2.com` → `us-west-004`. */
 export function regionOf(s3ApiUrl: string): string | undefined {
-  return /^https:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com/.exec(s3ApiUrl)?.[1];
+  return /^https:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com(?:\/|$)/.exec(s3ApiUrl)?.[1];
 }
 
 function randomSuffix(): string {

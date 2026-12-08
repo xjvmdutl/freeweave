@@ -72,6 +72,7 @@ describe("helpers", () => {
   it("reads the region from the S3 endpoint", () => {
     expect(regionOf("https://s3.us-west-004.backblazeb2.com")).toBe("us-west-004");
     expect(regionOf("https://example.com")).toBeUndefined();
+    expect(regionOf("https://s3.us-west-004.backblazeb2.com.evil.example")).toBeUndefined();
   });
 });
 
