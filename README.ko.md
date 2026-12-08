@@ -72,6 +72,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도) |
+| Grafana Cloud | ✓ | 스택 수, active series, 이번 달 로그·트레이스 수집량, 청구 여부 | OTLP 엔드포인트용 Free 스택과 쓰기 전용 토큰 (조직당 스택 1개) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
@@ -96,6 +97,7 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
   `freeweave up -f stack.no-r2.yaml`을 쓰세요(Workers·정적 자산·D1은 카드가 필요 없습니다).
 - Neon·Supabase DB는 Cloudflare 커넥션 풀인 Hyperdrive를 거쳐 바인딩됩니다(`pg` → `env.PG.connectionString`). 무료 플랜은 계정당 설정 10개, 하루 10만 쿼리. 배포 토큰에 *Hyperdrive: Edit* 권한이 없으면 `env`의 접속 문자열을 그대로 씁니다. 끄려면 backend에 `hyperdrive: false`. `status`는 설정 개수와 오늘 쿼리 수도 보여 줍니다(읽기 토큰에 *Hyperdrive: Read*).
 - `queue` 컴포넌트는 Cloudflare Queue가 됩니다(무료 플랜: 하루 10,000 operation, 메시지 24시간 보관). 큐를 참조한 Worker는 보내기용 바인딩(`jobs` → `env.JOBS.send(…)`)을 받고, `consumes: [jobs]`인 backend는 consumer로 붙습니다(`queue()` 핸들러). 배포 토큰에 *Queues: Edit*, 읽기 토큰에 *Queues: Read*가 필요합니다. [stack.yaml 가이드](docs/ko/guide/stack-yaml.md) 참고.
+- `observability` 컴포넌트는 Grafana Cloud Free 스택이 됩니다(active series 10,000개, 한 달 로그·트레이스 각 50 GB). OpenTelemetry SDK에 `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}`, `OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`를 주면 됩니다. 토큰은 `ORG_SLUG:glc_…` 형태의 Cloud Access Policy 토큰입니다. [stack.yaml 가이드](docs/ko/guide/stack-yaml.md) 참고.
 - 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
 
 ## 실제 앱을 클라우드 3곳에

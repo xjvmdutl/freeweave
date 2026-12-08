@@ -41,6 +41,8 @@ export interface BackendGuess extends Guess {
   /** Its wrangler config declares a queue producer. */
   producesQueue?: boolean;
   mongoEnvKey: string;
+  /** It depends on an OpenTelemetry SDK or OTLP exporter. */
+  exportsOtlp?: boolean;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
@@ -52,7 +54,10 @@ export interface StorageGuess extends Guess {
 export interface QueueGuess extends Guess {
   layer: "queue";
 }
-export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess | QueueGuess;
+export interface ObservabilityGuess extends Guess {
+  layer: "observability";
+}
+export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess | QueueGuess | ObservabilityGuess;
 
 export interface Draft {
   project: string;
@@ -154,6 +159,11 @@ function queuesOf(p: PackageInfo): { producer: boolean; consumer: boolean } {
   };
 }
 
+/** An OpenTelemetry SDK or OTLP exporter among the dependencies, by name. */
+function otlpOf(p: PackageInfo): string | undefined {
+  return [...p.deps].find((d) => d === "@opentelemetry/sdk-node" || d === "@vercel/otel" || (d.startsWith("@opentelemetry/exporter-") && d.includes("otlp")));
+}
+
 /** The env name a Prisma datasource reads its URL from (`url = env("NAME")`). */
 function prismaEnv(p: PackageInfo): string | undefined {
   return p.files["schema.prisma"]?.match(/datasource\s+\w+\s*\{[^}]*url\s*=\s*env\(\s*"(\w+)"\s*\)/s)?.[1];
@@ -173,6 +183,7 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   let db: DatabaseGuess | null = null;
   let storage: StorageGuess | null = null;
   let queue: QueueGuess | null = null;
+  let obs: ObservabilityGuess | null = null;
   // A root package that only holds workspaces is not an app.
   const apps = packages.length > 1 ? packages.filter((p) => p.dir !== ".") : packages;
   for (const p of apps) {
@@ -185,6 +196,9 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
       if (b && qs.consumer) b.consumesQueue = true;
       if (b && qs.producer) b.producesQueue = true;
       if (qs.producer || qs.consumer) queue ??= { layer: "queue", comment: `message queue (Queues in wrangler config in ${p.dir})` };
+      const otel = otlpOf(p);
+      if (b && otel) b.exportsOtlp = true;
+      if (otel) obs ??= { layer: "observability", comment: `logs, metrics and traces over OTLP (${otel} in ${p.dir})` };
     }
     db ??= databaseOf(p, notes);
     storage ??= storageOf(p);
@@ -198,7 +212,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   if (db) components.db = db;
   if (storage) components.files = storage;
   if (queue) components.jobs = queue;
-  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage or queue. Fill in components by hand.");
+  if (obs) components.obs = obs;
+  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue or telemetry. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
   if (backs.some((b) => !b.main)) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
 
@@ -241,12 +256,15 @@ export function renderDraft(d: Draft): string {
       if (dbc && dbc.layer === "database" && dbc.engine === "postgres") env.push(`      ${c.dbEnvKey}: \${db.url}`);
       if (dbc && dbc.layer === "database" && dbc.engine === "mongodb") env.push(`      ${c.mongoEnvKey}: \${db.url}`);
       if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
+      if (c.exportsOtlp && d.components.obs) env.push("      OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}", "      OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}");
       if (env.length > 0) lines.push("    env:", ...env);
       if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
       lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
     } else if (c.layer === "queue") {
       lines.push("    expectedMessagesPerDay: 1000  # a guess: each message is about 3 queue operations");
+    } else if (c.layer === "observability") {
+      lines.push("    expectedLogsGBPerMonth: 1  # a guess", "    expectedTracesGBPerMonth: 1  # a guess", "    expectedActiveSeries: 1000  # a guess: distinct metric name + label combinations");
     } else {
       lines.push("    expectedSizeGB: 1  # a guess");
     }

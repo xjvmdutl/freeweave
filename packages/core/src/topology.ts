@@ -55,8 +55,8 @@ export interface Topology {
   summary: { deployed: number; planned: number; unplaced: number; crossCloudEdges: number };
 }
 
-/** Front of the stack first: frontend → backend → queue → database → storage. */
-export const LAYER_RANK: Record<Layer, number> = { frontend: 0, backend: 1, queue: 2, database: 3, storage: 4 };
+/** Front of the stack first: frontend → backend → queue → database → storage → observability. */
+export const LAYER_RANK: Record<Layer, number> = { frontend: 0, backend: 1, queue: 2, database: 3, storage: 4, observability: 5 };
 
 export interface TopologyInput {
   stack: Stack;
