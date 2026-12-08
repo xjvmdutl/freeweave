@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Backblaze B2 adapter: a `storage` component becomes a private B2 bucket (10 GB free, no payment method needed) and an
+  application key limited to that bucket, for S3 clients (`bucket`, `endpoint`, `region`, `accessKeyId`, secret
+  `secretAccessKey`). The key is `KEY_ID:APPLICATION_KEY`. Bucket names get a random suffix because they are global.
+  `down` refuses while the bucket still has files. B2 has no usage API, so `status` shows none.
 - Render deploys `runtime: node` backends on its native Node.js runtime, so an Express or other Node API that `detect`
   drafts can be placed without a Dockerfile. Built from `repo:` like Docker services; the new backend fields `build`
   and `start` set the commands, otherwise they come from package.json in `path` (the lockfile picks npm, pnpm or

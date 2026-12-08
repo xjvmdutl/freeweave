@@ -192,5 +192,41 @@
         "Free는 데이터를 14일 보관하고 활성 사용자 3명까지입니다. 프로파일(50 GB)은 추적하지 않습니다."
       ]
     }
+  },
+  "b2": {
+    "token": {
+      "en": "An application key as `KEY_ID:APPLICATION_KEY` (Backblaze console → Application Keys → Add a New Application Key, all buckets), or the master application key.",
+      "ko": "애플리케이션 키를 `KEY_ID:APPLICATION_KEY` 형태로 (Backblaze 콘솔 → Application Keys → Add a New Application Key, 모든 버킷), 또는 마스터 애플리케이션 키."
+    },
+    "read": [
+      "Any key (B2 publishes no usage API)"
+    ],
+    "deploy": [
+      "listBuckets, writeBuckets, deleteBuckets",
+      "listKeys, writeKeys, deleteKeys"
+    ],
+    "outputs": {
+      "storage": [
+        "bucket",
+        "endpoint",
+        "region",
+        "accessKeyId",
+        "secretAccessKey (secret)"
+      ]
+    },
+    "notes": {
+      "en": [
+        "A `storage` component becomes a private bucket and an application key that can only list, read, write and delete files in it. Use it with any S3 client: `S3_ENDPOINT: ${files.endpoint}`, `S3_REGION: ${files.region}`, `S3_BUCKET: ${files.bucket}`, `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`.",
+        "Bucket names are global across B2, so the name gets a random suffix (`shop-files-1a2b3c4d`). The data region is the one chosen when the account was created; `regionHint` can't change it.",
+        "`down` deletes the bucket, then its key. B2 only deletes empty buckets (old file versions count), so empty it first, e.g. `b2 rm --recursive --versions b2://<bucket>`; until then the key is kept.",
+        "The first 10 GB stored are free, and egress up to three times what you store. Accounts without a payment method have daily transaction caps that Backblaze doesn't publish (Caps & Alerts in the console shows them). There is no usage API, so `status` can't show B2 usage; the planner uses `expectedSizeGB`. If you add a card, set the caps in Caps & Alerts to $0 so nothing is billed."
+      ],
+      "ko": [
+        "`storage` 컴포넌트는 비공개 버킷과, 그 버킷의 파일만 나열·읽기·쓰기·삭제할 수 있는 애플리케이션 키가 됩니다. S3 클라이언트에 `S3_ENDPOINT: ${files.endpoint}`, `S3_REGION: ${files.region}`, `S3_BUCKET: ${files.bucket}`, `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`를 주면 됩니다.",
+        "버킷 이름은 B2 전체에서 겹치면 안 되므로 뒤에 무작위 접미사가 붙습니다(`shop-files-1a2b3c4d`). 데이터 리전은 계정을 만들 때 고른 리전이고 `regionHint`로 바꿀 수 없습니다.",
+        "`down`은 버킷을 지운 뒤 키를 지웁니다. B2는 빈 버킷만 지우므로(이전 파일 버전도 셈) 먼저 비우세요. 예: `b2 rm --recursive --versions b2://<bucket>`. 그때까지 키는 남겨 둡니다.",
+        "저장 10 GB까지 무료이고, 이그레스는 저장량의 3배까지 무료입니다. 결제 수단이 없는 계정에는 Backblaze가 공개하지 않은 일일 트랜잭션 한도가 있습니다(콘솔의 Caps & Alerts에서 확인). 사용량 API가 없어 `status`는 B2 사용량을 보여 주지 못하고, 계획은 `expectedSizeGB`를 씁니다. 카드를 등록했다면 Caps & Alerts에서 한도를 $0로 두어 과금되지 않게 하세요."
+      ]
+    }
   }
 }

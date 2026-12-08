@@ -6,7 +6,7 @@ name: API contract
 # FREEWEAVE_CONTRACT_WRITE=1 to also create and delete throwaway resources
 # (Cloudflare D1 + R2, a Neon project, a Turso database, an Upstash Redis database: its account must
 # have none, since the free plan allows one; an Atlas Free cluster: its organization must have none; a Grafana Cloud access policy and token, on the
-# org's one stack, which is created and deleted only if the org has none); Supabase, Vercel and Render stay read-only.
+# org's one stack, which is created and deleted only if the org has none; an empty B2 bucket and its key); Supabase, Vercel and Render stay read-only.
 on:
   schedule:
     - cron: "41 18 * * *" # 03:41 KST
@@ -36,6 +36,7 @@ jobs:
         env:
           FREEWEAVE_ATLAS_TOKEN: ${{ secrets.CONTRACT_ATLAS_TOKEN }}
           FREEWEAVE_GRAFANA_TOKEN: ${{ secrets.CONTRACT_GRAFANA_TOKEN }}
+          FREEWEAVE_B2_TOKEN: ${{ secrets.CONTRACT_B2_TOKEN }}
           FREEWEAVE_CLOUDFLARE_TOKEN: ${{ secrets.CONTRACT_CLOUDFLARE_TOKEN }}
           FREEWEAVE_SUPABASE_TOKEN: ${{ secrets.CONTRACT_SUPABASE_TOKEN }}
           FREEWEAVE_NEON_TOKEN: ${{ secrets.CONTRACT_NEON_TOKEN }}
