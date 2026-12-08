@@ -49,6 +49,12 @@ const componentSchema = z.discriminatedUnion("layer", [
     branch: z.string().optional(),
     dockerfile: z.string().optional(),
     /**
+     * runtime: node on a provider that builds from `repo` (Render): the build and start commands, run
+     * in `path`. Omitted, they come from package.json (`build` and `start` scripts) and the lockfile.
+     */
+    build: z.string().optional(),
+    start: z.string().optional(),
+    /**
      * Queue components this backend consumes: the provider invokes it with batches of their messages
      * (on Cloudflare, the Worker's `queue()` handler). A consumer runs on the queue's provider.
      */

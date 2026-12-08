@@ -69,7 +69,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Supabase | ✓ | 활성 프로젝트, DB, Storage | Postgres 프로젝트 (IPv4 pooler 주소 연결) |
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | MongoDB Atlas | ✓ | 조직의 Free 클러스터 수, 일시정지 여부 | MongoDB Free(M0) 클러스터 (조직당 1개) |
-| Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
+| Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
