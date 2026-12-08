@@ -4,6 +4,9 @@ import type { AdapterMeta } from "@freeweave/core";
  * Render free web services built from a Git repository: a Dockerfile (`runtime: docker`) or Render's
  * native Node.js or Python runtime (`runtime: node` / `python`, with build and start commands). Free
  * instances take Python web services too (https://render.com/docs/free, read 2026-12-08).
+ * Deployed for real on 2026-12-08 (`examples/render-native`): FastAPI (pip and uv), Flask (pip and
+ * Poetry), Django (WSGI gunicorn) and Express (npm ci); a redeploy's PATCH of the commands took effect,
+ * and Render added uv for a uv.lock in a `rootDir` subdirectory.
  *
  * Limits read 2026-12-06 (https://render.com/docs/free):
  * - 750 free instance hours per workspace per calendar month; when they run out every free web

@@ -11,6 +11,8 @@
 - Render deploys `runtime: python` backends on its native Python runtime. Without `build`/`start`, the commands come
   from `path`: uv (`uv.lock`), Poetry (`poetry.lock`), pip (`requirements.txt`) or `pip install .`, and uvicorn for
   FastAPI, gunicorn for Flask and Django (project from manage.py), otherwise `python <main>`, all on `0.0.0.0:$PORT`.
+- `examples/render-native`: FastAPI (pip, uv), Flask (pip, Poetry), Django and Express apps, each deployed to a Render
+  free web service with `freeweave up` to check the derived build and start commands.
 - `detect` drafts FastAPI, Flask and Django backends from requirements.txt or pyproject.toml (with `path:` and a
   `repo:` reminder for Render), and Postgres or MongoDB from Python drivers (psycopg, asyncpg, pymongo, motor…).
 - `observability` layer and Grafana Cloud adapter: an OTLP endpoint for logs, metrics and traces on Grafana Cloud Free
