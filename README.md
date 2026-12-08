@@ -16,7 +16,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 ![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
 
 > Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, SQLite, MongoDB, Redis), storage, queues,
-> Worker backends and Docker backends (Render) and wires them together; code that hasn't changed is not redeployed.
+> Worker backends and Docker or Node.js backends (Render) and wires them together; code that hasn't changed is not redeployed.
 > All nine adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash and Grafana Cloud read live usage, Render's is
 > estimated (Vercel and Render have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
@@ -128,7 +128,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | --- | --- | --- |
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2, queue → Cloudflare Queues | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Queue: `id`, `name`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
-| Render | backend (`runtime: docker`) → free web service built by Render from `repo:` (`path:` is the directory in the repo, `dockerfile:` defaults to `./Dockerfile`; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
+| Render | backend (`runtime: docker` or `node`) → free web service built by Render from `repo:` (`path:` is the directory in the repo; `dockerfile:` defaults to `./Dockerfile`; for `node`, `build:`/`start:` default to package.json's scripts and lockfile; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
 | Upstash | database (`engine: redis`) → Redis database on the free plan near `regionHint` (one per account; one that comes back on another plan is deleted). A free database with no requests for a week may be deleted, so use it as a cache or queue | `name`, `url` (REST), `host`, `port`, `region`, secret `token`, `readOnlyToken`, `redisUrl` (`rediss://…`) |
@@ -336,7 +336,7 @@ it never makes the placement decision.
 | `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
 | `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
 | `@freeweave/adapter-neon` | Token verify + live usage (storage) |
-| `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker web service deploy from a Git repo |
+| `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker or Node.js web service deploy from a Git repo |
 | `@freeweave/adapter-atlas` | Token verify + live usage (Free clusters), MongoDB Free cluster deploy |
 | `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
 | `@freeweave/adapter-upstash` | Token verify + live usage (databases, storage, commands, bandwidth), Redis database deploy |

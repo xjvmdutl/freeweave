@@ -1,6 +1,6 @@
 import type { FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
-import { createRenderAdapter, renderRegion } from "./adapter.js";
+import { createRenderAdapter, nodeCommands, renderRegion } from "./adapter.js";
 
 type Route = (method: string, url: string, body: unknown) => { status?: number; json: unknown } | undefined;
 
@@ -170,11 +170,112 @@ describe("render deploy", () => {
     await expect(createRenderAdapter({ fetch }).deploy(input(), { ...cred, accountId: "tea-1" })).rejects.toThrow(/nothing was created/);
   });
 
-  it("needs a repo and a docker runtime", async () => {
+  it("needs a repo and a docker or node runtime", async () => {
     const { fetch } = fake(() => undefined);
     const a = createRenderAdapter({ fetch });
     await expect(a.deploy(input({ repo: undefined }), cred)).rejects.toThrow(/repo/);
-    await expect(a.deploy(input({ runtime: "node" }), cred)).rejects.toThrow(/runtime: docker/);
+    await expect(a.deploy(input({ runtime: "python" }), cred)).rejects.toThrow(/runtime: docker or node/);
+  });
+
+  const files = (map: Record<string, string>) => async (p: string) => {
+    if (!(p in map)) throw new Error(`ENOENT ${p}`);
+    return new TextEncoder().encode(map[p]);
+  };
+  const pkg = (scripts: Record<string, string>) => JSON.stringify({ name: "api", scripts });
+
+  it("creates a free Node service with build and start commands from package.json", async () => {
+    const logs: string[] = [];
+    const { fetch, bodies } = fake((m, url) => {
+      if (url.includes("/services?")) return { json: [] };
+      if (m === "POST" && url.endsWith("/services")) return { status: 201, json: { service } };
+      if (url.includes("/deploys?limit=1")) return { json: [{ deploy: { id: "d", status: "live" } }] };
+      return undefined;
+    });
+    const i = { ...input({ runtime: "node" }, logs), readFile: files({ "backend/package.json": pkg({ build: "tsc", start: "node dist/index.js" }), "backend/pnpm-lock.yaml": "" }) };
+    await createRenderAdapter({ fetch, sleep: noSleep }).deploy(i, { ...cred, accountId: "tea-1" });
+    expect((bodies[0] as { serviceDetails: unknown }).serviceDetails).toEqual({
+      runtime: "node",
+      plan: "free",
+      region: "singapore",
+      numInstances: 1,
+      envSpecificDetails: { buildCommand: "corepack enable && pnpm install --frozen-lockfile && pnpm run build", startCommand: "pnpm start" },
+    });
+    expect(logs.some((l) => l.includes("process.env.PORT"))).toBe(true);
+  });
+
+  it("updates the commands of an existing Node service before redeploying", async () => {
+    const { fetch, calls, bodies } = fake((m, url) => {
+      if (url.includes("/services?")) return { json: [{ service }] };
+      if (m === "PATCH" && url.endsWith("/services/srv-1")) return { json: service };
+      if (m === "PUT" && url.endsWith("/env-vars")) return { json: [] };
+      if (m === "POST" && url.endsWith("/deploys")) return { status: 201, json: { id: "d", status: "created" } };
+      if (url.includes("/deploys?limit=1")) return { json: [{ deploy: { id: "d", status: "live" } }] };
+      return undefined;
+    });
+    const i = input({ runtime: "node", build: "npm ci", start: "node server.js" });
+    await createRenderAdapter({ fetch, sleep: noSleep }).deploy(i, { ...cred, accountId: "tea-1" });
+    expect(calls.indexOf("PATCH /services/srv-1")).toBeLessThan(calls.indexOf("PUT /services/srv-1/env-vars"));
+    expect(bodies[0]).toEqual({ serviceDetails: { envSpecificDetails: { buildCommand: "npm ci", startCommand: "node server.js" } } });
+  });
+});
+
+describe("nodeCommands", () => {
+  const base = (spec: Record<string, unknown>, map: Record<string, string>) =>
+    ({
+      project: "taro",
+      component: "api",
+      spec: { layer: "backend", runtime: "node", path: "./backend", bundle: true, hyperdrive: true, consumes: [], env: {}, ...spec },
+      resourceName: "taro-api",
+      env: {},
+      secretEnvKeys: [],
+      dependencies: [],
+      baseDir: "/tmp",
+      readFile: async (p: string) => {
+        if (!(p in map)) throw new Error(`ENOENT ${p}`);
+        return new TextEncoder().encode(map[p]);
+      },
+      listFiles: async () => [],
+      log: () => {},
+    }) as Parameters<typeof nodeCommands>[0];
+  const pkg = (scripts: Record<string, string> = {}) => JSON.stringify({ scripts });
+
+  it("uses npm ci with a package-lock and the start script", async () => {
+    expect(await nodeCommands(base({}, { "backend/package.json": pkg({ start: "node index.js" }), "backend/package-lock.json": "{}" }))).toEqual({
+      buildCommand: "npm ci",
+      startCommand: "npm start",
+    });
+  });
+
+  it("uses yarn with a yarn.lock and runs the build script", async () => {
+    expect(await nodeCommands(base({}, { "backend/package.json": pkg({ build: "tsc", start: "node dist" }), "backend/yarn.lock": "" }))).toEqual({
+      buildCommand: "yarn install --frozen-lockfile && yarn run build",
+      startCommand: "yarn start",
+    });
+  });
+
+  it("falls back to npm install and node <main> relative to path", async () => {
+    expect(await nodeCommands(base({ main: "./backend/src/server.js" }, { "backend/package.json": pkg() }))).toEqual({
+      buildCommand: "npm install",
+      startCommand: "node src/server.js",
+    });
+  });
+
+  it("reads package.json at the repo root when there is no path", async () => {
+    expect(await nodeCommands(base({ path: undefined }, { "package.json": pkg({ start: "node ." }) }))).toEqual({ buildCommand: "npm install", startCommand: "npm start" });
+  });
+
+  it("keeps build and start from stack.yaml, even without package.json", async () => {
+    expect(await nodeCommands(base({ build: "make", start: "./run" }, {}))).toEqual({ buildCommand: "make", startCommand: "./run" });
+    expect(await nodeCommands(base({ build: "npm i && npm run compile" }, { "backend/package.json": pkg({ start: "node out" }) }))).toEqual({
+      buildCommand: "npm i && npm run compile",
+      startCommand: "npm start",
+    });
+  });
+
+  it("explains what's missing", async () => {
+    await expect(nodeCommands(base({}, {}))).rejects.toThrow(/No backend\/package\.json/);
+    await expect(nodeCommands(base({ main: "./backend/src/index.ts" }, { "backend/package.json": pkg() }))).rejects.toThrow(/TypeScript/);
+    await expect(nodeCommands(base({}, { "backend/package.json": pkg() }))).rejects.toThrow(/start script/);
   });
 });
 

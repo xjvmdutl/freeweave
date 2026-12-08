@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Render deploys `runtime: node` backends on its native Node.js runtime, so an Express or other Node API that `detect`
+  drafts can be placed without a Dockerfile. Built from `repo:` like Docker services; the new backend fields `build`
+  and `start` set the commands, otherwise they come from package.json in `path` (the lockfile picks npm, pnpm or
+  yarn; the `build` script runs after install; the `start` script, or `node <main>`, starts it). Redeploys update the
+  commands. The app must listen on `process.env.PORT`.
+- `@freeweave/core`: `jsonClient` has `patch`.
 - `observability` layer and Grafana Cloud adapter: an OTLP endpoint for logs, metrics and traces on Grafana Cloud Free
   (10,000 active series, 50 GB of logs and 50 GB of traces a month, 14-day retention, one stack per organization).
   The key is `ORG_SLUG:glc_…`, a Cloud Access Policy token. `up` reuses the org's stack or creates one near
