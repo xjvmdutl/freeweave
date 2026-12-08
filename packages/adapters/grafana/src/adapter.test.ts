@@ -280,3 +280,16 @@ describe("grafana destroy", () => {
     await expect(createGrafanaAdapter({ fetch }).destroy({ resourceId: "pol-1", layer: "observability" }, cred)).rejects.toThrow(/Unexpected Grafana Cloud resource id/);
   });
 });
+
+describe("grafana placement", () => {
+  it("places an observability component on an org that already has its one Free stack", async () => {
+    const { parseStack, plan } = await import("@freeweave/core");
+    const { meta } = await import("./meta.js");
+    const stack = parseStack("project: p\nusage: personal\ncomponents:\n  obs:\n    layer: observability\n");
+    const snapshots = {
+      grafana: { provider: "grafana", takenAt: "2026-12-08T00:00:00Z", confidence: "official" as const, usages: [{ key: "stacks", used: 1, limit: 1 }] },
+    };
+    const res = plan({ stack, adapters: [meta], registered: new Set(["grafana"]), snapshots });
+    expect(res.placements.find((p) => p.component === "obs")?.provider).toBe("grafana");
+  });
+});

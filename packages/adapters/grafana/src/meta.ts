@@ -9,7 +9,8 @@ import type { AdapterMeta } from "@freeweave/core";
  *   50 GB of profiles ingested per month, 14-day retention, 3 active users. "No charges ever" and
  *   "No credit card required" (also https://grafana.com/products/cloud/free-tier/).
  * - https://grafana.com/docs/grafana-cloud/platform/pricing-and-usage/stack-plans/: Free accounts
- *   are "limited to one Grafana Cloud Stack" → `stacks` 1.
+ *   are "limited to one Grafana Cloud Stack" → `stacks` 1. Every Free org starts with one, and `deploy` reuses
+ *   it, so a component doesn't count against `stacks` (it would otherwise never fit on a new account).
  * - What happens to data above the Free limits is not stated in the official pages read (pricing,
  *   free tier, usage limits, invoice). A 2023 community answer says free plans are never billed and
  *   the excess is discarded; the pricing page's "No charges ever" supports the first half only.
@@ -43,7 +44,8 @@ export const meta: AdapterMeta = {
   layers: ["observability"],
   regions: ["us-east", "us-west", "eu-west", "eu-central", "ap-northeast", "ap-southeast", "ap-south"],
   quotas: [
-    { key: "stacks", unit: "count", period: "none", limit: 1, layers: ["observability"], perComponent: 1 },
+    // No perComponent: deploy reuses the org's one stack, so an observability component adds none.
+    { key: "stacks", unit: "count", period: "none", limit: 1, layers: ["observability"] },
     { key: "activeSeries", unit: "series", period: "none", limit: 10_000, layers: ["observability"] },
     { key: "logsGB", unit: "GB", period: "month", limit: 50, layers: ["observability"] },
     { key: "tracesGB", unit: "GB", period: "month", limit: 50, layers: ["observability"] },

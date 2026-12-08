@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Grafana Cloud: an `observability` component no longer counts against `stacks`. Every Free org already has its
+  one stack and `deploy` reuses it, so on a new account the planner rejected Grafana with `stacks 2/1`. Checked
+  against a real Free org (#83): `up` reuses the stack and makes a write-only token, a trace sent with
+  `${obs.otlpHeaders}` is accepted (401 with wrong credentials), and `down` deletes the policy and keeps the stack.
 - `detect` drafts a Redis cache (`cache`, `engine: redis`) next to the main database from a Redis client: ioredis,
   node-redis or redis-py get `REDIS_URL: ${cache.redisUrl}` (or the app's `REDIS_URL`/`CACHE_URL`/`KV_URL` name),
   the Upstash SDK gets `UPSTASH_REDIS_REST_URL` and `_TOKEN`. A Worker with a TCP client gets a note to use
