@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `detect` drafts a Redis cache (`cache`, `engine: redis`) next to the main database from a Redis client: ioredis,
+  node-redis or redis-py get `REDIS_URL: ${cache.redisUrl}` (or the app's `REDIS_URL`/`CACHE_URL`/`KV_URL` name),
+  the Upstash SDK gets `UPSTASH_REDIS_REST_URL` and `_TOKEN`. A Worker with a TCP client gets a note to use
+  @upstash/redis.
 - TiDB Cloud adapter and the `mysql` engine: a `database` with `engine: mysql` becomes a TiDB Cloud Starter cluster
   (MySQL-compatible; five free per organization, each with 5 GiB of row storage and 50 million Request Units a month,
   throttled rather than billed past that). No spending limit is ever set. The key is `PUBLIC_KEY:PRIVATE_KEY` (HTTP

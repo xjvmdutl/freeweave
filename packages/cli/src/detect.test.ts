@@ -162,6 +162,41 @@ describe("freeweave detect", () => {
     expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.prismaUrl}" } });
   });
 
+  it("drafts a Redis cache next to the main database and wires its URL", () => {
+    pkg(".", { name: "shop", dependencies: { express: "5", mysql2: "3", ioredis: "5" } });
+    write("src/index.js", "");
+    let stack = parseStack(detect(root).yaml);
+    expect(stack.components.db).toMatchObject({ layer: "database", engine: "mysql" });
+    expect(stack.components.cache).toMatchObject({ layer: "database", engine: "redis", expectedSizeMB: 10 });
+    expect(stack.components.api).toMatchObject({ env: { DATABASE_URL: "${db.url}", REDIS_URL: "${cache.redisUrl}" } });
+
+    write(".env.example", "CACHE_URL=\n");
+    expect(parseStack(detect(root).yaml).components.api).toMatchObject({ env: { CACHE_URL: "${cache.redisUrl}" } });
+  });
+
+  it("wires the REST URL and token for the Upstash Redis SDK, and redis-py in a Python app", () => {
+    pkg(".", { name: "edge", dependencies: { hono: "4", "@upstash/redis": "1" } });
+    write("src/index.ts", "");
+    let res = detect(root);
+    let stack = parseStack(res.yaml);
+    expect(stack.components.cache).toMatchObject({ engine: "redis" });
+    expect(stack.components.api).toMatchObject({ runtime: "node-edge", env: { UPSTASH_REDIS_REST_URL: "${cache.url}", UPSTASH_REDIS_REST_TOKEN: "${cache.token}" } });
+    expect(res.yaml).not.toContain("TCP");
+
+    rmSync(join(root, "package.json"));
+    write("requirements.txt", "fastapi\nredis\n");
+    write("main.py", "");
+    stack = parseStack(detect(root).yaml);
+    expect(stack.components.cache).toMatchObject({ engine: "redis" });
+    expect(stack.components.api).toMatchObject({ runtime: "python", env: { REDIS_URL: "${cache.redisUrl}" } });
+  });
+
+  it("warns that a Worker can't use a TCP Redis client", () => {
+    pkg(".", { name: "edge", dependencies: { hono: "4", ioredis: "5" } });
+    write("src/index.ts", "");
+    expect(detect(root).yaml).toMatch(/NOTE: A Worker can't open Redis TCP connections/);
+  });
+
   it("flags what a static deploy cannot do instead of guessing", () => {
     pkg(".", { name: "blog", dependencies: { next: "15", "drizzle-orm": "1" } });
     write("next.config.mjs", "export default {}");
