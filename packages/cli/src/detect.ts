@@ -45,6 +45,8 @@ export interface BackendGuess extends Guess {
   /** Its wrangler config declares a queue producer. */
   producesQueue?: boolean;
   mongoEnvKey: string;
+  /** It uses the QStash SDK (@upstash/qstash, or qstash on PyPI). */
+  usesQStash?: boolean;
   /** It depends on an OpenTelemetry SDK or OTLP exporter. */
   exportsOtlp?: boolean;
 }
@@ -57,6 +59,8 @@ export interface StorageGuess extends Guess {
 }
 export interface QueueGuess extends Guess {
   layer: "queue";
+  /** The code uses QStash, so the queue belongs on Upstash. */
+  qstash?: boolean;
 }
 export interface ObservabilityGuess extends Guess {
   layer: "observability";
@@ -232,6 +236,9 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
       if (b && qs.consumer) b.consumesQueue = true;
       if (b && qs.producer) b.producesQueue = true;
       if (qs.producer || qs.consumer) queue ??= { layer: "queue", comment: `message queue (Queues in wrangler config in ${p.dir})` };
+      const qstashSdk = ["@upstash/qstash", "qstash"].find((d) => p.deps.has(d));
+      if (b && qstashSdk) b.usesQStash = true;
+      if (qstashSdk) queue ??= { layer: "queue", qstash: true, comment: `QStash message queue (${qstashSdk} in ${p.dir})` };
       const otel = otlpOf(p);
       if (b && otel) b.exportsOtlp = true;
       if (otel) obs ??= { layer: "observability", comment: `logs, metrics and traces over OTLP (${otel} in ${p.dir})` };
@@ -297,11 +304,21 @@ export function renderDraft(d: Draft): string {
       if (dbc && dbc.layer === "database" && dbc.engine === "postgres") env.push(`      ${c.dbEnvKey}: \${db.url}`);
       if (dbc && dbc.layer === "database" && dbc.engine === "mongodb") env.push(`      ${c.mongoEnvKey}: \${db.url}`);
       if (c.producesQueue && d.components.jobs) env.push("      JOBS_QUEUE: ${jobs.name}  # referencing the queue also binds it as env.JOBS on Cloudflare");
+      if (c.usesQStash && d.components.jobs) {
+        env.push(
+          "      QSTASH_URL: ${jobs.url}",
+          "      QSTASH_TOKEN: ${jobs.token}",
+          "      QSTASH_CURRENT_SIGNING_KEY: ${jobs.currentSigningKey}  # to verify deliveries",
+          "      QSTASH_NEXT_SIGNING_KEY: ${jobs.nextSigningKey}",
+        );
+      }
       if (c.exportsOtlp && d.components.obs) env.push("      OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}", "      OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}");
       if (env.length > 0) lines.push("    env:", ...env);
       if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
       lines.push(`    engine: ${c.engine}`, "    expectedSizeMB: 100  # a guess: set what you expect after a few months");
+    } else if (c.layer === "queue" && c.qstash) {
+      lines.push("    pin: upstash  # QStash", "    expectedMessagesPerDay: 100  # a guess: the free plan allows 1,000 deliveries a day, retries included");
     } else if (c.layer === "queue") {
       lines.push("    expectedMessagesPerDay: 1000  # a guess: each message is about 3 queue operations");
     } else if (c.layer === "observability") {

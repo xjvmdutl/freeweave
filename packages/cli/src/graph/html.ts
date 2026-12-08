@@ -31,6 +31,7 @@ const QUOTA_LABEL: Record<string, string> = {
   r2ClassB: "R2 Class B ops / month",
   queueOps: "Queue operations today",
   queues: "Queues",
+  queueMessages: "Queue deliveries today",
   stacks: "Grafana stacks",
   activeSeries: "Active metric series",
   logsGB: "Logs GB / month",

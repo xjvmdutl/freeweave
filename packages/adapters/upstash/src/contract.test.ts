@@ -64,4 +64,15 @@ describe.skipIf(!TOKEN)("Upstash API contract", () => {
       await adapter.destroy({ resourceId: res.resourceId, layer: "database" }, cred);
     }
   }, 120_000);
+
+  it.skipIf(!WRITE)("creates a QStash queue with its token and signing keys, and deletes it", async () => {
+    const res = await adapter.deploy(input("jobs", { layer: "queue", expectedMessagesPerDay: 0, env: {} } as ComponentSpec), cred);
+    try {
+      expect(res.outputs.enqueueUrl).toMatch(/^https:\/\/qstash-[a-z0-9-]+\.upstash\.io\/v2\/enqueue\/\S+\/$/);
+      expect(res.secrets.token).toMatch(/\S/);
+      expect(res.secrets.currentSigningKey).toMatch(/\S/);
+    } finally {
+      await adapter.destroy({ resourceId: res.resourceId, layer: "queue" }, cred);
+    }
+  }, 120_000);
 });

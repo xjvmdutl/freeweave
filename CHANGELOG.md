@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Upstash adapter: `queue` components on QStash. `up` creates a queue on the account's free QStash (in us-east-1 or
+  eu-central-1, whichever is nearer `regionHint`) and outputs `url`, `enqueueUrl` and secrets `token`,
+  `currentSigningKey`, `nextSigningKey`. QStash delivers each message to an HTTPS URL, so a queue some backend
+  `consumes` is never placed there (new `queueDelivery: "url"` in adapter meta). Free plan: 10 queues and 1,000
+  deliveries a day, retries included (`queueMessages`, planned from `expectedMessagesPerDay`). `status` counts queues.
+- `detect` drafts a QStash queue (`pin: upstash`) for `@upstash/qstash` or `qstash` and wires its env.
 - Render deploys `runtime: node` backends on its native Node.js runtime, so an Express or other Node API that `detect`
   drafts can be placed without a Dockerfile. Built from `repo:` like Docker services; the new backend fields `build`
   and `start` set the commands, otherwise they come from package.json in `path` (the lockfile picks npm, pnpm or

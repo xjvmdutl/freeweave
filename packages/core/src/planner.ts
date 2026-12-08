@@ -104,6 +104,7 @@ export function plan(input: PlanInput): PlanResult {
         commercialCheck(meta, stack.usage) ??
         ((input.exclude?.[name] ?? []).includes(meta.id) ? "excluded for this run" : null) ??
         consumerCheck(meta, spec, placedOn) ??
+        urlQueueCheck(meta, name, spec, stack.components) ??
         pingPongCheck(name, meta.id, history, now);
       if (reason) {
         rejected.push({ provider: meta.id, reason });
@@ -195,6 +196,18 @@ function consumerCheck(meta: AdapterMeta, spec: ComponentSpec, placedOn: Readonl
     if (at && at.id !== meta.id) return `consumes ${q}, which is on ${at.displayName}`;
   }
   return null;
+}
+
+/**
+ * A queue that delivers to URLs (QStash) has no consumer on its platform, so it can't take a queue
+ * that a backend `consumes`: that backend would have nowhere to run.
+ */
+function urlQueueCheck(meta: AdapterMeta, name: string, spec: ComponentSpec, components: Readonly<Record<string, ComponentSpec>>): string | null {
+  if (spec.layer !== "queue" || meta.queueDelivery !== "url") return null;
+  const consumer = Object.entries(components).find(([, c]) => c.layer === "backend" && c.consumes.includes(name));
+  return consumer
+    ? `delivers messages to a URL, so ${consumer[0]} can't consume ${name} with consumes (send to its URL instead)`
+    : null;
 }
 
 /** Expected usage plus what a new component takes just by existing on this provider. */

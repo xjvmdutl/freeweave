@@ -66,7 +66,7 @@ policy:
 ## `queue`로 백그라운드 작업 돌리기
 
 `queue` 컴포넌트는 요청을 붙잡아 둘 필요 없는 일(메일 발송, 웹훅, 이미지 리사이즈)을 넘기는 메시지 큐입니다.
-지금은 Cloudflare만 제공합니다(Workers Free 플랜의 Cloudflare Queues).
+Cloudflare Queues(Workers Free 플랜)와 Upstash QStash(아래)가 제공합니다.
 
 ```yaml
 api:
@@ -95,6 +95,32 @@ jobs:
 
 무료 플랜은 메시지를 24시간 보관하고, 모든 큐를 합쳐 하루 10,000 operation까지입니다. 자세한 건
 [Cloudflare 페이지](/ko/adapters/cloudflare)에 있습니다.
+
+### URL로 보내는 큐: Upstash QStash
+
+Upstash에서 큐는 [QStash](https://upstash.com/docs/qstash) 큐가 됩니다. QStash는 consumer를 실행하지 않습니다. 메시지마다
+HTTPS URL을 지정하면 QStash가 그 URL로 POST하고, 실패하면 다시 시도합니다. 그래서 어느 클라우드의 backend든 메시지를
+받을 수 있지만 `consumes`는 쓰지 않습니다(backend가 `consumes`하는 큐는 Upstash에 배치되지 않습니다).
+
+```yaml
+api:
+  layer: backend
+  runtime: node
+  env:
+    QSTASH_URL: ${jobs.url}
+    QSTASH_TOKEN: ${jobs.token}
+    QSTASH_CURRENT_SIGNING_KEY: ${jobs.currentSigningKey}   # 전달이 QStash에서 왔는지 검증
+    QSTASH_NEXT_SIGNING_KEY: ${jobs.nextSigningKey}
+jobs:
+  layer: queue
+  pin: upstash
+  expectedMessagesPerDay: 100
+```
+
+`@upstash/qstash`로 `client.queue({ queueName: "<jobs.name>" }).enqueueJSON({ url, body })`처럼 보내거나,
+`${jobs.enqueueUrl}<받을 URL>`에 `Authorization: Bearer <token>`으로 POST합니다. 무료 플랜은 하루 1,000번 전달(재시도도
+셈), 큐 10개, 메시지당 1 MB까지입니다. `up` 전에 Upstash 콘솔에서 QStash를 한 번 열어 두세요. `token`은 큐 전용이 아니라
+계정의 QStash 토큰입니다.
 
 ## `observability`로 로그·메트릭·트레이스 모으기
 
