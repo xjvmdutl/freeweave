@@ -23,7 +23,7 @@
 `package.json`(2단계 아래까지), wrangler 설정, `next.config`, Prisma·Drizzle 설정, `.env.example`을 읽고 컴포넌트 초안을 만듭니다.
 정적 프론트엔드(Vite, Next.js static export, Astro, SvelteKit, Nuxt, CRA), edge 또는 Node 백엔드와 진입 파일, Postgres 또는 SQLite,
 R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가져와서 코드가 이미 읽는 이름을 씁니다. 정적 배포로는 안 되는 것
-(`output: "export"`가 없는 Next.js, MySQL)은 맨 위에 `NOTE`로 적습니다.
+(`output: "export"`가 없는 Next.js)은 맨 위에 `NOTE`로 적습니다.
 
 ## up
 

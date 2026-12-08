@@ -24,7 +24,7 @@ Reads `package.json` files (up to two levels down), wrangler config, `next.confi
 `.env.example`, then drafts components: static frontends (Vite, Next.js static export, Astro, SvelteKit, Nuxt, CRA),
 edge or Node backends with their entry file, Postgres or SQLite, R2/S3 storage. Env names come from your
 `.env.example`, so the draft uses the names your code already reads. What a static deploy can't handle (a Next.js app
-without `output: "export"`, MySQL) is listed as a `NOTE` at the top.
+without `output: "export"`) is listed as a `NOTE` at the top.
 
 ## up
 

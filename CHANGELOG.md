@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- TiDB Cloud adapter and the `mysql` engine: a `database` with `engine: mysql` becomes a TiDB Cloud Starter cluster
+  (MySQL-compatible; five free per organization, each with 5 GiB of row storage and 50 million Request Units a month,
+  throttled rather than billed past that). No spending limit is ever set. The key is `PUBLIC_KEY:PRIVATE_KEY` (HTTP
+  Digest). Outputs `host`, `port`, `user`, `database`, secrets `url` (mysql2 TLS), `prismaUrl` (`sslaccept=strict`),
+  `password`. `status` counts Starter instances.
+- `detect` drafts MySQL from a Prisma or Drizzle MySQL config or a driver (mysql2, mysql, PyMySQL, mysqlclient,
+  aiomysql) and wires `${db.url}`, or `${db.prismaUrl}` for Prisma, instead of noting that MySQL isn't supported.
 - Upstash adapter: `queue` components on QStash. `up` creates a queue on the account's free QStash (in us-east-1 or
   eu-central-1, whichever is nearer `regionHint`) and outputs `url`, `enqueueUrl` and secrets `token`,
   `currentSigningKey`, `nextSigningKey`. QStash delivers each message to an HTTPS URL, so a queue some backend
