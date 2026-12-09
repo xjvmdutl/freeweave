@@ -149,8 +149,6 @@ freeweave graph --open          # 배포된 스택을 한눈에
 freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배포
 ```
 
-![배포된 데모: 페이지가 env.json에서 API 주소를 읽고, "Add a visit"을 누를 때마다 Worker를 거쳐 D1에 한 줄씩 기록](docs/demo-visit.gif)
-
 의존 순서대로 배포하면서 앞 컴포넌트의 출력값(URL, DB 접속 정보)을 다음 컴포넌트의 env에 넣습니다.
 
 - 프론트엔드는 정적 빌드(`dist:`)를 올립니다. `spa: true`면 모르는 경로에 `index.html`을 돌려줍니다.
