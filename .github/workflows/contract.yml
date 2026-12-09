@@ -6,7 +6,7 @@ name: API contract
 # FREEWEAVE_CONTRACT_WRITE=1 to also create and delete throwaway resources
 # (Cloudflare D1 + R2, a Neon project, a Turso database, an Upstash Redis database: its account must
 # have none, since the free plan allows one, and a QStash queue: QStash must be opened once; an Atlas Free cluster: its organization must have none; a Grafana Cloud access policy and token, on the
-# org's one stack, which is created and deleted only if the org has none; an empty B2 bucket and its key; a TiDB Cloud Starter cluster: its organization needs a free slot); Supabase, Vercel and Render stay read-only.
+# org's one stack, which is created and deleted only if the org has none; an empty B2 bucket and its key; a TiDB Cloud Starter cluster: its organization needs a free slot); Supabase, Vercel, Netlify and Render stay read-only.
 on:
   schedule:
     - cron: "41 18 * * *" # 03:41 KST
@@ -45,8 +45,27 @@ jobs:
           FREEWEAVE_UPSTASH_TOKEN: ${{ secrets.CONTRACT_UPSTASH_TOKEN }}
           FREEWEAVE_RENDER_TOKEN: ${{ secrets.CONTRACT_RENDER_TOKEN }}
           FREEWEAVE_VERCEL_TOKEN: ${{ secrets.CONTRACT_VERCEL_TOKEN }}
+          FREEWEAVE_NETLIFY_TOKEN: ${{ secrets.CONTRACT_NETLIFY_TOKEN }}
           FREEWEAVE_CONTRACT_WRITE: ${{ vars.FREEWEAVE_CONTRACT_WRITE }}
-        run: pnpm vitest run contract.test
+        # A missing token skips its tests and leaves the run green, so say which providers were not checked.
+        run: |
+          tested=() skipped=()
+          for file in packages/adapters/*/src/contract.test.ts; do
+            id=$(basename "$(dirname "$(dirname "$file")")")
+            var="FREEWEAVE_$(echo "$id" | tr a-z A-Z)_TOKEN"
+            if [ -n "${!var:-}" ]; then tested+=("$id"); else skipped+=("$id"); fi
+          done
+          {
+            echo "### API contract"
+            echo "- Tested: ${tested[*]:-none}"
+            echo "- Skipped, no CONTRACT_<PROVIDER>_TOKEN secret: ${skipped[*]:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ ${#tested[@]} -eq 0 ]; then
+            echo "::warning title=No API was tested::No CONTRACT_<PROVIDER>_TOKEN secret is set, so every contract test was skipped."
+          elif [ ${#skipped[@]} -gt 0 ]; then
+            echo "::notice title=Some APIs were not tested::No token for: ${skipped[*]}"
+          fi
+          pnpm vitest run contract.test
 
       - name: Open an issue on failure
         if: failure() && github.event_name == 'schedule'
