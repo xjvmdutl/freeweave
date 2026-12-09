@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - `watch` pushes free-tier usage to the stack's `observability` component over OTLP (#87): gauges
   `freeweave_quota_used`, `freeweave_quota_limit` and `freeweave_quota_ratio` labelled `provider`, `key` and
