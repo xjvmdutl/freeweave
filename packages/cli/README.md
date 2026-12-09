@@ -2,29 +2,34 @@
 
 **Weave free-tier cloud services into one stack — without breaking anyone's terms.**
 
-Register one account per provider, describe your app in `stack.yaml`, and FreeWeave places the frontend,
-backend, database and storage on the free plan with the most headroom, deploys them and wires them together.
+Register one account per provider, describe your app in `stack.yaml`, and FreeWeave places each part (frontend, backend,
+database, storage, queue, observability) on a free plan that fits, deploys it and wires the parts together.
 One account per provider, commercial-use filters and "no circumventing limits" rules are enforced in code.
 
 ```bash
 npx freeweave init --accept-tos     # drafts stack.yaml from your repository
-npx freeweave keys add cloudflare   # verified, stored in the OS keychain
-npx freeweave status                # live free-tier usage
+npx freeweave plan                  # where each part would go, and why; no account needed
+npx freeweave keys add neon         # verified, stored in the OS keychain
 npx freeweave up                    # plan → confirm → deploy and wire
+npx freeweave status                # live free-tier usage
 ```
 
-| Provider | Verify token | Live usage | Deploy |
-| --- | --- | --- | --- |
-| Cloudflare | ✓ | Workers requests, D1 storage and rows, R2 storage and operations, Hyperdrive | static frontend, Worker, D1, R2 (+ Hyperdrive to Postgres) |
-| Supabase | ✓ | projects, DB, Storage | Postgres project |
-| Neon | ✓ | storage | Postgres project |
-| Render | ✓ | instance hours (estimated) | Docker web service from a Git repo (non-commercial) |
-| Turso | ✓ | databases, storage, rows read/written | SQLite database (non-commercial) |
-| Vercel | ✓ | — (no public usage API) | static frontend |
+| Layer | Deploys to |
+| --- | --- |
+| Frontend | Cloudflare Workers, Vercel, Netlify |
+| Backend | Cloudflare Workers, Render (Docker, Node.js, Python) |
+| Database | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
+| Storage | Cloudflare R2, Backblaze B2 |
+| Queue | Cloudflare Queues, Upstash QStash |
+| Observability | Grafana Cloud |
 
-Also: `down` (delete what `up` created), `watch` (usage log and alerts before a limit runs out),
-`relocate` (move a component to another provider, with rollback), `graph` (HTML or Mermaid view of the stack),
-`detect`, `doctor`, and `mcp` (use it from Claude Code: `claude mcp add freeweave -- npx -y freeweave mcp`).
+Some free plans are non-commercial; `usage: commercial` in `stack.yaml` skips them. What each provider needs and reports:
+[Adapters](https://xjvmdutl.github.io/freeweave/adapters/).
+
+Also: `down` (delete what `up` created), `watch` (usage log and alerts before a limit runs out), `relocate` (move a
+component to another provider, with rollback), `secrets` (values for `${env.NAME}`, in the OS keychain), `mesh status`
+(are the private links closed?), `graph` (HTML or Mermaid view of the stack), `detect`, `doctor`, and `mcp` (use it from
+Claude Code: `claude mcp add freeweave -- npx -y freeweave mcp`).
 
 Writing an adapter? Its types are in [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core).
 

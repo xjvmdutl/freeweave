@@ -124,7 +124,7 @@ FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 
 | 핑퐁 방지 | 떠난 서비스로 30일 안에 되돌아가지 않음 |
 | 우회 의도 조항 | 약관에 한도 회피 금지 조항이 있으면 자동 이전하지 않음 |
 
-각 서비스의 무료 한도와 약관은 공식 문서로 확인했고(2026-12-04), 어댑터 코드에 출처 링크가 있습니다.
+각 서비스의 무료 한도와 약관은 공식 문서로 확인했고, 어댑터 코드에 검토일과 출처 링크가 있습니다.
 매달 GitHub Actions가 그 페이지들을 다시 읽어서, 한도 숫자나 약관 문구가 바뀌면 `terms-change` 이슈를 엽니다.
 **각 서비스 약관을 지킬 책임은 사용자에게 있습니다.**
 
@@ -171,7 +171,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Grafana Cloud | ✓ | 스택 수, active series, 이번 달 로그·트레이스 수집량, 청구 여부 | OTLP 엔드포인트용 Free 스택과 쓰기 전용 토큰 (조직당 스택 1개) |
 | Backblaze B2 | ✓ | 공개 사용량 API 없음 | 비공개 버킷과 그 버킷 전용 애플리케이션 키 (S3 호환, 10 GB 무료, 카드 불필요) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
-| Netlify | ✓ | 공개 사용량 API 없음 | 정적 프론트 (월 300크레딧, 배포 1회 15크레딧, 소진 시 팀 전체 프로젝트 일시 정지) |
+| Netlify | ✓ | 공개 사용량 API 없음 | 정적 프론트 (월 300크레딧, 배포 1회 15크레딧, 소진 시 팀 전체 프로젝트 일시 정지. 2026년 7월 28일 이후 만든 팀은 새 프로젝트가 비공개라 방문자에게 401이 뜨고, `up`이 공개 설정 링크와 함께 경고) |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
 - 비밀번호와 접속 정보는 OS 키체인에만 저장하고 `state.json`에는 남기지 않습니다.
@@ -196,6 +196,16 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 - `observability` 컴포넌트는 Grafana Cloud Free 스택이 됩니다(active series 10,000개, 한 달 로그·트레이스 각 50 GB). OpenTelemetry SDK에 `OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}`, `OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}`를 주면 됩니다. 토큰은 `ORG_SLUG:glc_…` 형태의 Cloud Access Policy 토큰입니다. [stack.yaml 가이드](docs/ko/guide/stack-yaml.md) 참고.
 - `storage` 컴포넌트는 Backblaze B2 버킷이 될 수도 있습니다(10 GB 무료, 결제 수단 불필요). S3 클라이언트에 `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`, `S3_ENDPOINT: ${files.endpoint}`를 주면 됩니다. 토큰은 `KEY_ID:APPLICATION_KEY`. 버킷에 파일이 남아 있으면 `down`이 지우지 않습니다.
 - 키체인을 쓸 수 없거나 토큰이 없으면 아무것도 만들지 않습니다. 실패하면 거기서 멈추고, 앞에서 만든 건 기록합니다.
+
+### 내 비밀값
+
+```bash
+freeweave secrets set STRIPE_KEY   # 화면에 안 보이게 입력(또는 --stdin), OS 키체인에 저장
+freeweave secrets list             # 이름, 값의 출처, 쓰는 컴포넌트. 값은 보여 주지 않음
+```
+
+`stack.yaml`에서는 `STRIPE_KEY: ${env.STRIPE_KEY}`로 씁니다. `up`은 셸, 키체인, `stack.yaml` 옆의 `.env` 순서로 찾아 비밀값으로
+넘기고, `stack.yaml`에 비밀값을 그대로 적으면 경고합니다. [자세히](https://xjvmdutl.github.io/freeweave/ko/guide/secrets).
 
 ## 실제 앱을 클라우드 3곳에
 
@@ -232,7 +242,7 @@ components:
 이 앱을 올리면서 FreeWeave에 생긴 것:
 
 - Docker 백엔드용 **Render 어댑터** (Render는 GitHub 자격 증명으로 읽을 수 있는 저장소만 빌드합니다)
-- JWT 시크릿을 git에 안 올리는 **`${env.NAME}`**
+- JWT 시크릿을 git에 안 올리는 **`${env.NAME}`** (여기서는 `.env`, `freeweave secrets set`을 쓰면 키체인)
 - **`proxy`**: 사이트(workers.dev)와 API(onrender.com)가 서로 다른 사이트라 Safari가 로그인 쿠키를 버렸습니다
 - `up`에서 **바뀌지 않은 코드는 건너뛰기**: 프론트만 다시 빌드해도 전부 다시 배포하지 않습니다
 - 알아 둘 한도: Render 무료 인스턴스는 15분 동안 요청이 없으면 잠들고(깨는 데 약 1분), SMTP 포트를 막아서 메일은 HTTP 메일
@@ -253,6 +263,9 @@ api:
 맨 위 데모가 이것을 Cloudflare에서 돌린 모습입니다.
 
 https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
+
+`freeweave mesh status`로 언제든 다시 확인할 수 있습니다. Node, Express, Hono, Workers 백엔드는
+[`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh)(`npm i @freeweave/mesh`)로 요청을 검사합니다.
 
 자세한 내용, 한계, 서명 형식: [비공개 연결 (mesh)](https://xjvmdutl.github.io/freeweave/ko/guide/mesh).
 
@@ -281,7 +294,10 @@ freeweave watch --once    # 한 번만 (cron, GitHub Actions용)
 
 사용량을 `.freeweave/usage.jsonl`에 쌓고, `warnAt`을 넘거나, 한도에 닿거나, **초기화 전에 바닥날 추세**면 알립니다.
 같은 알림은 6시간 동안 다시 보내지 않습니다. 한도를 넘었거나 곧 넘을 때는 옮길 컴포넌트와 대상을 알려주지만
-(`freeweave relocate api --to vercel`), 직접 옮기지는 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
+(`freeweave relocate web --to vercel`), 직접 옮기지는 않습니다. GitHub Actions에서 돌리는 예시는 [README](README.md#stay-under-the-limits-watch)에 있습니다.
+
+`observability` 컴포넌트를 배포했다면 사용량을 Grafana로도 보냅니다(`freeweave_quota_used`, `freeweave_quota_limit`,
+`freeweave_quota_ratio`). 끄려면 `--no-metrics`.
 
 ## 이전: `relocate`
 
@@ -324,7 +340,7 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 ## 커뮤니티 어댑터
 
 ```bash
-npm install -D freeweave-adapter-netlify
+npm install -D freeweave-adapter-example
 freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 ```
 
@@ -338,13 +354,27 @@ freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
+`freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_detect`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
 토큰은 평소처럼 키체인에서 읽고 도구에는 넘기지 않습니다. `freeweave_up`은 `confirm: true`로 다시 호출하기 전까지 미리보기만 보여 줍니다.
+
+## 로드맵
+
+지금까지: 서비스 12곳 배치·배포·연결, `watch`, Postgres 데이터까지 옮기는 `relocate`, `graph`, MCP, 커뮤니티 어댑터, 비공개 연결,
+키체인 비밀값. 릴리스별 내용은 [변경 기록](CHANGELOG.md)에 있습니다.
+
+다음:
+
+- `watch`가 한도뿐 아니라 배포한 앱이 살아 있는지도 확인
+- Postgres용 `freeweave backup`
+- 상태와 비밀값을 다른 컴퓨터로 옮기기, CI에서 배포하기
+- 옮겨도 주소가 그대로인 커스텀 도메인
+- 개발·운영 환경 분리
+- 비공개 연결: Worker 자동 서명·검사, Python·Java 도우미, 키 교체
 
 ## 기여하기
 
-[CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 주세요. 지금 가장 도움이 되는 기여는 새 서비스 어댑터
-(Netlify 등)와 각 서비스의 무료 한도·약관 검증입니다.
+[CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 주세요. 지금 가장 도움이 되는 기여는 새 서비스 어댑터와
+각 서비스의 무료 한도·약관 검증입니다. 보안 취약점은 [SECURITY.md](SECURITY.md)를 봐 주세요.
 
 ## 라이선스
 

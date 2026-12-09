@@ -1,6 +1,6 @@
 {
   "name": "@freeweave/core",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "FreeWeave core: stack schema, ToS guards, planner, wiring, quota forecast — and the ProviderAdapter types for writing adapters.",
   "license": "MIT",
   "type": "module",

@@ -226,7 +226,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Backblaze B2 | storage → a private bucket (named `<project>-<component>-<random>`, since names are global) in the account's data region, and an application key that can only use that bucket. `down` deletes both, and refuses while the bucket still has files | `bucket`, `endpoint` (S3), `region`, `accessKeyId`, secret `secretAccessKey` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
-| Netlify | frontend → file-digest deploy of the static build (`dist:`; `spa` and `proxy` become `_redirects`). Free is 300 credits a month, 15 per production deploy, and running out pauses every project on the team | `url` (`<site>.netlify.app`), `site` |
+| Netlify | frontend → file-digest deploy of the static build (`dist:`; `spa` and `proxy` become `_redirects`). Free is 300 credits a month, 15 per production deploy, and running out pauses every project on the team. Teams created since 28 July 2026 start projects private (visitors get 401): `up` warns and links to the setting that makes the site public | `url` (`<site>.netlify.app`), `site` |
 
 **Frontends** are static builds (`dist:` points at the build folder; `spa: true` serves `index.html` for client-side
 routes). A static build can't read env at runtime, so `up` publishes the frontend's `env` as `/__freeweave/env.json`
@@ -251,6 +251,17 @@ a month). Point the OpenTelemetry SDK at it with `OTEL_EXPORTER_OTLP_ENDPOINT: $
 A `storage` component can also become a Backblaze B2 bucket (10 GB free, no payment method needed), for any S3 client:
 `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`, `S3_ENDPOINT: ${files.endpoint}`.
 B2 has no usage API, so `status` can't show its usage.
+
+### Your own secrets
+
+```bash
+freeweave secrets set STRIPE_KEY   # hidden prompt, or --stdin; kept in the OS keychain
+freeweave secrets list             # names, where each comes from and who uses it; never values
+```
+
+Use one in `stack.yaml` as `STRIPE_KEY: ${env.STRIPE_KEY}`. `up` looks in the shell, then the keychain, then a `.env` next to
+`stack.yaml`, passes it on as a secret, and warns about a secret written straight into `stack.yaml`.
+[More](https://xjvmdutl.github.io/freeweave/guide/secrets).
 
 ## A real app on three clouds
 
@@ -287,7 +298,7 @@ components:
 What it took, and what FreeWeave gained from it:
 
 - **Render adapter** for the Docker backend (Render only builds repositories its GitHub credential can read).
-- **`${env.NAME}`** so the JWT secret stays in a git-ignored `.env`.
+- **`${env.NAME}`** so the JWT secret stays out of Git (in a `.env` here; `freeweave secrets set` keeps it in the keychain).
 - **`proxy`**: the site on workers.dev and the API on onrender.com were two sites, and Safari dropped the login cookie.
 - **Skipping unchanged code** on `up`: rebuilding the frontend no longer redeploys everything else.
 - Limits to know: Render's free instance sleeps after 15 minutes (about a minute to wake) and blocks SMTP ports, so
@@ -308,6 +319,9 @@ api:
 The demo at the top is this, on Cloudflare:
 
 https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
+
+`freeweave mesh status` checks the links again any time. Backends on Node, Express, Hono or Workers check calls with
+[`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh) (`npm i @freeweave/mesh`).
 
 Details, limits and the signing format: [Private wiring (mesh)](https://xjvmdutl.github.io/freeweave/guide/mesh).
 
@@ -340,7 +354,10 @@ Each reading goes to `.freeweave/usage.jsonl` (35 days kept). `watch` alerts whe
 hits its limit, or is **on track to run out before it resets** (a linear trend over the current period). Alerts print
 to the terminal and go to the webhook; the same alert is not re-sent for 6 hours. Adapter notes (e.g. a D1 database near
 its 500 MB cap) are passed on too. When a limit is over or about to run out, the alert names a move you could plan,
-e.g. `freeweave relocate api --to vercel` — `watch` never moves anything itself.
+e.g. `freeweave relocate web --to vercel` — `watch` never moves anything itself.
+
+With an `observability` component deployed, each reading also goes to Grafana as `freeweave_quota_used`,
+`freeweave_quota_limit` and `freeweave_quota_ratio`, to graph and alert on (`--no-metrics` turns it off).
 
 No machine running all the time? Run it from GitHub Actions — the cache keeps the usage log between runs so forecasts work:
 
@@ -419,7 +436,7 @@ The page is a single self-contained file: no server, no external scripts, no sec
 ## Community adapters
 
 ```bash
-npm install -D freeweave-adapter-netlify # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
+npm install -D freeweave-adapter-example # any package named freeweave-adapter-* or @scope/freeweave-adapter-*
 freeweave adapters                        # the "source" column shows where each adapter came from
 ```
 
@@ -435,7 +452,7 @@ fails to load or reuses a built-in id is skipped with a note.
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave mcp` serves `freeweave_status`, `freeweave_plan`, `freeweave_up` and `freeweave_doctor` over stdio, in the
+`freeweave mcp` serves `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_detect` and `freeweave_doctor` over stdio, in the
 directory it starts in. Tokens come from the keychain as usual; the tools never see them. `freeweave_up` only previews
 until it is called again with `confirm: true`, so the agent has to show you what it will create first.
 
@@ -446,45 +463,31 @@ until it is called again with `confirm: true`, so the agent has to show you what
 3. **Order** — stateful layers (database, storage) first because they are hardest to move; usage committed
    by earlier placements in the same plan counts against the quota.
 
-The planner is a pure function: same input, same plan. An optional AI agent (v1) explains and drafts;
-it never makes the placement decision.
+The planner is a pure function: same input, same plan.
 
 ## Packages
 
 | Package | What |
 | --- | --- |
-| [`freeweave`](https://www.npmjs.com/package/freeweave) | CLI (on npm; the adapters below are bundled into it) |
-| [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, ToS guards, planner, wiring, quota forecast, and the `ProviderAdapter` type for adapter authors (on npm) |
-| `@freeweave/adapter-cloudflare` | Token verify + live usage (Workers, D1, R2) |
-| `@freeweave/adapter-supabase` | Token verify + live usage (projects, DB, Storage) |
-| `@freeweave/adapter-neon` | Token verify + live usage (storage) |
-| `@freeweave/adapter-render` | Token verify + estimated instance hours, Docker, Node.js or Python web service deploy from a Git repo |
-| `@freeweave/adapter-atlas` | Token verify + live usage (Free clusters), MongoDB Free cluster deploy |
-| `@freeweave/adapter-turso` | Token verify + live usage (databases, storage, rows), SQLite database deploy |
-| `@freeweave/adapter-upstash` | Token verify + live usage (databases, storage, commands, bandwidth), Redis database deploy |
-| `@freeweave/adapter-vercel` | Token verify, static frontend deploy |
+| [`freeweave`](https://www.npmjs.com/package/freeweave) | The CLI, with all twelve adapters bundled in |
+| [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, terms guards, planner, wiring, quota forecast, and the `ProviderAdapter` type for adapter authors |
+| [`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh) | Signs and checks calls to `ingress: internal` backends (Node 20+, Workers) |
+
+What each adapter reads and deploys: [Adapters](https://xjvmdutl.github.io/freeweave/adapters/).
 
 ## Roadmap
 
-- **v0.1** — planner, ToS guards, CLI `plan` ✅
-- **v0.2** — verified limits and terms for all four providers ✅, OS keychain ✅, Cloudflare `verify`/`quota` ✅, `status` ✅
-- **v0.3** — `verify` for all four, `quota` for Supabase and Neon ✅
-- **v0.4** — `up`: D1, R2, Workers, Neon and Supabase databases, wiring, keychain secrets ✅; on npm (`freeweave`, `@freeweave/core`) ✅
-- **next** — Gate 1 run on real accounts (incl. one Supabase → Neon move); `relocate` ✅
-- **Gate 1** — deploy the example stack end-to-end on four providers
-  - ✅ 2026-12-05, Cloudflare only: `examples/cloudflare-edge` (`stack.no-r2.yaml`: static site → Worker → D1) on a new free
-    account with no payment method, wiring checked live (`env.json` → API → D1 write). Found and fixed on the way: a new
-    account has no workers.dev subdomain (0.4.2 creates it)
-  - ✅ 2026-12-06, three providers: `examples/multi-cloud` (static site on Vercel → Worker on Cloudflare → Neon Postgres
-    through Hyperdrive) on free accounts with no payment method, checked live in a browser (`env.json` → API → Hyperdrive →
-    Neon write). Found on the way: Hyperdrive caches reads for up to a minute, so the example's queries read fresh
-  - ✅ 2026-12-06, a real app: Tarot Bloom (React on Cloudflare → Spring Boot in Docker on Render → Neon Postgres),
-    see [A real app on three clouds](#a-real-app-on-three-clouds). Found on the way: Safari drops the cross-site login
-    cookie (0.5.1 adds `proxy`), and a Render account needs a Git credential to build a repo
-  - next: Supabase, R2 (needs a payment method on the account), one Supabase → Neon move
-- **v1** — `watch` with exhaustion forecast ✅, MCP server ✅, community adapter loading ✅, stateless auto-relocation, AI agent
-- **Gate 2** — first community adapter merged
-- **v2** — approved database/storage migration, community adapters
+Done so far: placement, deploys and wiring on twelve providers, `watch`, `relocate` with Postgres data, `graph`, MCP,
+community adapters, private wiring and keychain secrets. Every release is in the [changelog](CHANGELOG.md).
+
+Next:
+
+- `watch` checks that the deployed app is up, not only its quotas
+- `freeweave backup` for Postgres
+- Move state and secrets to another machine, and deploy from CI
+- Custom domains, so a move keeps the address
+- Separate dev and prod environments
+- Private wiring: Workers sign and check on their own, Python and Java helpers, key rotation
 
 ## Contributing
 
