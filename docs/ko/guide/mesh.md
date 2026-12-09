@@ -184,7 +184,7 @@ FreeWeave가 넣는 env가 없으면(로컬 실행) 받는 쪽은 모두 통과�
 | 위치 | 서명 (부르는 쪽) | 확인 (받는 쪽) |
 | --- | --- | --- |
 | Cloudflare 프런트엔드 `proxy` | 자동: FreeWeave가 만드는 프록시 Worker. 브라우저가 보낸 `X-FreeWeave-Mesh`는 지우고, `X-Forwarded-For`는 Cloudflare가 아는 클라이언트 IP로 채움 | — |
-| Cloudflare Worker → Cloudflare Worker | 네이티브: 서비스 바인딩, 공개 구간 없음. 받는 쪽은 `workers.dev` 주소를 끌 수 있음: 진짜 비공개 | 그 경로에는 필요 없음 |
+| Cloudflare Worker → Cloudflare Worker | 평소처럼 서명하고 서비스 바인딩으로 보냄: Worker는 같은 계정의 `workers.dev` 주소를 fetch할 수 없음(오류 1042). 받는 쪽 `workers.dev` 주소 끄기(진짜 비공개)는 2단계 | `withMesh()` |
 | Cloudflare Worker 백엔드, 그 밖의 대상 | 자동: `up`이 번들에서 `fetch`를 감쌈 | 자동: `up`이 `fetch` 핸들러를 감쌈 |
 | Render / Docker, Node | `@freeweave/mesh`의 `meshFetch()` | Express, Hono, 일반 `Request`용 `freeweaveMesh()` |
 | Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |

@@ -78,6 +78,8 @@ describe("cloudflare deploy", () => {
             { component: "cache", layer: "database", provider: "cloudflare", resourceId: "d1-uuid", outputs: {} },
             { component: "files", layer: "storage", provider: "cloudflare", resourceId: "p-files", outputs: {} },
             { component: "pg", layer: "database", provider: "neon", resourceId: "np-1", outputs: {} },
+            { component: "auth-svc", layer: "backend", provider: "cloudflare", resourceId: "p-auth-svc", outputs: {} },
+            { component: "legacy", layer: "backend", provider: "render", resourceId: "srv-1", outputs: {} },
           ],
         },
       ),
@@ -96,6 +98,7 @@ describe("cloudflare deploy", () => {
         { type: "plain_text", name: "MODE", text: "prod" },
         { type: "d1", name: "CACHE", database_id: "d1-uuid" },
         { type: "r2_bucket", name: "FILES", bucket_name: "p-files" },
+        { type: "service", name: "AUTH_SVC", service: "p-auth-svc" },
       ],
     });
     expect(await (form.get("index.js") as Blob).text()).toContain("export default");

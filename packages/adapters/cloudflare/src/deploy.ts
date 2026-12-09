@@ -29,7 +29,8 @@ type Binding =
   | { type: "d1"; name: string; database_id: string }
   | { type: "r2_bucket"; name: string; bucket_name: string }
   | { type: "hyperdrive"; name: string; id: string }
-  | { type: "queue"; name: string; queue_name: string };
+  | { type: "queue"; name: string; queue_name: string }
+  | { type: "service"; name: string; service: string };
 
 /** D1 database. D1 has no network URL: Workers reach it through a binding named after the component. */
 export async function deployD1(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
@@ -98,6 +99,9 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     if (dep.layer === "database") bindings.push({ type: "d1", name, database_id: dep.resourceId });
     if (dep.layer === "storage") bindings.push({ type: "r2_bucket", name, bucket_name: dep.resourceId });
     if (dep.layer === "queue") bindings.push({ type: "queue", name, queue_name: dep.outputs.name ?? dep.resourceId });
+    // Another Worker of the stack: a Worker can't fetch a workers.dev URL on its own account (error 1042),
+    // so it gets a service binding, Cloudflare's internal path. env.<NAME>.fetch(url) reaches it.
+    if (dep.layer === "backend") bindings.push({ type: "service", name, service: dep.resourceId });
   }
   const consumes = [...new Set(input.spec.consumes)].map((component) => {
     const dep = input.dependencies.find((d) => d.component === component);

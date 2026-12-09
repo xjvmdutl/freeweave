@@ -85,7 +85,7 @@ describe("cloudflare frontend deploy", () => {
     const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
     expect(metadata.assets.config.run_worker_first).toEqual(["/api", "/api/*"]);
     const code = await (form.get("index.js") as Blob).text();
-    expect(code).toContain(`["/api","https://api.onrender.com"]`);
+    expect(code).toContain(`["/api","https://api.onrender.com",null]`);
     expect(logs.join("\n")).toMatch(/proxying \/api → https:\/\/api.onrender.com/);
   });
 
@@ -155,6 +155,37 @@ describe("cloudflare frontend deploy", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it("reaches a Worker of the same stack through a service binding, not workers.dev (error 1042)", async () => {
+    const code = proxyWorker({ "/api": "https://p-api.junho.workers.dev", "/ext": "https://ext.example" }, undefined, { "/api": "API" });
+    const mod = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    const bound: string[] = [];
+    const publicCalls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => (publicCalls.push(url), new Response("public"))) as typeof fetch;
+    try {
+      const env = { ASSETS: { fetch: async () => new Response("asset") }, API: { fetch: async (url: string) => (bound.push(url), new Response("bound")) } };
+      expect(await (await mod.default.fetch(new Request("https://web.example/api/me"), env)).text()).toBe("bound");
+      expect(await (await mod.default.fetch(new Request("https://web.example/ext/a"), env)).text()).toBe("public");
+      expect(bound).toEqual(["https://p-api.junho.workers.dev/api/me"]);
+      expect(publicCalls).toEqual(["https://ext.example/ext/a"]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    const { fetch: cfFetch, calls } = fake(() => []);
+    await createCloudflareAdapter({ fetch: cfFetch }).deploy(
+      input({
+        proxy: { "/api": "https://p-api.junho.workers.dev" },
+        dependencies: [{ component: "api", layer: "backend", provider: "cloudflare", resourceId: "p-api", outputs: { url: "https://p-api.junho.workers.dev" }, secrets: {} }],
+      }),
+      cred,
+    );
+    const form = calls.find((c) => c.method === "PUT")!.body as FormData;
+    const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+    expect(metadata.bindings).toContainEqual({ type: "service", name: "API", service: "p-api" });
+    expect(await (form.get("index.js") as Blob).text()).toContain(`["/api","https://p-api.junho.workers.dev","API"]`);
   });
 
   it("binds the mesh keys as a secret and names the caller in the code", async () => {

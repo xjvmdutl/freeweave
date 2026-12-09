@@ -178,6 +178,19 @@ describe("callers and servers end to end", () => {
     expect(await meshGuard(new Request("https://api.example/x"), {})).toBeNull(); // no config: off
   });
 
+  it("goes through a Cloudflare service binding named after the peer when the Worker has one", async () => {
+    const viaBinding: Request[] = [];
+    const base = vi.fn(async () => new Response("public"));
+    const mf = createMeshFetch(
+      { ...env("https://api.example"), API: { fetch: async (r: Request) => (viaBinding.push(r), new Response("bound")) } },
+      base,
+    );
+    expect(await (await mf("http://api/x")).text()).toBe("bound");
+    expect(viaBinding[0]!.url).toBe("https://api.example/x");
+    expect(viaBinding[0]!.headers.get("x-freeweave-mesh")).toMatch(/^v1;caller=web;/);
+    expect(base).not.toHaveBeenCalled();
+  });
+
   it("is plain fetch for anything that isn't a peer, and strips a forged header", async () => {
     const seen: Request[] = [];
     const mf = createMeshFetch(env("https://api.example"), async (r) => {
