@@ -7,6 +7,11 @@
   `confidence`, so quotas can be graphed and alerted on in Grafana. On when `up` deployed one; `--no-metrics` turns it
   off; in CI it reads `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS`. A hand-written OTLP/JSON payload,
   no SDK. Tested on Grafana Cloud Free: 54 series accepted.
+- Netlify adapter (#53): static frontends on Netlify Free with the file-digest deploy API (only changed files are
+  uploaded), `/__freeweave/env.json`, and `spa` / `proxy` as a generated `_redirects`. `verify` returns the Netlify
+  user. No usage API, so no `quota`. Terms reviewed: commercial use allowed, no clause about avoiding limits, one
+  account (AUP 7). The meta notes the catch: 300 credits a month, 15 per production deploy, and running out pauses
+  every project on the team.
 - Mesh: proof that it works. After deploying, `up` probes `/__freeweave/mesh` on every internal backend, unsigned
   (expects 401, or `report`) and signed as each caller (expects 204), and says which edges are verified, open
   (middleware missing), refused (stale key) or unanswered. A fresh Worker's 404 page is retried for up to 30 s.

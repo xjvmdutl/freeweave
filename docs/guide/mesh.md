@@ -191,7 +191,7 @@ Without FreeWeave's env (running locally) the receiver lets everything through a
 | Render / Docker, Node | `meshFetch()` from `@freeweave/mesh` | `freeweaveMesh()` for Express, Hono or a plain `Request` |
 | Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |
 | Render / Docker, Java | — | Servlet filter (Spring Boot) |
-| Vercel frontend `proxy` | Not possible: Vercel rewrites can't add a secret header | — |
+| Vercel or Netlify frontend `proxy` | Not possible: their rewrites can't add a secret header | — |
 | Browser code | Never: anything in the browser is public | — |
 
 Code FreeWeave writes or bundles is signed and checked for you. A backend that a provider builds from your
@@ -202,7 +202,7 @@ turned off.
 
 `up` stops before touching anything when:
 
-- a frontend on **Vercel** proxies to an internal backend (it can't sign);
+- a frontend on **Vercel** or **Netlify** proxies to an internal backend (it can't sign);
 - a **frontend's env** references an internal backend's URL: the browser would call it directly and couldn't sign.
   The fix is `proxy` (one origin, no CORS);
 - an internal backend's **caller is on a runtime with no helper yet** (a Java caller, say), in `enforce`.

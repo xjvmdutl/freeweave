@@ -189,7 +189,7 @@ FreeWeave가 넣는 env가 없으면(로컬 실행) 받는 쪽은 모두 통과�
 | Render / Docker, Node | `@freeweave/mesh`의 `meshFetch()` | Express, Hono, 일반 `Request`용 `freeweaveMesh()` |
 | Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |
 | Render / Docker, Java | — | 서블릿 필터 (Spring Boot) |
-| Vercel 프런트엔드 `proxy` | 불가: Vercel rewrites는 비밀 헤더를 붙일 수 없음 | — |
+| Vercel·Netlify 프런트엔드 `proxy` | 불가: 이들의 rewrites는 비밀 헤더를 붙일 수 없음 | — |
 | 브라우저 코드 | 절대 불가: 브라우저에 있는 것은 모두 공개 | — |
 
 FreeWeave가 직접 만들거나 번들하는 코드는 서명과 확인을 알아서 합니다. 공급자가 저장소에서 빌드하는 백엔드는 헬퍼가
@@ -199,7 +199,7 @@ FreeWeave가 직접 만들거나 번들하는 코드는 서명과 확인을 알�
 
 `up`은 아무것도 건드리기 전에 이런 경우 멈춥니다:
 
-- **Vercel** 프런트엔드가 internal 백엔드로 프록시함 (서명할 수 없음);
+- **Vercel**이나 **Netlify** 프런트엔드가 internal 백엔드로 프록시함 (서명할 수 없음);
 - **프런트엔드 env**가 internal 백엔드 주소를 참조함: 브라우저가 직접 부르게 되는데 서명할 수 없음. 해결책은 `proxy`
   (한 origin, CORS 불필요);
 - `enforce`에서 internal 백엔드를 **아직 헬퍼가 없는 런타임**(예: Java)이 부름.

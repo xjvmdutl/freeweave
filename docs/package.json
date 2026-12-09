@@ -19,6 +19,7 @@
     "@freeweave/adapter-supabase": "workspace:*",
     "@freeweave/adapter-tidb": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
+    "@freeweave/adapter-netlify": "workspace:*",
     "vitepress": "^1"
   }
 }

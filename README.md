@@ -17,8 +17,8 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 > Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, MySQL, SQLite, MongoDB, Redis), storage, queues,
 > Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
-> All eleven adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud read live usage, Render's is
-> estimated (Vercel, Render and Backblaze B2 have no usage API).
+> All twelve adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud read live usage, Render's is
+> estimated (Vercel, Netlify, Render and Backblaze B2 have no usage API).
 > `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
 
 ## Compliance by design
@@ -85,6 +85,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Backblaze B2 | `KEY_ID:APPLICATION_KEY`: an application key for all buckets (*listBuckets*, *writeBuckets*, *deleteBuckets*, *listKeys*, *writeKeys*, *deleteKeys*), or the master key | Account only — B2 publishes no usage API |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
+| Netlify | Personal access token | Account only — Netlify publishes no credit usage API |
 
 A missing permission only skips that part of `status`.
 
@@ -139,6 +140,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Backblaze B2 | storage → a private bucket (named `<project>-<component>-<random>`, since names are global) in the account's data region, and an application key that can only use that bucket. `down` deletes both, and refuses while the bucket still has files | `bucket`, `endpoint` (S3), `region`, `accessKeyId`, secret `secretAccessKey` |
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
+| Netlify | frontend → file-digest deploy of the static build (`dist:`; `spa` and `proxy` become `_redirects`). Free is 300 credits a month, 15 per production deploy, and running out pauses every project on the team | `url` (`<site>.netlify.app`), `site` |
 
 **Frontends** are static builds (`dist:` points at the build folder; `spa: true` serves `index.html` for client-side
 routes). A static build can't read env at runtime, so `up` publishes the frontend's `env` as `/__freeweave/env.json`

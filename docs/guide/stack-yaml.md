@@ -174,7 +174,7 @@ web:
 
 The path is forwarded unchanged with the method, headers, body and cookies; the response, `Set-Cookie` included,
 comes back as is. Call the API with relative URLs (`fetch("/api/me")`), and the backend needs no CORS for the
-frontend. Cloudflare runs it in the frontend's Worker, Vercel as rewrites in a generated `vercel.json`.
+frontend. Cloudflare runs it in the frontend's Worker, Vercel as rewrites in a generated `vercel.json`, Netlify as rewrites in a generated `_redirects`.
 
 The backend then shouldn't reference `${web.url}` (that would be a cycle); write the frontend's URL as a literal if it
 still needs one, for links in emails, say.

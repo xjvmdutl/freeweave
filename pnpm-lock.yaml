@@ -38,6 +38,9 @@ importers:
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../packages/adapters/neon
+      '@freeweave/adapter-netlify':
+        specifier: workspace:*
+        version: link:../packages/adapters/netlify
       '@freeweave/adapter-render':
         specifier: workspace:*
         version: link:../packages/adapters/render
@@ -89,6 +92,12 @@ importers:
         version: link:../../core
 
   packages/adapters/neon:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/netlify:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -154,6 +163,9 @@ importers:
       '@freeweave/adapter-neon':
         specifier: workspace:*
         version: link:../adapters/neon
+      '@freeweave/adapter-netlify':
+        specifier: workspace:*
+        version: link:../adapters/netlify
       '@freeweave/adapter-render':
         specifier: workspace:*
         version: link:../adapters/render

@@ -296,5 +296,23 @@
         "AWS에서는 340초 동안 쉬는 연결이 끊기고 트랜잭션은 30분까지입니다. 커넥션 풀의 연결 수명을 5분 정도로 두세요."
       ]
     }
+  },
+  "netlify": {
+    "token": { "en": "Personal access token (User settings → Applications → Personal access tokens).", "ko": "개인 액세스 토큰 (User settings → Applications → Personal access tokens)." },
+    "read": ["Personal access token (Netlify publishes no credit usage API)"],
+    "deploy": ["Same token"],
+    "outputs": { "frontend": ["url", "site"] },
+    "notes": {
+      "en": [
+        "Free is 300 credits a month and a production deploy costs 15 of them, so about 20 deploys before any traffic.",
+        "When the credits run out, every project on the team pauses until the next cycle, not just the busy one.",
+        "`proxy` becomes `_redirects` rewrites; they can't sign calls, so a proxy to an `ingress: internal` backend is refused."
+      ],
+      "ko": [
+        "Free는 월 300크레딧이고 프로덕션 배포 한 번에 15크레딧이 들어, 트래픽 없이도 배포 약 20번이면 끝납니다.",
+        "크레딧이 바닥나면 많이 쓴 사이트만이 아니라 팀의 모든 프로젝트가 다음 주기까지 멈춥니다.",
+        "`proxy`는 `_redirects` 리라이트가 되며 서명을 못 하므로 `ingress: internal` 백엔드로의 proxy는 거부합니다."
+      ]
+    }
   }
 }
