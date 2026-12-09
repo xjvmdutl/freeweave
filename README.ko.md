@@ -1,6 +1,7 @@
 # FreeWeave
 
-**여러 클라우드의 무료 플랜을 약관을 지키면서 하나의 스택으로 엮어 주는 오픈소스 CLI**
+**실제 앱을 무료 플랜만으로: 프론트, API, DB를 서로 다른 클라우드에 두고, 연결하고, 외부에서 못 부르게 막고,
+한도 안에서 굴립니다. `stack.yaml` 하나, 월 0원.**
 
 [![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
@@ -8,11 +9,71 @@
 
 [English](README.md) · 한국어 · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
 
-서비스마다 계정 하나씩 API 토큰을 등록하고 `stack.yaml`에 앱에 필요한 것(프론트, 백엔드, DB, 스토리지)만 적으면,
-FreeWeave가 실시간 무료 한도 여유, 리전, 같은 서비스끼리 묶기, 사용량 측정 신뢰도를 보고 어디에 둘지 정합니다.
-그다음 리소스를 만들고 서로 연결(DB 접속 정보, API URL, 바인딩)해 주며, 한도가 차기 전에 알려 줍니다.
+<p align="center">
+  <img src="docs/mesh-demo.gif" width="860" alt="Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시">
+  <br>
+  <sub><code>freeweave up</code>이 배포하고 연결하고, 비공개 연결을 하나하나 확인합니다 · 직접 부르면 401, 앱 자신의 호출은 통과 ·
+  <a href="#클라우드를-넘는-비공개-연결-ingress-internal">▶ 고화질 영상 (34초)</a></sub>
+</p>
 
-![실제 앱을 FreeWeave graph로 본 모습: 프론트는 Cloudflare, API는 Render, Postgres는 Neon에 있고 DATABASE_URL·ALLOWED_ORIGINS로 연결되며, 서비스별 무료 한도 사용량이 링으로 표시됨](docs/stack-graph.png)
+프론트는 Cloudflare, Postgres는 Neon, 컨테이너는 Render, 대시보드는 Grafana가 무료로 줍니다. 그런데 같이 쓰려면
+대시보드 다섯 개를 오가며 접속 정보를 복사해 붙이고, 백엔드는 누구나 부를 수 있는 채로 두고, 한도는 사이트가
+멈춰야 알게 됩니다. 그 일을 FreeWeave가 합니다.
+
+```yaml
+# stack.yaml
+project: shop
+usage: personal
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    spa: true
+    proxy:
+      /api: ${api.url}     # 같은 출처
+  api:
+    layer: backend
+    runtime: node
+    repo: https://github.com/you/shop
+    path: ./api
+    ingress: internal      # 나머지는 401
+    env:
+      DATABASE_URL: ${db.url}   # 키체인에 보관
+  db:
+    layer: database
+    engine: postgres
+```
+
+```bash
+npx freeweave init      # 저장소를 보고 stack.yaml 초안을 써 줌
+npx freeweave up        # 배치, 생성, 연결, 배포, 확인
+```
+
+- **배치를 대신.** 남은 무료 한도, 리전, 서비스가 돌릴 수 있는 것, 무료 플랜 약관을 보고 컴포넌트마다 자리를 정합니다
+  (`usage: commercial`이면 비상업용 플랜은 뺍니다).
+- **연결을 대신.** 접속 문자열, URL, CORS, 같은 출처 프록시, 서비스 바인딩을 채워 넣습니다. 비밀값은 파일이 아니라
+  OS 키체인에 둡니다.
+- **클라우드를 넘어 비공개로.** `ingress: internal`이면 호출하는 쪽이 그 연결 전용 키로 요청에 서명합니다. `up`이
+  연결마다 실제로 확인하고, `freeweave graph`에 자물쇠로 표시합니다.
+- **갑자기 멈추지 않게.** `status`와 `watch`가 실제 사용량을 읽어 한도 전에 알려 주고, `watch`는 Grafana로 보낼 수도
+  있습니다. `relocate`는 컴포넌트를 다른 서비스로 옮기고, 실패하면 되돌립니다.
+- **규칙 안에서.** 서비스당 계정 하나, 어댑터마다 약관 검토, 무료 한도를 부풀리는 일은 하지 않습니다. 이 검사는 끌 수
+  없습니다([아래](#약관-준수를-코드로-강제합니다)).
+
+### 서비스 12곳, 레이어 6개
+
+| 레이어 | 배포 대상 |
+| --- | --- |
+| 프론트엔드 | Cloudflare Workers, Vercel, Netlify |
+| 백엔드 | Cloudflare Workers, Render (Docker, Node.js, Python) |
+| 데이터베이스 | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
+| 스토리지 | Cloudflare R2, Backblaze B2 |
+| 큐 | Cloudflare Queues, Upstash QStash |
+| 관측 | Grafana Cloud |
+
+Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud는 실제 사용량을 읽고, Render는
+추정하며, Vercel·Netlify·Backblaze B2는 사용량 API가 없습니다. 바뀌지 않은 코드는 다시 배포하지 않습니다.
+다른 서비스는 [커뮤니티 어댑터](#커뮤니티-어댑터)로.
 
 ## 약관 준수를 코드로 강제합니다
 
@@ -106,8 +167,10 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 
 ## 실제 앱을 클라우드 3곳에
 
-맨 위 그래프는 Tarot Bloom이라는 React + Spring Boot + Postgres 앱입니다. 결제 수단 없는 무료 계정들에 `stack.yaml`
-하나로 배포했습니다.
+Tarot Bloom이라는 React + Spring Boot + Postgres 앱입니다. 결제 수단 없는 무료 계정들에 `stack.yaml` 하나로
+배포했습니다.
+
+![실제 앱을 FreeWeave graph로 본 모습: 프론트는 Cloudflare, API는 Render, Postgres는 Neon에 있고 DATABASE_URL·ALLOWED_ORIGINS로 연결되며, 서비스별 무료 한도 사용량이 링으로 표시됨](docs/stack-graph.png)
 
 ```yaml
 project: taro
@@ -155,7 +218,9 @@ api:
   ingress: internal          # web(proxy)과 caller(env)만 부를 수 있음
 ```
 
-![Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시](docs/mesh-demo.gif)
+맨 위 데모가 이것을 Cloudflare에서 돌린 모습입니다.
+
+https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
 
 자세한 내용, 한계, 서명 형식: [비공개 연결 (mesh)](https://xjvmdutl.github.io/freeweave/ko/guide/mesh).
 
