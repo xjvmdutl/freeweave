@@ -1,7 +1,7 @@
 {
   "name": "freeweave",
-  "version": "0.7.1",
-  "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring, quota tracking and deploys across Cloudflare, Supabase, Neon, MongoDB Atlas, Turso, Upstash, Render and Vercel.",
+  "version": "0.7.2",
+  "description": "Weave free-tier cloud services into one stack — ToS-respecting placement, wiring, quota tracking and deploys across twelve providers, including Cloudflare, Vercel, Netlify, Render, Neon and Supabase.",
   "license": "MIT",
   "type": "module",
   "author": "Junho Kim (https://github.com/xjvmdutl)",
@@ -72,7 +72,7 @@
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^3.25.0",
+    "zod": "^4.6.7",
     "@freeweave/mesh": "workspace:*"
   }
 }

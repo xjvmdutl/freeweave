@@ -17,7 +17,7 @@ npm i -D @freeweave/core
 import type { ProviderAdapter } from "@freeweave/core";
 
 const adapter: ProviderAdapter = {
-  meta: { id: "turso", displayName: "Turso" /* … */ },
+  meta: { id: "example", displayName: "Example" /* … */ },
   // verify, quota, deploy, destroy
 };
 export default adapter;

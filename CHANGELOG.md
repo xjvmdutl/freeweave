@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.2
 
+- Security: `zod` 3 → 4 in the CLI and `@freeweave/core` (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized input).
+  `stackSchema` in `@freeweave/core` is now a zod 4 schema. `stack.yaml` errors are worded a little differently: a
+  missing field reads `required (string)`. The test tools (vitest 4, vite 6) and the Python examples in
+  `examples/render-native` move to patched versions too; those don't ship in the packages.
 - Netlify: `up` warns when the deployed site answers visitors with 401, and links to the setting that makes it public.
   Projects on teams created since 28 July 2026 start private, so the first deploy looked done but nobody could open it.
   Found in the first live deploy (#53).

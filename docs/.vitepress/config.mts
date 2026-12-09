@@ -36,6 +36,7 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: "Backblaze B2", link: `${prefix}/adapters/b2` },
       { text: "TiDB Cloud", link: `${prefix}/adapters/tidb` },
       { text: "Vercel", link: `${prefix}/adapters/vercel` },
+      { text: "Netlify", link: `${prefix}/adapters/netlify` },
       { text: t.writing, link: `${prefix}/guide/writing-an-adapter` },
     ],
   },

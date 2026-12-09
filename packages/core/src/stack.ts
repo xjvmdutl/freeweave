@@ -1,7 +1,7 @@
 import { parse } from "yaml";
 import { z } from "zod";
 
-const envSchema = z.record(z.string()).default({});
+const envSchema = z.record(z.string(), z.string()).default({});
 
 const componentSchema = z.discriminatedUnion("layer", [
   z.object({
@@ -28,7 +28,7 @@ const componentSchema = z.discriminatedUnion("layer", [
       .default({}),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
   z.object({
     layer: z.literal("backend"),
@@ -69,7 +69,7 @@ const componentSchema = z.discriminatedUnion("layer", [
     publicPaths: z.array(z.string().regex(/^\/[^?#]*$/, "a path such as /health or /webhooks/*")).default([]),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
   z.object({
     layer: z.literal("database"),
@@ -77,14 +77,14 @@ const componentSchema = z.discriminatedUnion("layer", [
     expectedSizeMB: z.number().nonnegative().default(0),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
   z.object({
     layer: z.literal("storage"),
     expectedSizeGB: z.number().nonnegative().default(0),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
   z.object({
     /** A message queue. Producers reference it in env (or get a native binding); a backend `consumes` it. */
@@ -93,7 +93,7 @@ const componentSchema = z.discriminatedUnion("layer", [
     expectedMessagesPerDay: z.number().nonnegative().default(0),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
   z.object({
     /**
@@ -109,7 +109,7 @@ const componentSchema = z.discriminatedUnion("layer", [
     expectedActiveSeries: z.number().nonnegative().default(0),
     env: envSchema,
     pin: z.string().optional(),
-    expectedUsage: z.record(z.number()).optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
 ]);
 
@@ -117,7 +117,7 @@ export const stackSchema = z.object({
   project: z.string().min(1),
   usage: z.enum(["personal", "commercial"]),
   regionHint: z.string().optional(),
-  components: z.record(componentSchema).refine((c) => Object.keys(c).length > 0, {
+  components: z.record(z.string(), componentSchema).refine((c) => Object.keys(c).length > 0, {
     message: "at least one component is required",
   }),
   /** Private wiring between components (docs/guide/mesh.md). */
@@ -126,7 +126,7 @@ export const stackSchema = z.object({
       /** report: unsigned calls to internal backends are logged and let through. enforce: answered 401. */
       mode: z.enum(["report", "enforce"]).default("report"),
     })
-    .default({}),
+    .prefault({}),
   policy: z
     .object({
       warnAt: z.number().gt(0).lte(1).default(0.8),
@@ -138,20 +138,27 @@ export const stackSchema = z.object({
           colocation: z.number().nonnegative().default(0.25),
           reliability: z.number().nonnegative().default(0.1),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
 });
 
 export type Stack = z.infer<typeof stackSchema>;
 export type ComponentSpec = Stack["components"][string];
+
+/** zod says "Invalid key in record" and "expected string, received undefined"; say what to write instead. */
+function readable(issue: z.core.$ZodIssue): string {
+  if (issue.code === "invalid_key") return issue.issues[0]?.message ?? issue.message;
+  if (issue.code === "invalid_type" && issue.message.endsWith("received undefined")) return `required (${issue.expected})`;
+  return issue.message;
+}
 
 /** Parse and validate stack.yaml text. Throws a readable error on invalid input. */
 export function parseStack(text: string): Stack {
   const raw = parse(text);
   const result = stackSchema.safeParse(raw);
   if (!result.success) {
-    const lines = result.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`);
+    const lines = result.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${readable(i)}`);
     throw new Error(`Invalid stack.yaml:\n${lines.join("\n")}`);
   }
   return result.data;
