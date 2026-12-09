@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RelocationRecord, RelocationRun, ResourceRecord } from "@freeweave/core";
+import type { ProbeRecord } from "./meshprobe.js";
 
 /**
  * Local state in .freeweave/state.json. Never holds secrets: API tokens and secret
@@ -23,6 +24,8 @@ export interface State {
   relocations: Record<string, RelocationRun>;
   /** Mesh edge ("web>api") → key epoch, and the next one while a rotation is under way. Not secret. */
   meshEpochs?: Record<string, { current: number; next?: number }>;
+  /** Last live probe of the mesh (`up` or `freeweave mesh status`): what the graph's locks show. */
+  meshProbe?: ProbeRecord;
 }
 
 const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });

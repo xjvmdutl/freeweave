@@ -11,6 +11,7 @@
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why |
 | `up [-f file] [--offline] [--yes]` | Create and wire everything; asks first |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
+| `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
 | `watch [--once] [--interval <min>] [--webhook <url>]` | Track usage, forecast limits, alert |
 | `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |

@@ -16,6 +16,7 @@ import { graphCommand } from "./graph/command.js";
 import { downCommand } from "./down.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
+import { meshCommand } from "./mesh.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -36,7 +37,8 @@ Usage:
                                           Show where each component would go and why
   freeweave up [-f stack.yaml] [--offline] [--force] [--yes]
                                           Create databases/storage/backends and wire them together
-                                          (code that has not changed is skipped; --force redeploys it)
+                                          (code that has not changed is skipped; --force redeploys it;
+                                          --offline skips live usage and the mesh probe)
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
@@ -48,6 +50,7 @@ Usage:
                                           (Postgres data is copied with pg_dump/pg_restore)
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
+  freeweave mesh status [-f stack.yaml]   Probe every internal backend: is it closed, and does it accept its callers?
   freeweave doctor                        Check ToS reviews and unverified limits
   freeweave mcp                           Serve status, plan, up and doctor as MCP tools over stdio
   freeweave --version                     Print the version
@@ -262,6 +265,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "graph":
       return graphCommand(rest, { adapters, store: new KeychainStore(), cwd });
+
+    case "mesh":
+      return meshCommand(rest, { store: new KeychainStore(), cwd });
 
     case "watch":
       return watchCommand(rest, { adapters, store: new KeychainStore(), cwd });

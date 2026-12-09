@@ -14,7 +14,17 @@ export interface TopologyNode {
   resourceId?: string;
   /** Public outputs only (URLs, ids). Never secrets. */
   outputs: Outputs;
+  /** A backend with `ingress: internal`: only its wired callers may call it. */
+  internal?: boolean;
 }
+
+/**
+ * How a call into an internal backend is protected, from the last live probe:
+ * verified (closed, caller accepted), report (open on purpose while turning the mesh on), unprotected
+ * (middleware missing), rejected (caller's key refused), unverified (no answer), not-deployed, or
+ * unchecked (never probed).
+ */
+export type MeshEdgeState = "verified" | "report" | "unprotected" | "rejected" | "unverified" | "not-deployed" | "unchecked";
 
 export interface TopologyEdge {
   /** The component that uses the other one. */
@@ -25,6 +35,8 @@ export interface TopologyEdge {
   keys: string[];
   /** Crosses providers: extra latency, possibly egress. */
   crossCloud: boolean;
+  /** Set when `to` is an internal backend. */
+  mesh?: MeshEdgeState;
 }
 
 export interface ClusterUsage {
@@ -56,7 +68,7 @@ export interface Topology {
   edges: TopologyEdge[];
   /** Components with no provider (shown apart). */
   unplaced: string[];
-  summary: { deployed: number; planned: number; unplaced: number; crossCloudEdges: number };
+  summary: { deployed: number; planned: number; unplaced: number; crossCloudEdges: number; meshEdges: number; meshVerified: number };
 }
 
 /** Front of the stack first: frontend → backend → queue → database → storage → observability. */
@@ -70,12 +82,16 @@ export interface TopologyInput {
   /** Where the planner would put components that are not deployed yet. */
   placements?: readonly Placement[];
   snapshots?: Readonly<Record<string, QuotaSnapshot>>;
+  /** Last mesh probe: edge id ("web>api") → status. */
+  meshProbe?: Readonly<Record<string, { status: string }>>;
 }
 
 /**
  * The stack as logical clusters — one per provider — with the wiring between
  * components. Pure: no network, no secrets.
  */
+const MESH_STATES = new Set<string>(["verified", "report", "unprotected", "rejected", "unverified", "not-deployed", "unchecked"]);
+
 export function buildTopology(input: TopologyInput): Topology {
   const { stack } = input;
   const placements = new Map((input.placements ?? []).map((p) => [p.component, p]));
@@ -89,6 +105,7 @@ export function buildTopology(input: TopologyInput): Topology {
       : placement
         ? { component: name, layer: spec.layer, provider: placement.provider, status: "planned", outputs: {} }
         : { component: name, layer: spec.layer, provider: null, status: "unplaced", outputs: {} };
+    if (spec.layer === "backend" && spec.ingress === "internal") nodes[name]!.internal = true;
   }
 
   const byRank = (a: string, b: string) => LAYER_RANK[nodes[a]!.layer] - LAYER_RANK[nodes[b]!.layer] || a.localeCompare(b);
@@ -111,7 +128,12 @@ export function buildTopology(input: TopologyInput): Topology {
     for (const [dep, keys] of keysByDep) {
       const a = nodes[name]!.provider;
       const b = nodes[dep]!.provider;
-      edges.push({ from: name, to: dep, keys, crossCloud: a !== null && b !== null && a !== b });
+      const edge: TopologyEdge = { from: name, to: dep, keys, crossCloud: a !== null && b !== null && a !== b };
+      if (nodes[dep]!.internal) {
+        const probed = input.meshProbe?.[`${name}>${dep}`]?.status;
+        edge.mesh = probed && MESH_STATES.has(probed) ? (probed as MeshEdgeState) : "unchecked";
+      }
+      edges.push(edge);
     }
   }
   edges.sort((x, y) => byRank(x.from, y.from) || byRank(x.to, y.to));
@@ -162,6 +184,8 @@ export function buildTopology(input: TopologyInput): Topology {
       planned: all.filter((n) => n.status === "planned").length,
       unplaced: all.filter((n) => n.status === "unplaced").length,
       crossCloudEdges: edges.filter((e) => e.crossCloud).length,
+      meshEdges: edges.filter((e) => e.mesh).length,
+      meshVerified: edges.filter((e) => e.mesh === "verified").length,
     },
   };
 }

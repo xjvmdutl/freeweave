@@ -6,6 +6,7 @@ import { apply, parseStack, plan, previewActions, type Credential, type Outputs,
 import { bundleWorker } from "./bundle.js";
 import { loadUserEnv } from "./userenv.js";
 import { describeMesh, loadMesh, meshIssues, reportMeshIssues } from "./mesh.js";
+import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import { listFilesUnder } from "./files.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
@@ -21,6 +22,9 @@ export interface UpDeps {
   confirm?: (question: string) => Promise<boolean>;
   log?: (s: string) => void;
   error?: (s: string) => void;
+  /** For the mesh probe after deploying. */
+  fetch?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Keychain key for a component's secret outputs. */
@@ -194,5 +198,18 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     for (const [k, v] of Object.entries(r.outputs ?? {})) log(`    ${k}: ${v}`);
   }
   if (storedSecrets) log("\nSecret outputs (passwords, connection strings) are in the OS keychain, never in state.json.");
+
+  // Prove the private wiring holds: a backend marked internal without the middleware is still open.
+  if (mesh && !values.offline) {
+    const probes = await probeMesh(stack, state, mesh, { fetch: deps.fetch, retries: 6, sleep: deps.sleep });
+    if (probes.length > 0) {
+      log("\nMesh check (/__freeweave/mesh):");
+      for (const line of formatProbes(probes)) log(line);
+      if (probes.some(isBroken)) log("An internal backend is open or refuses its callers: see the lines above. `freeweave mesh status` checks again.");
+      else if (probes.some((p) => p.status === "unverified")) log("Some edges didn't answer (a sleeping free service?): `freeweave mesh status` checks again later.");
+      state.meshProbe = probeRecord(probes);
+      saveState(deps.cwd, state);
+    }
+  }
   return ok ? 0 : 1;
 }

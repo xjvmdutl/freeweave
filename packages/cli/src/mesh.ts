@@ -1,6 +1,10 @@
-import { internalBackends, meshEdges, meshIssues, meshMaterial, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { internalBackends, meshEdges, meshIssues, meshMaterial, parseStack, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
+import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import type { SecretStore } from "./secrets.js";
-import type { State } from "./state.js";
+import { loadState, saveState, type State } from "./state.js";
 
 /** Keychain key of a project's master key, which every mesh key is derived from. */
 export const masterKeyName = (project: string) => `master:${project}`;
@@ -47,3 +51,43 @@ export function reportMeshIssues(issues: readonly MeshIssue[], log: (s: string) 
 }
 
 export { meshIssues };
+
+export interface MeshDeps {
+  store: SecretStore;
+  cwd: string;
+  fetch?: typeof fetch;
+  retries?: number;
+  sleep?: (ms: number) => Promise<void>;
+  log?: (s: string) => void;
+  error?: (s: string) => void;
+}
+
+/** `freeweave mesh status [-f stack.yaml]`: probe every edge live and save the result for the graph. */
+export async function meshCommand(args: string[], deps: MeshDeps): Promise<number> {
+  const log = deps.log ?? console.log;
+  const error = deps.error ?? console.error;
+  const [sub, ...rest] = args;
+  if (sub !== "status") {
+    error("Usage: freeweave mesh status [-f stack.yaml]");
+    return 1;
+  }
+  const { values } = parseArgs({ args: rest, options: { file: { type: "string", short: "f", default: "stack.yaml" } } });
+  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  if (internalBackends(stack).length === 0) {
+    log("No backend has ingress: internal, so there is no mesh to check.");
+    return 0;
+  }
+  const raw = await deps.store.get(masterKeyName(stack.project));
+  if (!raw) {
+    error(`No mesh master key for ${stack.project} in the keychain: run \`freeweave up\` first.`);
+    return 1;
+  }
+  const state = loadState(deps.cwd);
+  const material = await meshMaterial(stack, new Uint8Array(Buffer.from(raw, "base64url")), state.meshEpochs ?? {});
+  const probes = await probeMesh(stack, state, material, { fetch: deps.fetch, retries: deps.retries ?? 2, sleep: deps.sleep });
+  log(`Mesh (${stack.mesh.mode}) — /__freeweave/mesh on each internal backend:`);
+  for (const line of formatProbes(probes)) log(line);
+  state.meshProbe = probeRecord(probes);
+  saveState(deps.cwd, state);
+  return probes.some(isBroken) ? 1 : 0;
+}

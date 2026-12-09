@@ -75,7 +75,7 @@ describe("buildTopology", () => {
       { from: "api", to: "db", keys: ["DATABASE_URL", "DB_HOST"], crossCloud: true },
       { from: "api", to: "files", keys: ["FILES"], crossCloud: false },
     ]);
-    expect(topo.summary).toEqual({ deployed: 1, planned: 3, unplaced: 1, crossCloudEdges: 1 });
+    expect(topo.summary).toEqual({ deployed: 1, planned: 3, unplaced: 1, crossCloudEdges: 1, meshEdges: 0, meshVerified: 0 });
   });
 
   it("labels a frontend's proxy link with its path prefix", () => {
@@ -87,4 +87,25 @@ describe("buildTopology", () => {
     const t = buildTopology({ stack: proxied, adapters: all, resources: {}, placements: plan({ stack: proxied, adapters: all, registered: new Set(all.map((a) => a.id)) }).placements, snapshots: {} });
     expect(t.edges.find((e) => e.from === "web")?.keys).toEqual(["proxy /api"]);
   });
+
+  it("marks internal backends and how each call into them is protected", () => {
+    const meshed = stackSchema.parse({
+      project: "demo",
+      usage: "personal",
+      mesh: { mode: "enforce" },
+      components: {
+        web: { layer: "frontend", proxy: { "/api": "${api.url}" } },
+        worker: { layer: "backend", runtime: "node-edge", env: { API: "${api.url}" } },
+        api: { layer: "backend", runtime: "node-edge", ingress: "internal", env: { DATABASE_URL: "${db.url}" } },
+        db: { layer: "database", engine: "postgres" },
+      },
+    });
+    const t = buildTopology({ stack: meshed, adapters: all, resources: {}, meshProbe: { "web>api": { status: "verified" }, "worker>api": { status: "bogus" } } });
+    expect(t.nodes.api?.internal).toBe(true);
+    expect(t.nodes.worker?.internal).toBeUndefined();
+    const mesh = Object.fromEntries(t.edges.map((e) => [`${e.from}>${e.to}`, e.mesh]));
+    expect(mesh).toEqual({ "web>api": "verified", "worker>api": "unchecked", "api>db": undefined });
+    expect(t.summary).toMatchObject({ meshEdges: 2, meshVerified: 1 });
+  });
 });
+

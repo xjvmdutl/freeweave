@@ -11,6 +11,7 @@
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유 |
 | `up [-f file] [--offline] [--yes]` | 만들고 연결. 먼저 물어봄 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
+| `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
 | `watch [--once] [--interval <min>] [--webhook <url>]` | 사용량 기록, 소진 예측, 알림 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |

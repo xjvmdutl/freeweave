@@ -153,7 +153,7 @@ function node(n: TopologyNode): string {
     </div>
     <div class="node-text">
       <div class="node-name">${esc(n.component)}</div>
-      <div class="node-meta"><span class="pill">${n.layer}</span><span class="state">${n.status}</span></div>
+      <div class="node-meta"><span class="pill">${n.layer}</span>${n.internal ? `<span class="pill internal" title="ingress: internal — only its wired callers may call it">🔒 internal</span>` : ""}<span class="state">${n.status}</span></div>
       ${detail ? `<div class="node-detail">${detail}</div>` : ""}
     </div>
   </div>`;
@@ -298,6 +298,9 @@ export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Aler
   .legend .ring.planned::before { border:2.5px dashed var(--muted); }
   .wire-label { font:600 11px ui-sans-serif, system-ui, sans-serif; fill:var(--muted); paint-order:stroke; stroke:var(--card); stroke-width:6px; stroke-linejoin:round; }
   .wire-label.cross { fill:var(--cross); }
+  .wire-label.mesh-verified { fill:var(--ok); } .wire-label.mesh-bad { fill:var(--hot); }
+  .pill { white-space:nowrap; }
+  .pill.internal { color:var(--ok); border-color:var(--ok); }
 </style>
 </head>
 <body>
@@ -309,6 +312,7 @@ export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Aler
     <span class="chip"><i style="background:var(--muted)"></i><b>${s.planned}</b> planned</span>
     <span class="chip"><i style="background:var(--hot)"></i><b>${s.unplaced}</b> pending</span>
     <span class="chip"><i style="background:var(--cross)"></i><b>${s.crossCloudEdges}</b> cross-cloud link${s.crossCloudEdges === 1 ? "" : "s"}</span>
+    ${s.meshEdges ? `<span class="chip" title="from the last \`freeweave mesh status\` or \`up\`"><i style="background:var(--ok)"></i><b>${s.meshVerified}/${s.meshEdges}</b> private link${s.meshEdges === 1 ? "" : "s"} verified</span>` : ""}
   </div>
   ${banner(alerts, t)}
   <div class="board" id="board">
@@ -316,10 +320,11 @@ export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Aler
     ${t.clusters.map((c) => cluster(c, t, used, risks)).join("")}
     ${pending}
   </div>
-  <div class="legend"><span class="ring">running</span><span class="ring planned">planned</span><span class="ln">wired in the same provider</span><span class="ln cross">cross-cloud (latency, egress)</span></div>
+  <div class="legend"><span class="ring">running</span><span class="ring planned">planned</span><span class="ln">wired in the same provider</span><span class="ln cross">cross-cloud (latency, egress)</span>${s.meshEdges ? `<span>🔒 private, verified · 🔓 report mode · ⚠ open or refused · ◌ not checked (<code>freeweave mesh status</code>)</span>` : ""}</div>
 </main>
 <script>
 const EDGES = ${edges};
+const LOCK = { verified: "🔒 ", report: "🔓 ", unprotected: "⚠ ", rejected: "⚠ ", unverified: "◌ ", "not-deployed": "◌ ", unchecked: "◌ " };
 function draw() {
   const board = document.getElementById("board"), svg = document.getElementById("wires");
   const b = board.getBoundingClientRect();
@@ -336,7 +341,9 @@ function draw() {
     const dx = z.x - a.x, dy = z.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
     // Same column: straight down. Otherwise arc downward, away from the names right of each circle.
     const straight = Math.abs(dx) < 12;
-    const bend = straight ? 0 : Math.min(90, 0.22 * len) * (ux >= 0 ? 1 : -1) * (i % 2 && !e.crossCloud ? 0.6 : 1);
+    // Same row: dip well below the circles, or the wire runs through the names beside them.
+    const sameRow = Math.abs(dy) < 20;
+    const bend = straight ? 0 : sameRow ? (a.r + 22) * 2 * (ux >= 0 ? 1 : -1) : Math.min(90, 0.22 * len) * (ux >= 0 ? 1 : -1) * (i % 2 && !e.crossCloud ? 0.6 : 1);
     const mx = (a.x + z.x) / 2 - uy * bend, my = (a.y + z.y) / 2 + ux * bend;
     // Leave and enter each rim heading toward the control point, so the arc starts below the text.
     const sx = mx - a.x, sy = my - a.y, sl = Math.hypot(sx, sy) || 1, ex = z.x - mx, ey = z.y - my, el = Math.hypot(ex, ey) || 1;
@@ -353,7 +360,10 @@ function draw() {
     // Straight edges: label on the left of the line, clear of the names on the right.
     tx.setAttribute("x", straight ? x1 - 10 : (x1 + 2 * mx + x2) / 4); tx.setAttribute("y", (y1 + 2 * my + y2) / 4 + 4);
     tx.setAttribute("text-anchor", straight ? "end" : "middle");
-    tx.setAttribute("class", "wire-label" + (e.crossCloud ? " cross" : "")); tx.textContent = e.keys.join(", ");
+    const meshClass = e.mesh === "verified" ? " mesh-verified" : e.mesh === "unprotected" || e.mesh === "rejected" ? " mesh-bad" : "";
+    tx.setAttribute("class", "wire-label" + (e.crossCloud ? " cross" : "") + meshClass);
+    tx.textContent = (e.mesh ? LOCK[e.mesh] : "") + e.keys.join(", ");
+    if (e.mesh) { const t = document.createElementNS(ns, "title"); t.textContent = "mesh: " + e.mesh; tx.appendChild(t); }
     labels.push(tx);
   });
   // Labels after every edge, so no edge runs over a label.
