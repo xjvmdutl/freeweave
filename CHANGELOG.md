@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - `plan` works before any account is registered: it previews against every provider and says so, so
   `npx freeweave init && npx freeweave plan` shows a placement in an empty folder. The `init` template is now one
