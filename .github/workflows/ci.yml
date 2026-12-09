@@ -44,7 +44,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS only on pull requests: free macOS runners can stay queued until GitHub cancels the job,
+        # which marked whole pushes to main as failed. Every change reaches main through a PR that ran it.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       FREEWEAVE_KEYCHAIN_TEST: "1"
