@@ -1,7 +1,9 @@
 # FreeWeave
 
-**Run a real app on free tiers: frontend, API and database on different clouds, wired together, kept private,
-and kept under the limits. One `stack.yaml`, $0 a month.**
+**Your cloud stack. $0/month.**
+
+Run a real app across free cloud providers: one config, several clouds, private connections between them, and
+free-tier usage you can see before it runs out.
 
 [![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
@@ -16,49 +18,82 @@ English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/free
   <a href="#private-wiring-across-clouds-ingress-internal">▶ full-quality video (34 s)</a></sub>
 </p>
 
-Cloudflare gives you a frontend for free, Neon a Postgres database, Render a container, Grafana dashboards. Using
-them together usually means five dashboards, connection strings pasted between them, a backend anyone can call, and
-finding out about a limit when the site goes down. FreeWeave does that part:
+## Try it in 30 seconds
+
+No account needed to see what it would do:
+
+```bash
+mkdir my-app && cd my-app
+npx freeweave init --accept-tos   # stack.yaml: one database
+npx freeweave plan                # where, and why
+```
+
+Deploy it for real with one free account (a Neon API key, no card):
+
+```bash
+npx freeweave keys add neon       # key → OS keychain
+npx freeweave up                  # creates the database
+```
+
+In an existing repo, `init` drafts the stack from your code instead (frameworks, Prisma, Drizzle, wrangler, `.env.example`).
+
+## Only what you need
+
+A stack is whatever components you list under the `project:` and `usage:` lines `init` writes. Start with one and
+add more as the app grows; `up` creates only what's new.
 
 ```yaml
-# stack.yaml
-project: shop
-usage: personal
-components:
+components:                 # just a database
+  db: { layer: database, engine: postgres }
+```
+
+```yaml
+components:                 # a static site
+  web: { layer: frontend, dist: ./dist, spa: true }
+```
+
+```yaml
+components:                 # three clouds
   web:
     layer: frontend
     dist: ./web/dist
-    spa: true
     proxy:
-      /api: ${api.url}     # same origin
+      /api: ${api.url}      # same origin for the browser
   api:
     layer: backend
     runtime: node
     repo: https://github.com/you/shop
     path: ./api
-    ingress: internal      # others get 401
+    ingress: internal       # only web may call it; others get 401
     env:
-      DATABASE_URL: ${db.url}   # in the keychain
+      DATABASE_URL: ${db.url}
   db:
     layer: database
     engine: postgres
 ```
 
-```bash
-npx freeweave init      # or let it draft stack.yaml from your repo
-npx freeweave up        # place, create, wire, deploy, verify
-```
+FreeWeave picks a provider for each one, creates it, and fills in the connection strings, URLs and CORS between them.
+A real React + Spring Boot + Postgres app on three clouds: [see below](#a-real-app-on-three-clouds).
 
-- **Placed for you.** Each component goes where it fits: live free-tier headroom, region, what each provider can run,
-  and the terms of its free plan (`usage: commercial` skips the non-commercial ones).
-- **Wired for you.** Connection strings, URLs, CORS, a same-origin proxy and service bindings are filled in; secrets go
-  to the OS keychain, never into a file.
-- **Private across clouds.** `ingress: internal` makes every caller sign its requests with a key for that one link.
-  `up` checks each link live, and `freeweave graph` shows a lock on it.
-- **No surprise shutdowns.** `status` and `watch` read real usage and warn before a limit; `watch` can push it to
-  Grafana. `relocate` moves a component to another provider, with rollback.
-- **Within the rules.** One account per provider, terms reviewed for every adapter, nothing that games a free tier.
-  These checks can't be turned off ([below](#compliance-by-design)).
+## Why FreeWeave
+
+Free tiers are generous one provider at a time: a frontend on Cloudflare, Postgres on Neon, a container on Render,
+dashboards on Grafana. Using them together usually means five dashboards, secrets pasted between them, a backend
+anyone can call, and learning about a limit when the site goes down.
+
+- **Multi-cloud, one config.** Each component goes where it fits: live free-tier headroom, region, what the provider
+  can run, and the terms of its free plan (`usage: commercial` skips the non-commercial ones). `relocate` moves a
+  component to another provider later, with rollback.
+- **Private connections across clouds.** A backend with `ingress: internal` only answers the components wired to it:
+  each caller signs its requests with a key for that one link, and a forged or unsigned call gets 401. `up` checks
+  every link live, and `freeweave graph` shows a lock on each.
+- **Free-tier visibility.** `status` and `watch` read real usage per provider, forecast when a limit runs out, alert
+  before it does, and can push the numbers to Grafana.
+- **Within the rules.** One account per provider, terms reviewed for every adapter, nothing that stretches a single
+  free tier. These checks can't be turned off ([below](#compliance-by-design)).
+
+FreeWeave is not a VPN or an overlay network like Tailscale. It is for developers building an app out of managed
+free-tier services: it chooses them, deploys to them, connects them and keeps an eye on their limits.
 
 ### Twelve providers, six layers
 
@@ -94,16 +129,15 @@ These rules are enforced in code and cannot be turned off:
 Unreviewed adapters use conservative defaults: non-commercial, intent clause on.
 **You remain responsible for following each provider's terms.**
 
-## Quick start
+## Install
 
 ```bash
-npx freeweave --help        # from npm, no install
-npm i -g freeweave          # or install the `freeweave` command
+npm i -g freeweave          # or run any command with npx freeweave
 ```
 
 Node 20 or later. Releases are published from GitHub Actions with npm provenance.
 
-From source:
+From source, with the examples:
 
 ```bash
 pnpm install && pnpm build

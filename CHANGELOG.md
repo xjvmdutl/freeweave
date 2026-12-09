@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `plan` works before any account is registered: it previews against every provider and says so, so
+  `npx freeweave init && npx freeweave plan` shows a placement in an empty folder. The `init` template is now one
+  Postgres database, with a frontend and a backend commented out, instead of a three-part app with paths that don't exist.
+
 ## 0.7.0
 
 - `watch` pushes free-tier usage to the stack's `observability` component over OTLP (#87): gauges

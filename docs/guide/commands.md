@@ -10,7 +10,7 @@
 | `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider |
-| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
 | `up [-f file] [--offline] [--yes]` | Create and wire everything; asks first |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
