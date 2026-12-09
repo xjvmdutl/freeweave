@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createNetlifyAdapter } from "./adapter.js";
 import { sha1 } from "./frontend.js";
 
-type Call = { method: string; path: string; body?: unknown };
+type Call = { method: string; path: string; body?: unknown; headers?: Record<string, string> };
 
 const files: Record<string, string> = {
   "index.html": "<!doctype html><h1>hi</h1>",
@@ -34,11 +34,16 @@ const cred = { provider: "netlify", token: "nfp_secret" };
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 
 /** Fake Netlify. `sites` already on the account; `taken` names belong to someone else. */
-function fake(opts: { sites?: { id: string; name: string }[]; taken?: string[]; states?: string[] } = {}) {
+function fake(opts: { sites?: { id: string; name: string }[]; taken?: string[]; states?: string[]; visitor?: number | "unreachable" } = {}) {
   const calls: Call[] = [];
   const states = [...(opts.states ?? ["uploading", "ready"])];
   let digests: Record<string, string> = {};
   const fetch: FetchLike = async (url, init) => {
+    if (url.startsWith("https://p-web")) {
+      calls.push({ method: init.method, path: url, headers: init.headers });
+      if (opts.visitor === "unreachable") throw new Error("ECONNRESET");
+      return json(opts.visitor ?? 200, {});
+    }
     const path = url.replace("https://api.netlify.com/api/v1", "");
     const method = init.method ?? "GET";
     const body = init.body instanceof Uint8Array ? init.body : init.body ? JSON.parse(init.body as string) : undefined;
@@ -109,6 +114,23 @@ describe("netlify frontend", () => {
     await expect(deploy(fake(), input({ meshProxy: { caller: "web", keys: { api: "k" } } }))).rejects.toThrow(/can't sign calls/);
     await expect(deploy(fake(), input({ proxy: { "/api": "http://plain.example" } }))).rejects.toThrow(/must point to an https:\/\/ URL/);
     await expect(deploy(fake(), input({ listFiles: async () => [] }))).rejects.toThrow(/has no files/);
+  });
+
+  it("warns when the site is private, without sending the token to it", async () => {
+    const logs: string[] = [];
+    const f = fake({ visitor: 401 });
+    const res = await deploy(f, input({ log: (m) => logs.push(m) }));
+    expect(res.outputs.url).toBe("https://p-web.netlify.app");
+    expect(logs.join("\n")).toMatch(/visitors can't open https:\/\/p-web\.netlify\.app \(401\).*projects\/p-web\/configuration\/general#visitor-access/);
+    expect(f.calls.find((c) => c.path === "https://p-web.netlify.app")!.headers).toEqual({});
+  });
+
+  it("stays quiet when the site is public or can't be reached", async () => {
+    for (const visitor of [200, 404, "unreachable"] as const) {
+      const logs: string[] = [];
+      await deploy(fake({ visitor }), input({ log: (m) => logs.push(m) }));
+      expect(logs.join("\n")).not.toMatch(/Warning/);
+    }
   });
 
   it("reports a failed deploy", async () => {

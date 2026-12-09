@@ -306,12 +306,14 @@
       "en": [
         "Free is 300 credits a month and a production deploy costs 15 of them, so about 20 deploys before any traffic.",
         "When the credits run out, every project on the team pauses until the next cycle, not just the busy one.",
-        "`proxy` becomes `_redirects` rewrites; they can't sign calls, so a proxy to an `ingress: internal` backend is refused."
+        "`proxy` becomes `_redirects` rewrites; they can't sign calls, so a proxy to an `ingress: internal` backend is refused.",
+        "On teams created since 28 July 2026 a new project is private, so visitors get a 401: set it to Public once under Project configuration → General → Visitor access. `up` warns when that happens."
       ],
       "ko": [
         "Free는 월 300크레딧이고 프로덕션 배포 한 번에 15크레딧이 들어, 트래픽 없이도 배포 약 20번이면 끝납니다.",
         "크레딧이 바닥나면 많이 쓴 사이트만이 아니라 팀의 모든 프로젝트가 다음 주기까지 멈춥니다.",
-        "`proxy`는 `_redirects` 리라이트가 되며 서명을 못 하므로 `ingress: internal` 백엔드로의 proxy는 거부합니다."
+        "`proxy`는 `_redirects` 리라이트가 되며 서명을 못 하므로 `ingress: internal` 백엔드로의 proxy는 거부합니다.",
+        "2026년 7월 28일 이후 만든 팀은 새 프로젝트가 비공개라 방문자에게 401이 뜹니다. Project configuration → General → Visitor access에서 한 번 Public으로 바꾸세요. 이때 `up`이 경고합니다."
       ]
     }
   }
