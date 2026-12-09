@@ -37,3 +37,31 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck   # sources and tests
       - run: pnpm test
+
+  # The real OS keychain on each platform: macOS Keychain, Windows Credential Manager, Linux Secret
+  # Service (GNOME Keyring, unlocked inside a private D-Bus session).
+  keychain:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      FREEWEAVE_KEYCHAIN_TEST: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=freeweave...
+      - name: Keychain test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gnome-keyring dbus
+          dbus-run-session -- sh -c 'printf "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null && pnpm vitest run packages/cli/src/keychain.test.ts'
+      - name: Keychain test (macOS, Windows)
+        if: runner.os != 'Linux'
+        run: pnpm vitest run packages/cli/src/keychain.test.ts
