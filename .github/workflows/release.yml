@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.4.0 → test, publish `@freeweave/core` and `freeweave` to npm, create a GitHub Release.
+# Push a tag like v0.4.0 → test, publish `@freeweave/core`, `freeweave` and `@freeweave/mesh` to npm, create a GitHub Release.
 # packages/core and packages/cli must both carry the tag's version.
 # Publishing uses npm trusted publishing (OIDC): each package on npmjs.com trusts this repository's
 # release.yml, so no npm token is stored here. https://docs.npmjs.com/trusted-publishers
@@ -56,6 +56,18 @@ jobs:
         run: |
           if npm view "freeweave@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
             echo "freeweave@${GITHUB_REF_NAME#v} is already published"
+          else
+            npm publish --provenance --access public
+          fi
+
+      # @freeweave/mesh has its own version (it changes rarely and backends pin it):
+      # publish whatever version packages/mesh carries, if npm doesn't have it yet.
+      - name: Publish @freeweave/mesh to npm
+        working-directory: packages/mesh
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "@freeweave/mesh@$VERSION" version >/dev/null 2>&1; then
+            echo "@freeweave/mesh@$VERSION is already published"
           else
             npm publish --provenance --access public
           fi
