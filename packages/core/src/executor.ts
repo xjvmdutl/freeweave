@@ -1,3 +1,4 @@
+import { meshInjection, type MeshMaterial } from "./mesh.js";
 import type { Placement } from "./planner.js";
 import type { Stack } from "./stack.js";
 import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter } from "./types.js";
@@ -127,6 +128,8 @@ export interface ApplyOptions {
   userEnv?: Readonly<Record<string, string | undefined>>;
   /** Redeploy stateless components even when nothing they are built from changed. */
   force?: boolean;
+  /** Keys for private wiring, when the stack has internal backends (see mesh.ts). */
+  mesh?: MeshMaterial;
   log(message: string): void;
   now?: () => Date;
 }
@@ -212,7 +215,7 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
 /** What deploying one component needs, shared by `up` and `relocate`. */
 export type DeployContext = Pick<
   ApplyOptions,
-  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log"
+  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log" | "mesh"
 >;
 
 interface Prepared {
@@ -220,6 +223,7 @@ interface Prepared {
   proxy: Record<string, string>;
   secretEnvKeys: string[];
   wired: DeployedDependency[];
+  meshProxy?: { caller: string; keys: Record<string, string> };
 }
 
 /** The env and wiring a component deploys with, from already-known outputs + secrets. */
@@ -243,7 +247,14 @@ function prepare(
     return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
   const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, values) : {};
-  return { env, proxy, secretEnvKeys, wired };
+  const mesh = meshInjection(ctx.stack, name, ctx.mesh, values);
+  return {
+    env: { ...env, ...mesh.env },
+    proxy,
+    secretEnvKeys: [...secretEnvKeys, ...mesh.secretEnvKeys],
+    wired,
+    ...(mesh.proxy ? { meshProxy: mesh.proxy } : {}),
+  };
 }
 
 /** Deploy one component on `provider`, recording what it read so the next `up` can tell if it changed. */
@@ -272,6 +283,7 @@ async function deployWith(
       env: prepared.env,
       proxy: prepared.proxy,
       secretEnvKeys: prepared.secretEnvKeys,
+      ...(prepared.meshProxy ? { meshProxy: prepared.meshProxy } : {}),
       dependencies: prepared.wired,
       regionHint: ctx.stack.regionHint,
       baseDir: ctx.baseDir,
@@ -348,6 +360,7 @@ async function fingerprintOf(provider: string, spec: unknown, prepared: Prepared
     proxy: Object.entries(prepared.proxy).sort(([a], [b]) => a.localeCompare(b)),
     secretEnvKeys: [...prepared.secretEnvKeys].sort(),
     wired: prepared.wired.map((w) => [w.component, w.provider, w.resourceId]),
+    ...(prepared.meshProxy ? { meshProxy: prepared.meshProxy } : {}),
     reads: [...reads.entries()].sort(([a], [b]) => a.localeCompare(b)),
   });
   return sha256(canonical);

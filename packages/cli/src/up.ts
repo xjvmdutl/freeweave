@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { loadUserEnv } from "./userenv.js";
+import { describeMesh, loadMesh, meshIssues, reportMeshIssues } from "./mesh.js";
 import { listFilesUnder } from "./files.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
@@ -89,6 +90,12 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     deployed: deployedMap(state),
   });
   log(renderPlan(result, false));
+  for (const line of describeMesh(stack)) log(line);
+  const placedOn = new Map(result.placements.map((p) => [p.component, p.provider]));
+  if (reportMeshIssues(meshIssues(stack, (c) => placedOn.get(c) ?? state.resources[c]?.provider), log, error)) {
+    error("Nothing was deployed. Fix the mesh errors above, or set mesh.mode: report while you do.");
+    return 1;
+  }
 
   const actions = previewActions(stack, result.placements, deps.adapters, state.resources);
   log(
@@ -142,8 +149,17 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     }
   }
 
+  let mesh;
+  try {
+    mesh = await loadMesh(stack, state, deps.store, log);
+  } catch (e) {
+    error(`Refusing to deploy: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+
   let storedSecrets = false;
   const { ok, results } = await apply({
+    mesh,
     stack,
     placements: result.placements,
     adapters: deps.adapters,

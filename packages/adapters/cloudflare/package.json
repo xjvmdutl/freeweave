@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "@freeweave/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@freeweave/mesh": "workspace:*"
   }
 }

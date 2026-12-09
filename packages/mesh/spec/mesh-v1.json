@@ -1,0 +1,54 @@
+{
+  "version": "v1",
+  "note": "Every mesh helper (Node, Python, Java) must reproduce these headers byte for byte.",
+  "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "cases": [
+    {
+      "name": "GET without signed headers",
+      "caller": "web",
+      "ts": 1765180800,
+      "method": "get",
+      "host": "API-X.onrender.com:443",
+      "target": "/users/42?x=1&y=%20z",
+      "headers": [],
+      "canonical": "v1\nweb\n1765180800\nGET\napi-x.onrender.com\n/users/42?x=1&y=%20z",
+      "header": "v1;caller=web;ts=1765180800;sig=li0QzqliVP7fDtEnUcu5yoympxzfUDrX83Ompo98WwI"
+    },
+    {
+      "name": "POST with forwarded headers",
+      "caller": "web",
+      "ts": 1765180800,
+      "method": "POST",
+      "host": "api-x.onrender.com",
+      "target": "/api/orders",
+      "headers": [
+        [
+          "x-forwarded-for",
+          "203.0.113.9"
+        ],
+        [
+          "x-forwarded-proto",
+          "https"
+        ]
+      ],
+      "canonical": "v1\nweb\n1765180800\nPOST\napi-x.onrender.com\n/api/orders\n203.0.113.9\nhttps",
+      "header": "v1;caller=web;ts=1765180800;h=x-forwarded-for,x-forwarded-proto;sig=MWl0Z90O4cblAv6TAmCvulWeII3pXSoyGsuvtUARaFo"
+    },
+    {
+      "name": "absent signed header is empty",
+      "caller": "worker_2",
+      "ts": 1765180861,
+      "method": "DELETE",
+      "host": "api.example:8443",
+      "target": "/a/b/",
+      "headers": [
+        [
+          "x-forwarded-for",
+          ""
+        ]
+      ],
+      "canonical": "v1\nworker_2\n1765180861\nDELETE\napi.example:8443\n/a/b/\n",
+      "header": "v1;caller=worker_2;ts=1765180861;h=x-forwarded-for;sig=DHLIxDgOtLnkd_JjPhRYwXtCpZU0qkCNSRAyqGErHv0"
+    }
+  ]
+}

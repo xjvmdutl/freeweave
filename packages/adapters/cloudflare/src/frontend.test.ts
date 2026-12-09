@@ -1,6 +1,7 @@
 import { stackSchema, type DeployInput, type FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
 import { createCloudflareAdapter } from "./adapter.js";
+import { verifyRequest } from "@freeweave/mesh";
 import { assetHash, ENV_PATH, mimeOf, proxyWorker } from "./frontend.js";
 
 type Call = { method: string; url: string; auth: string; body?: string | FormData | Uint8Array };
@@ -121,6 +122,53 @@ describe("cloudflare frontend deploy", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it("the proxy Worker signs mesh calls that the receiver's middleware accepts, and drops forged headers", async () => {
+    const key = Buffer.alloc(32, 9).toString("base64url");
+    const code = proxyWorker({ "/api": "https://api.example.com", "/pub": "https://pub.example.com" }, "web");
+    const mod = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    const seen: Request[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      seen.push(new Request(url, { ...init, duplex: "half" } as RequestInit));
+      return new Response("ok");
+    }) as typeof fetch;
+    try {
+      const env = { ASSETS: { fetch: async () => new Response("asset") }, FREEWEAVE_MESH_PROXY: JSON.stringify({ "/api": key }) };
+      const forged = { "X-FreeWeave-Mesh": "v1;caller=web;ts=1;sig=AAAA", "CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "1.2.3.4" };
+      await mod.default.fetch(new Request("https://web.example/api/orders?id=7", { method: "POST", body: "{}", headers: forged }), env);
+      await mod.default.fetch(new Request("https://web.example/pub/feed", { headers: forged }), env);
+
+      const signed = seen[0]!;
+      expect(signed.headers.get("X-Forwarded-For")).toBe("203.0.113.9");
+      const cfg = { mode: "enforce" as const, keys: { web: [key] }, publicPaths: [], log: () => {} };
+      const url = new URL(signed.url);
+      const check = (r: Request, over: Partial<{ target: string }> = {}) =>
+        verifyRequest(cfg, { method: r.method, host: url.host, target: over.target ?? url.pathname + url.search, header: (n) => r.headers.get(n) });
+      expect(await check(signed)).toEqual({ kind: "signed", caller: "web" });
+      expect((await check(signed, { target: "/api/admin" })).kind).toBe("unsigned");
+      const spoofed = new Request(signed, { headers: { ...Object.fromEntries(signed.headers), "x-forwarded-for": "198.51.100.1" } });
+      expect((await check(spoofed)).kind).toBe("unsigned");
+
+      expect(seen[1]!.headers.get("X-FreeWeave-Mesh")).toBeNull(); // not internal: no key, and the forged one is gone
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("binds the mesh keys as a secret and names the caller in the code", async () => {
+    const { fetch, calls } = fake(() => []);
+    await createCloudflareAdapter({ fetch }).deploy(
+      input({ proxy: { "/api": "https://api.onrender.com" }, meshProxy: { caller: "web", keys: { "/api": "k" } } }),
+      cred,
+    );
+    const form = calls.find((c) => c.method === "PUT")!.body as FormData;
+    const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+    expect(metadata.bindings).toContainEqual({ type: "secret_text", name: "FREEWEAVE_MESH_PROXY", text: '{"/api":"k"}' });
+    const code = await (form.get("index.js") as Blob).text();
+    expect(code).toContain('const CALLER = "web";');
+    expect(code).not.toContain('"k"');
   });
 
   it("skips the upload when every file is already there", async () => {

@@ -100,6 +100,14 @@ describe("vercel frontend deploy", () => {
     ]);
   });
 
+  it("refuses to proxy to an internal backend: rewrites can't sign", async () => {
+    const { fetch, calls } = fake(() => []);
+    await expect(
+      adapter(fetch).deploy(input({ proxy: { "/api": "https://api.onrender.com" }, meshProxy: { caller: "web", keys: { "/api": "k" } } }), cred),
+    ).rejects.toThrow(/Vercel rewrites can't sign/);
+    expect(calls).toEqual([]);
+  });
+
   it("keeps the site's own vercel.json and skips rewrites when spa is off", async () => {
     const { fetch, calls } = fake(() => []);
     await adapter(fetch).deploy(input({}, { layer: "frontend", dist: "./web/dist" }), cred);

@@ -40,6 +40,7 @@ policy:
 | `project` | 리소스 이름에 씁니다: `<project>-<component>` |
 | `usage` | `commercial`이면 비상업용 무료 플랜과 약관 미검토 플랜을 뺍니다 |
 | `regionHint` | 사용자가 많은 곳. 예: `ap-northeast`, `us-east`, `eu-central` |
+| `mesh.mode` | `report`(기본) 또는 `enforce`: internal 백엔드가 서명 없는 호출을 어떻게 다루는지. [내부 연결](./mesh.md) 참고 |
 | `policy.warnAt` | `status`·`watch`가 경고하는 한도 비율 (기본 `0.8`) |
 | `policy.autoRelocate` | `none`(기본) 또는 `stateless` |
 | `policy.weights` | planner 가중치: `headroom`, `latency`, `colocation`, `reliability` |
@@ -51,7 +52,7 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |

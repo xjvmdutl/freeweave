@@ -75,6 +75,11 @@ export async function deployFrontend(input: DeployInput, token: string, opts: Fr
   for (const rel of await input.listFiles(dist)) files.set(rel, await input.readFile(`${dist}/${rel}`));
   if (files.size === 0) throw new Error(`${dist} has no files. Build the frontend first.`);
   files.set(FRONTEND_ENV_PATH.slice(1), new TextEncoder().encode(JSON.stringify(input.env, null, 2) + "\n"));
+  if (input.meshProxy && Object.keys(input.meshProxy.keys).length) {
+    throw new Error(
+      `${input.component} proxies to an internal backend (${Object.keys(input.meshProxy.keys).join(", ")}), but Vercel rewrites can't sign calls. Put ${input.component} on Cloudflare, or make the backend ingress: public.`,
+    );
+  }
   const proxy = Object.entries(input.proxy ?? {}).sort(([a], [b]) => b.length - a.length);
   for (const [prefix, target] of proxy) {
     if (!/^https:\/\//.test(target)) throw new Error(`${input.component}.proxy ${prefix} must point to an https:// URL, not ${target}`);

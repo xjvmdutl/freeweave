@@ -20,6 +20,7 @@ import {
   type Stack,
 } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
+import { loadMesh } from "./mesh.js";
 import { loadUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
@@ -294,6 +295,13 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
   } catch (e) {
     return { problem: `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}` };
   }
+  // Internal backends and their callers must keep their mesh keys when they are redeployed elsewhere.
+  let mesh;
+  try {
+    mesh = await loadMesh(stack, state, deps.store, deps.log ?? console.log);
+  } catch (e) {
+    return { problem: `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}` };
+  }
 
   const baseDir = dirname(file);
   let stage: string = run.stage;
@@ -318,6 +326,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     bundle: (entry) => bundleWorker(baseDir, entry),
     userEnv: loadUserEnv(baseDir, deps.env ?? process.env),
+    mesh,
     log: deps.log ?? console.log,
     records: () => state.resources,
     setRecord: async (c, r) => {

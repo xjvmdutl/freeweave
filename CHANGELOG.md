@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Private wiring (mesh), phase 1 of 3. A backend with `ingress: internal` can only be called by the components wired
+  to it in stack.yaml: each edge gets a key derived (HKDF) from a per-project master key in the OS keychain, callers
+  sign every request (`X-FreeWeave-Mesh` v1: HMAC-SHA256 over method, host, path and query, and the forwarding
+  headers, 60 s window) and the receiver checks it. `mesh.mode: report` (default) logs unsigned calls and lets them
+  through, `enforce` answers 401; `publicPaths` stay open for health checks and webhooks. The Cloudflare proxy Worker
+  signs on its own and drops signature headers sent by browsers. The new `@freeweave/mesh` package (not on npm yet)
+  has the receiver middleware for Express, Hono and Workers and `meshFetch`, which also reaches peers by component
+  name (`http://api/...`); its test vectors are for helpers in other languages. `up` stops before deploying when a
+  call can't be signed (a browser calling an internal backend directly, a Vercel proxy, a Python caller) in
+  `enforce`, and warns in `report`. Design for the rest, and for one place for secrets: docs/guide/mesh.md and
+  docs/guide/secrets.md.
 - `graph` dashboard: clusters wrap to the next row instead of scrolling sideways. Each cluster shows the quotas for
   layers it runs (or that are already in use) and folds the rest under "N more". Every bundled quota has a readable
   name, and names wrap instead of being cut off. Estimated numbers (Render instance hours) read `~N%` with an `est.`

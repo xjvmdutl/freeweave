@@ -27,25 +27,68 @@ export const assetHash = (data: Uint8Array) => createHash("sha256").update(data)
 /** Passthrough Worker: assets are served first; this only runs for paths with no asset. */
 const WORKER = `export default { fetch(request, env) { return env.ASSETS.fetch(request); } };\n`;
 
+/** Secret binding holding the proxy's mesh keys: path prefix → key (docs/guide/mesh.md). */
+export const MESH_PROXY_BINDING = "FREEWEAVE_MESH_PROXY";
+
 /**
  * Worker for a frontend with a proxy: paths under a prefix go to its URL (path and query unchanged),
  * everything else to the static assets. The browser sees one origin, so cookies the backend sets
  * are first-party.
+ *
+ * With `meshCaller`, calls to prefixes that have a key in the FREEWEAVE_MESH_PROXY binding are signed
+ * (X-FreeWeave-Mesh v1, over method, host, path and query, and the forwarding headers). A signature
+ * header sent by the browser is always dropped, and X-Forwarded-For is set from Cloudflare's client IP.
  */
-export function proxyWorker(proxy: Readonly<Record<string, string>>): string {
+export function proxyWorker(proxy: Readonly<Record<string, string>>, meshCaller?: string): string {
   const routes = Object.entries(proxy)
     .sort(([a], [b]) => b.length - a.length)
     .map(([prefix, target]) => [prefix, target.replace(/\/+$/, "")]);
   return `const ROUTES = ${JSON.stringify(routes)};
+const CALLER = ${JSON.stringify(meshCaller ?? null)};
+const SIGNED = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
+const enc = new TextEncoder();
+let keysText, keys, cryptoKeys = new Map();
+function b64url(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+}
+function unb64url(s) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+async function keyFor(env, prefix) {
+  if (!CALLER) return null;
+  const text = env.${MESH_PROXY_BINDING} || "{}";
+  if (text !== keysText) { keysText = text; keys = JSON.parse(text); cryptoKeys = new Map(); }
+  const raw = keys[prefix];
+  if (!raw) return null;
+  if (!cryptoKeys.has(prefix)) {
+    cryptoKeys.set(prefix, crypto.subtle.importKey("raw", unb64url(raw), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]));
+  }
+  return cryptoKeys.get(prefix);
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     for (const [prefix, target] of ROUTES) {
       if (url.pathname === prefix || url.pathname.startsWith(prefix + "/")) {
+        const dest = target + url.pathname + url.search;
         const headers = new Headers(request.headers);
+        headers.delete("x-freeweave-mesh");
         headers.set("X-Forwarded-Host", url.host);
         headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
-        return fetch(target + url.pathname + url.search, {
+        const key = await keyFor(env, prefix);
+        if (key) {
+          headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
+          const to = new URL(dest);
+          const ts = Math.floor(Date.now() / 1000);
+          const host = to.host.toLowerCase().replace(/:(443|80)$/, "");
+          const lines = ["v1", CALLER, String(ts), request.method.toUpperCase(), host, to.pathname + to.search, ...SIGNED.map((h) => headers.get(h) || "")];
+          const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await key, enc.encode(lines.join("\\n"))));
+          headers.set("X-FreeWeave-Mesh", "v1;caller=" + CALLER + ";ts=" + ts + ";h=" + SIGNED.join(",") + ";sig=" + b64url(sig));
+        }
+        return fetch(dest, {
           method: request.method,
           headers,
           body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
@@ -128,6 +171,8 @@ export async function deployFrontend(
     if (!/^https:\/\//.test(target)) throw new Error(`${input.component}.proxy ${prefix} must point to an https:// URL, not ${target}`);
   }
   if (proxied.length) input.log(`proxying ${proxied.map((p) => `${p} → ${proxy[p]}`).join(", ")}`);
+  const mesh = input.meshProxy && Object.keys(input.meshProxy.keys).length ? input.meshProxy : undefined;
+  if (mesh) input.log(`signing calls to ${Object.keys(mesh.keys).join(", ")} as ${mesh.caller} (mesh)`);
   const metadata = {
     main_module: "index.js",
     compatibility_date: COMPATIBILITY_DATE,
@@ -140,11 +185,14 @@ export async function deployFrontend(
         ...(proxied.length ? { run_worker_first: proxied.flatMap((p) => [p, `${p}/*`]) } : {}),
       },
     },
-    bindings: [{ type: "assets", name: "ASSETS" }],
+    bindings: [
+      { type: "assets", name: "ASSETS" },
+      ...(mesh ? [{ type: "secret_text", name: MESH_PROXY_BINDING, text: JSON.stringify(mesh.keys) }] : []),
+    ],
   };
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("index.js", new Blob([proxied.length ? proxyWorker(proxy) : WORKER], { type: "application/javascript+module" }), "index.js");
+  form.append("index.js", new Blob([proxied.length ? proxyWorker(proxy, mesh?.caller) : WORKER], { type: "application/javascript+module" }), "index.js");
   await api.put(`${account}/scripts/${input.resourceName}`, form);
 
   const outputs: Record<string, string> = { script: input.resourceName };

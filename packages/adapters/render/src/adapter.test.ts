@@ -61,7 +61,7 @@ describe("render deploy", () => {
     ({
       project: "taro",
       component: "api",
-      spec: { layer: "backend", runtime: "docker", repo: "https://github.com/me/app", path: "./backend", bundle: true, hyperdrive: true, consumes: [], env: {}, ...spec },
+      spec: { layer: "backend", runtime: "docker", repo: "https://github.com/me/app", path: "./backend", bundle: true, hyperdrive: true, consumes: [], ingress: "public", publicPaths: [], env: {}, ...spec },
       resourceName: "taro-api",
       env: { JWT_SECRET: "s", DATABASE_URL: "postgres://u:p@h/db" },
       secretEnvKeys: ["DATABASE_URL"],
@@ -245,7 +245,7 @@ describe("nodeCommands", () => {
     ({
       project: "taro",
       component: "api",
-      spec: { layer: "backend", runtime: "node", path: "./backend", bundle: true, hyperdrive: true, consumes: [], env: {}, ...spec },
+      spec: { layer: "backend", runtime: "node", path: "./backend", bundle: true, hyperdrive: true, consumes: [], ingress: "public", publicPaths: [], env: {}, ...spec },
       resourceName: "taro-api",
       env: {},
       secretEnvKeys: [],
