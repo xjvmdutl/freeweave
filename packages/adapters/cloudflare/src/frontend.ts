@@ -39,10 +39,14 @@ export const MESH_PROXY_BINDING = "FREEWEAVE_MESH_PROXY";
  * (X-FreeWeave-Mesh v1, over method, host, path and query, and the forwarding headers). A signature
  * header sent by the browser is always dropped, and X-Forwarded-For is set from Cloudflare's client IP.
  */
-export function proxyWorker(proxy: Readonly<Record<string, string>>, meshCaller?: string): string {
+export function proxyWorker(
+  proxy: Readonly<Record<string, string>>,
+  meshCaller?: string,
+  services: Readonly<Record<string, string>> = {},
+): string {
   const routes = Object.entries(proxy)
     .sort(([a], [b]) => b.length - a.length)
-    .map(([prefix, target]) => [prefix, target.replace(/\/+$/, "")]);
+    .map(([prefix, target]) => [prefix, target.replace(/\/+$/, ""), services[prefix] ?? null]);
   return `const ROUTES = ${JSON.stringify(routes)};
 const CALLER = ${JSON.stringify(meshCaller ?? null)};
 const SIGNED = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
@@ -71,7 +75,7 @@ async function keyFor(env, prefix) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    for (const [prefix, target] of ROUTES) {
+    for (const [prefix, target, service] of ROUTES) {
       if (url.pathname === prefix || url.pathname.startsWith(prefix + "/")) {
         const dest = target + url.pathname + url.search;
         const headers = new Headers(request.headers);
@@ -88,7 +92,9 @@ export default {
           const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await key, enc.encode(lines.join("\\n"))));
           headers.set("X-FreeWeave-Mesh", "v1;caller=" + CALLER + ";ts=" + ts + ";h=" + SIGNED.join(",") + ";sig=" + b64url(sig));
         }
-        return fetch(dest, {
+        // A Worker on the same account is reached through its service binding (workers.dev would answer 1042).
+        const via = service && env[service] ? env[service] : null;
+        return (via ? via.fetch.bind(via) : fetch)(dest, {
           method: request.method,
           headers,
           body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
@@ -172,6 +178,18 @@ export async function deployFrontend(
   }
   if (proxied.length) input.log(`proxying ${proxied.map((p) => `${p} → ${proxy[p]}`).join(", ")}`);
   const mesh = input.meshProxy && Object.keys(input.meshProxy.keys).length ? input.meshProxy : undefined;
+  // Proxy targets that are Workers of this stack: bound as services, named after the component.
+  const services: Record<string, string> = {};
+  const serviceBindings: { type: "service"; name: string; service: string }[] = [];
+  for (const [prefix, target] of Object.entries(proxy)) {
+    const dep = input.dependencies.find(
+      (d) => d.provider === "cloudflare" && d.layer === "backend" && d.outputs.url && new URL(d.outputs.url).origin === new URL(target).origin,
+    );
+    if (!dep) continue;
+    const name = dep.component.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+    services[prefix] = name;
+    if (!serviceBindings.some((b) => b.name === name)) serviceBindings.push({ type: "service", name, service: dep.resourceId });
+  }
   if (mesh) input.log(`signing calls to ${Object.keys(mesh.keys).join(", ")} as ${mesh.caller} (mesh)`);
   const metadata = {
     main_module: "index.js",
@@ -188,11 +206,12 @@ export async function deployFrontend(
     bindings: [
       { type: "assets", name: "ASSETS" },
       ...(mesh ? [{ type: "secret_text", name: MESH_PROXY_BINDING, text: JSON.stringify(mesh.keys) }] : []),
+      ...serviceBindings,
     ],
   };
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("index.js", new Blob([proxied.length ? proxyWorker(proxy, mesh?.caller) : WORKER], { type: "application/javascript+module" }), "index.js");
+  form.append("index.js", new Blob([proxied.length ? proxyWorker(proxy, mesh?.caller, services) : WORKER], { type: "application/javascript+module" }), "index.js");
   await api.put(`${account}/scripts/${input.resourceName}`, form);
 
   const outputs: Record<string, string> = { script: input.resourceName };

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Cloudflare: a Worker can now call another Worker of the stack. Fetching a `workers.dev` URL on the same account
+  fails with error 1042, so a frontend's `proxy` to a Cloudflare backend returned Cloudflare's 404 page, and a Worker
+  calling another by URL failed the same way. A Worker now gets a service binding for each Worker it depends on
+  (`api` → `env.API`), the proxy routes through it, and `meshFetch` uses it when the Worker has one. Found in a live
+  mesh test on a real account: proxy and caller Workers signed, unsigned and forged calls answered 401, `/health`
+  open, dot segments not public, `X-Forwarded-For` from Cloudflare (a spoofed one dropped), `report` mode letting
+  unsigned calls through; then deleted with `down`.
 - Private wiring (mesh), phase 1 of 3. A backend with `ingress: internal` can only be called by the components wired
   to it in stack.yaml: each edge gets a key derived (HKDF) from a per-project master key in the OS keychain, callers
   sign every request (`X-FreeWeave-Mesh` v1: HMAC-SHA256 over method, host, path and query, and the forwarding

@@ -186,7 +186,7 @@ Without FreeWeave's env (running locally) the receiver lets everything through a
 | Where | Signing (caller) | Checking (receiver) |
 | --- | --- | --- |
 | Cloudflare frontend `proxy` | Automatic: the proxy Worker FreeWeave writes. It drops any `X-FreeWeave-Mesh` from the browser and sets `X-Forwarded-For` from Cloudflare's client IP | — |
-| Cloudflare Worker → Cloudflare Worker | Native: a service binding, no public hop. The receiver can turn off its `workers.dev` URL: truly private | Not needed for that path |
+| Cloudflare Worker → Cloudflare Worker | Signed as usual, and sent through a service binding: a Worker can't fetch a `workers.dev` URL on its own account (error 1042). Turning the receiver's `workers.dev` URL off (truly private) is phase 2 | `withMesh()` |
 | Cloudflare Worker backend, other targets | Automatic: `up` wraps `fetch` in the bundle | Automatic: `up` wraps the `fetch` handler |
 | Render / Docker, Node | `meshFetch()` from `@freeweave/mesh` | `freeweaveMesh()` for Express, Hono or a plain `Request` |
 | Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |

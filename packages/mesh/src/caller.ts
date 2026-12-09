@@ -25,16 +25,25 @@ export function callerConfigFromEnv(env: EnvLike | undefined): CallerConfig | nu
  * Where a request goes and with which key: `http://api/users` → the `api` peer's URL;
  * a URL on a peer's origin → that peer; anything else → no peer (sent unsigned).
  */
-export function resolvePeer(cfg: CallerConfig, url: URL): { url: URL; key: string } | null {
+export function resolvePeer(cfg: CallerConfig, url: URL): { name: string; url: URL; key: string } | null {
   const byName = cfg.peers[url.hostname];
   if (byName && !url.hostname.includes(".") && !url.port) {
     const base = new URL(byName.url);
-    return { url: new URL(url.pathname + url.search, base.origin), key: byName.key };
+    return { name: url.hostname, url: new URL(url.pathname + url.search, base.origin), key: byName.key };
   }
-  for (const p of Object.values(cfg.peers)) {
-    if (new URL(p.url).origin === url.origin) return { url, key: p.key };
+  for (const [name, p] of Object.entries(cfg.peers)) {
+    if (new URL(p.url).origin === url.origin) return { name, url, key: p.key };
   }
   return null;
+}
+
+/**
+ * On Cloudflare a Worker reaches another Worker of the stack through a service binding named after the
+ * component (`api` → env.API), because fetching its workers.dev URL from the same account fails (1042).
+ */
+function serviceBinding(env: EnvLike | undefined, name: string): { fetch: typeof fetch } | null {
+  const b = env?.[name.toUpperCase().replace(/[^A-Z0-9]/g, "_")] as { fetch?: unknown } | undefined;
+  return b && typeof b === "object" && typeof b.fetch === "function" ? (b as { fetch: typeof fetch }) : null;
 }
 
 /** Add the signature header to a request bound for `url`. */
@@ -61,14 +70,17 @@ export async function signRequest(request: Request, caller: string, key: string,
  * `env` holds FREEWEAVE_MESH (a Worker's `env`); defaults to process.env. Without it, plain fetch.
  */
 export function createMeshFetch(env?: EnvLike, baseFetch: typeof fetch = (...a) => fetch(...a)): typeof fetch {
-  const cfg = callerConfigFromEnv(env ?? (typeof process === "undefined" ? undefined : process.env));
+  const source = env ?? (typeof process === "undefined" ? undefined : process.env);
+  const cfg = callerConfigFromEnv(source);
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (!cfg) return baseFetch(request);
     const peer = resolvePeer(cfg, new URL(request.url));
     if (!peer) return baseFetch(request);
     const target = peer.url.href === request.url ? request : new Request(peer.url, request);
-    return baseFetch(await signRequest(target, cfg.caller, peer.key));
+    const signed = await signRequest(target, cfg.caller, peer.key);
+    const service = serviceBinding(source, peer.name);
+    return service ? service.fetch(signed) : baseFetch(signed);
   }) as typeof fetch;
 }
 
