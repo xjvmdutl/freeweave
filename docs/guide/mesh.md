@@ -217,8 +217,12 @@ wide open. So:
 - After deploying a receiver, `up` calls `/__freeweave/mesh` unsigned (expects 401, or `report` in the body) and
   signed (expects 204). A 404 means the middleware isn't installed: `up` says so and the graph shows the edge as
   unprotected. A sleeping Render service may not answer in time; that is reported as "not verified", not as success.
-- `freeweave mesh status` runs the same probe for every edge, live.
-- The graph draws a lock on edges that are verified, an open lock on `report`, and a warning on edges that can't be signed.
+  A Worker that was just created answers with Cloudflare's 404 page for a few seconds, so `up` asks again (up to six
+  times, 5 s apart) before calling an edge open.
+- `freeweave mesh status` runs the same probe for every edge, live, and exits 1 if an edge is open or refused.
+- `freeweave graph` marks internal backends `🔒 internal`, puts 🔒 on verified edges, 🔓 on `report`, ⚠ on open or
+  refused ones and ◌ on edges never probed, and counts verified private links in the header. The marks come from the
+  last probe saved in `.freeweave/state.json`.
 - `freeweave doctor` mentions a stack that is still in `report`.
 
 ## Rotating a key
@@ -262,7 +266,7 @@ like `relocate`:
 | Phase | What |
 | --- | --- |
 | 1 (done) | `mesh`, `ingress`, `publicPaths` and the pre-deploy checks; master key and derived keys; injection; the Cloudflare proxy Worker signs; `@freeweave/mesh` for Node (check, `meshFetch`, `/__freeweave/mesh`); test vectors |
-| 2 | Probe after `up` and `freeweave mesh status`; locks in the graph; Worker backends sign and check automatically; Worker → Worker service bindings; Python helpers |
+| 2 | ~~Probe after `up` and `freeweave mesh status`; locks in the graph~~ (done); Worker backends sign and check automatically; Worker → Worker service bindings; Python helpers |
 | 3 | `freeweave mesh rotate`; Java filter; body signing |
 
 See also [Secrets](./secrets.md): the master key lives there, and mesh keys show up in `freeweave secrets list`.

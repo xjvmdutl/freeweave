@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type DeployInput, type Layer, type ProviderAdapter } from "@freeweave/core";
-import { verifyRequest } from "@freeweave/mesh";
+import { verifyRequest, withMesh } from "@freeweave/mesh";
 import { beforeEach, describe, expect, it } from "vitest";
-import { masterKeyName } from "./mesh.js";
+import { masterKeyName, meshCommand } from "./mesh.js";
 import { MemoryStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { upCommand } from "./up.js";
@@ -115,5 +115,79 @@ describe("up with the mesh", () => {
     out = [];
     expect(await run(a)).toBe(0);
     expect(out.join("\n")).toMatch(/Mesh warning: worker calls api/);
+  });
+
+  /** fetch that hands api.example to a real withMesh receiver configured with what `up` injected. */
+  function receiver(env: Record<string, string>, app = () => new Response("app")) {
+    const handler = withMesh(async () => app());
+    return (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (new URL(req.url).host !== "api.example") throw new TypeError("fetch failed");
+      return handler(req, env, {});
+    }) as typeof fetch;
+  }
+
+  it("probes after up: verified in enforce, report in report, and the result is saved for the graph", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    const a = adapters();
+    expect(await run(a)).toBe(0);
+    const apiEnv = a.inputs.find((i) => i.component === "api")!.env;
+
+    out = [];
+    expect(await meshCommand(["status"], { store, cwd, fetch: receiver(apiEnv), log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(0);
+    expect(out.join("\n")).toContain("🔒 worker → api: verified (unsigned 401, signed 204)");
+    expect(loadState(cwd).meshProbe?.edges["worker>api"]?.status).toBe("verified");
+
+    out = [];
+    const reportEnv = { ...apiEnv, FREEWEAVE_MESH_MODE: "report" };
+    expect(await meshCommand(["status"], { store, cwd, fetch: receiver(reportEnv), log: (m) => out.push(m) })).toBe(0);
+    expect(out.join("\n")).toMatch(/🔓 worker → api: report .*the stack says enforce/);
+  });
+
+  it("fails when the middleware is missing or the keys don't match, and only notes a receiver that doesn't answer", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    const a = adapters();
+    expect(await run(a)).toBe(0);
+    const apiEnv = a.inputs.find((i) => i.component === "api")!.env;
+    const log = (m: string) => out.push(m);
+
+    out = [];
+    const plain = (async () => new Response("Not found", { status: 404 })) as unknown as typeof fetch;
+    expect(await meshCommand(["status"], { store, cwd, fetch: plain, log, sleep: async () => {} })).toBe(1);
+    expect(out.join("\n")).toMatch(/⚠ worker → api: unprotected .*middleware isn't installed in api/);
+
+    out = [];
+    const otherKeys = { ...apiEnv, FREEWEAVE_MESH_KEYS: JSON.stringify({ worker: ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"] }) };
+    expect(await meshCommand(["status"], { store, cwd, fetch: receiver(otherKeys), log })).toBe(1);
+    expect(out.join("\n")).toMatch(/✗ worker → api: rejected .*doesn't accept worker's key/);
+
+    out = [];
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    expect(await meshCommand(["status"], { store, cwd, fetch: down, log, sleep: async () => {} })).toBe(0);
+    expect(out.join("\n")).toMatch(/\? worker → api: unverified \(unsigned probe: fetch failed\)/);
+  });
+
+  it("asks again while a new Worker still answers with the provider's 404 page", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    const a = adapters();
+    expect(await run(a)).toBe(0);
+    const live = receiver(a.inputs.find((i) => i.component === "api")!.env);
+    let calls = 0;
+    const spreading = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      ++calls <= 2 ? new Response("<!DOCTYPE html>", { status: 404 }) : live(input, init)) as typeof fetch;
+    const waits: number[] = [];
+    out = [];
+    expect(await meshCommand(["status"], { store, cwd, fetch: spreading, sleep: async (ms) => void waits.push(ms), log: (m) => out.push(m) })).toBe(0);
+    expect(out.join("\n")).toContain("🔒 worker → api: verified");
+    expect(waits).toEqual([5000, 5000]);
+  });
+
+  it("needs the master key that up created", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    out = [];
+    expect(await meshCommand(["status"], { store, cwd, log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(1);
+    expect(out.join("\n")).toContain("run `freeweave up` first");
   });
 });

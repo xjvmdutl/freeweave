@@ -69,7 +69,7 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
     alerts = evaluateAlerts(snapshots, readHistory(deps.cwd, now), { warnAt: WARN_AT, now, displayName });
   }
   const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) }).placements : [];
-  const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots });
+  const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots, meshProbe: state.meshProbe?.edges });
 
   if (values.format === "mermaid") {
     const text = renderMermaid(topology);

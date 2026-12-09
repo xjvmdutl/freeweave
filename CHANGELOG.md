@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mesh: proof that it works. After deploying, `up` probes `/__freeweave/mesh` on every internal backend, unsigned
+  (expects 401, or `report`) and signed as each caller (expects 204), and says which edges are verified, open
+  (middleware missing), refused (stale key) or unanswered. A fresh Worker's 404 page is retried for up to 30 s.
+  `freeweave mesh status` runs the same check any time and exits 1 when an edge is open or refused. `freeweave graph`
+  marks internal backends, puts a lock on each edge into one (🔒 verified, 🔓 report, ⚠ open or refused, ◌ never
+  probed) and counts verified private links. Tested on Cloudflare: both edges verified right after `up`.
 - Cloudflare: a Worker can now call another Worker of the stack. Fetching a `workers.dev` URL on the same account
   fails with error 1042, so a frontend's `proxy` to a Cloudflare backend returned Cloudflare's 404 page, and a Worker
   calling another by URL failed the same way. A Worker now gets a service binding for each Worker it depends on

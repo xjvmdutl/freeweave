@@ -180,4 +180,24 @@ describe("graph command", () => {
     expect(readFileSync(opened[0]!, "utf8")).toContain("<h2>PG</h2>");
     expect(out[0]).toMatch(/1 clusters · 0 deployed · 1 planned/);
   });
+
+  it("shows internal backends, locks on their links and how many are verified", () => {
+    const meshed = stackSchema.parse({
+      project: "demo",
+      usage: "personal",
+      components: {
+        web: { layer: "frontend", proxy: { "/api": "${api.url}" } },
+        api: { layer: "backend", runtime: "node-edge", ingress: "internal" },
+      },
+    });
+    const t = buildTopology({ stack: meshed, adapters: metas, resources: {}, meshProbe: { "web>api": { status: "verified" } } });
+    const html = renderHtml(t, new Date("2026-12-09T00:00:00Z"));
+    expect(html).toContain("🔒 internal");
+    expect(html).toContain("<b>1/1</b> private link verified");
+    expect(html).toContain('"mesh":"verified"');
+    expect(renderMermaid(t)).toContain("🔒 proxy /api · verified");
+    // Without an internal backend, none of it shows.
+    expect(renderHtml(topology, new Date("2026-12-09T00:00:00Z"))).not.toContain("private link");
+  });
 });
+

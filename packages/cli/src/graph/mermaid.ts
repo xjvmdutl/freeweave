@@ -38,7 +38,8 @@ export function renderMermaid(t: Topology): string {
   }
 
   for (const e of t.edges) {
-    const label = esc(e.keys.join(", ") + (e.crossCloud ? " · cross-cloud" : ""));
+    const lock = e.mesh ? `${e.mesh === "verified" ? "🔒" : e.mesh === "report" ? "🔓" : e.mesh === "unprotected" || e.mesh === "rejected" ? "⚠" : "◌"} ` : "";
+    const label = esc(lock + e.keys.join(", ") + (e.crossCloud ? " · cross-cloud" : "") + (e.mesh ? ` · ${e.mesh}` : ""));
     out.push(`  ${ids.get(e.from)} ${e.crossCloud ? "-.->" : "-->"}|"${label}"| ${ids.get(e.to)}`);
   }
 

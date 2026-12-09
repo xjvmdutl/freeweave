@@ -213,8 +213,12 @@ mesh가 거짓 안심을 주면 안 됩니다: 미들웨어가 없는 `ingress: 
 - 받는 쪽을 배포한 뒤 `up`이 `/__freeweave/mesh`를 서명 없이(401, 또는 본문에 `report`를 기대) 그리고 서명해서(204를
   기대) 부릅니다. 404면 미들웨어가 설치되지 않은 것이므로, `up`이 그렇게 알리고 그래프는 그 연결을 보호되지 않음으로
   표시합니다. 잠든 Render 서비스가 제때 답하지 못하면 성공이 아니라 "확인 못 함"으로 알립니다.
-- `freeweave mesh status`는 모든 연결에 같은 확인을 실시간으로 합니다.
-- 그래프는 확인된 연결에 자물쇠, `report` 연결에 열린 자물쇠, 서명할 수 없는 연결에 경고를 그립니다.
+  막 만든 Worker는 몇 초 동안 Cloudflare의 404 페이지로 답하므로, `up`은 연결이 열려 있다고 판단하기 전에 5초 간격으로
+  최대 여섯 번 다시 묻습니다.
+- `freeweave mesh status`는 모든 연결에 같은 확인을 실시간으로 하고, 열려 있거나 거부되는 연결이 있으면 1로 끝납니다.
+- `freeweave graph`는 내부 백엔드에 `🔒 internal`, 확인된 연결에 🔒, `report`에 🔓, 열려 있거나 거부되는 연결에 ⚠,
+  확인한 적 없는 연결에 ◌를 붙이고, 상단에 확인된 비공개 연결 수를 셉니다. 표시는 `.freeweave/state.json`에 저장된
+  마지막 확인 결과에서 옵니다.
 - `freeweave doctor`는 아직 `report`인 스택을 알려 줍니다.
 
 ## 키 바꾸기
@@ -256,7 +260,7 @@ Render 배포는 몇 분 걸려서, 키를 한 번에 바꾸면 그 사이에 40
 | 단계 | 내용 |
 | --- | --- |
 | 1 (완료) | `mesh`, `ingress`, `publicPaths`와 배포 전 확인; 마스터 키와 파생 키; 주입; Cloudflare 프록시 Worker 서명; Node용 `@freeweave/mesh` (확인, `meshFetch`, `/__freeweave/mesh`); 테스트 벡터 |
-| 2 | `up` 뒤 확인과 `freeweave mesh status`; 그래프 자물쇠; Worker 백엔드 자동 서명·확인; Worker → Worker 서비스 바인딩; Python 헬퍼 |
+| 2 | ~~`up` 뒤 확인과 `freeweave mesh status`; 그래프 자물쇠~~ (완료); Worker 백엔드 자동 서명·확인; Worker → Worker 서비스 바인딩; Python 헬퍼 |
 | 3 | `freeweave mesh rotate`; Java 필터; 본문 서명 |
 
 [시크릿](./secrets.md)도 참고하세요. 마스터 키가 거기 있고, mesh 키는 `freeweave secrets list`에 나옵니다.
