@@ -1,7 +1,8 @@
 # Secrets
 
-::: warning Design, being built
-This page is the design. Nothing on it works yet; the phases at the end say what comes first.
+::: warning Partly built
+Phase 1 works: `secrets set / list / rm`, the keychain lookup for `${env.NAME}`, where each value came from in `up`,
+and the literal-secret warning. The rest of this page is the design; the phases at the end say what comes next.
 :::
 
 A stack's secrets are spread over four places today: provider tokens (keychain), deploy outputs such as database
@@ -99,5 +100,5 @@ disagree. Database passwords are rotated by the provider; `up` picks the new one
 
 | Phase | What |
 | --- | --- |
-| 1 | Master key; `secrets set / list / rm` for user secrets; keychain lookup for `${env.NAME}`; source shown by `up`; literal-secret warning |
+| 1 (done) | Master key; `secrets set / list / rm` for user secrets; keychain lookup for `${env.NAME}`; source shown by `up`; literal-secret warning |
 | 2 | `export` / `import` and `FREEWEAVE_SECRETS` for CI; `list` with outputs, mesh keys and whether each component has the current value |

@@ -174,8 +174,10 @@ Vercel은 자동으로 만든 `vercel.json`의 rewrites로 처리합니다.
 
 ## `${env.NAME}`으로 내 비밀값 넘기기
 
-API 키나 JWT 시크릿처럼 사용자만 가진 값은 stack.yaml에 적지 마세요. 대신 `${env.NAME}`을 쓰면 `up`이 실행 환경이나
-stack.yaml 옆의 `.env`에서 `NAME`을 읽어(실행 환경이 우선) 비밀값으로 넘깁니다. `.env`는 git에 올리지 마세요. 다른 비밀값처럼,
+API 키나 JWT 시크릿처럼 사용자만 가진 값은 stack.yaml에 적지 마세요. 대신 `${env.NAME}`을 쓰면 `up`이 실행 환경, OS 키체인
+(`freeweave secrets set NAME`), stack.yaml 옆의 `.env` 순서로 `NAME`을 찾아 비밀값으로 넘기고, 각 값이 어디서 왔는지(값은 빼고)
+보여 줍니다. `.env`는 git에 올리지 마세요. stack.yaml에 직접 적힌 값이 비밀값처럼 보이면 `up`이 경고합니다.
+[시크릿](./secrets.md) 참고. 다른 비밀값처럼,
 이 값을 받게 되는 프론트엔드는 거부합니다.
 
 ```yaml

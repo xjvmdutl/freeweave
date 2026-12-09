@@ -1,11 +1,71 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as util from "node:util";
+import { ENV_SOURCE, referencedOutputs, type Stack } from "@freeweave/core";
+import type { SecretStore } from "./secrets.js";
+
+/** Where a `${env.NAME}` value came from. The value itself is never shown. */
+export type EnvSource = "shell" | "keychain" | ".env";
+
+/** Keychain entry for a value set with `freeweave secrets set`. */
+export const userSecretKey = (project: string, name: string) => `secret:${project}/${name}`;
+
+export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** NAME → components whose env reads `${env.NAME}`, in stack order. */
+export function envReferences(stack: Stack): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [component, spec] of Object.entries(stack.components)) {
+    for (const value of Object.values(spec.env)) {
+      for (const ref of referencedOutputs(value)) {
+        if (ref.component !== ENV_SOURCE) continue;
+        const users = out.get(ref.output) ?? [];
+        if (!users.includes(component)) users.push(component);
+        out.set(ref.output, users);
+      }
+    }
+  }
+  return out;
+}
+
+export interface UserEnv {
+  /** Everything `${env.NAME}` can read: the shell over the keychain over .env. */
+  values: Record<string, string | undefined>;
+  /** For each name the stack references: where its value comes from, or null if nowhere. */
+  sources: Map<string, EnvSource | null>;
+}
 
 /**
- * Values for `${env.NAME}` in stack.yaml: a .env next to it, overridden by the environment `up`
- * runs in. Never logged; the executor passes every one of them as a secret.
+ * Values for `${env.NAME}`, looked up in this order: the environment the command runs in (CI, one-off
+ * overrides), the keychain (`freeweave secrets set`), then a .env next to stack.yaml. The keychain beats
+ * .env so a stale file can't shadow a value set on purpose. Only names the stack references are read
+ * from the keychain. Never logged; the executor passes every one as a secret.
  */
+export async function resolveUserEnv(
+  stack: Stack,
+  baseDir: string,
+  env: Readonly<Record<string, string | undefined>>,
+  store: SecretStore,
+): Promise<UserEnv> {
+  const file = join(baseDir, ".env");
+  const fromFile = existsSync(file) ? parseDotenv(readFileSync(file, "utf8")) : {};
+  const fromKeychain: Record<string, string> = {};
+  const sources = new Map<string, EnvSource | null>();
+  for (const name of envReferences(stack).keys()) {
+    if (env[name] !== undefined) {
+      sources.set(name, "shell");
+      continue;
+    }
+    const saved = await store.get(userSecretKey(stack.project, name)).catch(() => null);
+    if (saved !== null) {
+      fromKeychain[name] = saved;
+      sources.set(name, "keychain");
+    } else sources.set(name, name in fromFile ? ".env" : null);
+  }
+  return { values: { ...fromFile, ...fromKeychain, ...env }, sources };
+}
+
+/** The old lookup without the keychain (shell over .env), for callers that have no store. */
 export function loadUserEnv(baseDir: string, env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   const file = join(baseDir, ".env");
   const fromFile = existsSync(file) ? parseDotenv(readFileSync(file, "utf8")) : {};
@@ -23,6 +83,45 @@ export function parseDotenv(text: string): Record<string, string> {
     if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
     else v = v.replace(/\s+#.*$/, "");
     out[m[1]!] = v;
+  }
+  return out;
+}
+
+const KNOWN_SECRET: [RegExp, string][] = [
+  [/\b[sr]k_(live|test)_[A-Za-z0-9]{10,}/, "a Stripe key"],
+  [/\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/, "a GitHub token"],
+  [/\bxox[abposr]-[A-Za-z0-9-]{10,}/, "a Slack token"],
+  [/\bAKIA[0-9A-Z]{16}\b/, "an AWS access key"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "a Google API key"],
+  [/\bsk-(ant-|proj-)?[A-Za-z0-9_-]{20,}/, "an AI provider key"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, "a JWT"],
+  [/^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i, "a URL with a password"],
+];
+const SECRET_KEY_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|DSN)/i;
+
+/** Looks random: long, from a key-like alphabet, and mixing letters with digits. */
+const looksRandom = (v: string) => v.length >= 32 && /^[A-Za-z0-9+/=_-]+$/.test(v) && /[0-9]/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v);
+
+/**
+ * env values written straight into stack.yaml that look like secrets: they would end up in Git.
+ * A value with any `${...}` reference is never flagged.
+ */
+export function literalSecrets(stack: Stack): { component: string; key: string; why: string }[] {
+  const out: { component: string; key: string; why: string }[] = [];
+  for (const [component, spec] of Object.entries(stack.components)) {
+    for (const [key, value] of Object.entries(spec.env)) {
+      if (value.includes("${")) continue;
+      const known = KNOWN_SECRET.find(([re]) => re.test(value));
+      const why = known
+        ? `looks like ${known[1]}`
+        : looksRandom(value)
+          ? "looks like a random key"
+          : SECRET_KEY_NAME.test(key) && value.length >= 8
+            ? "its name says it is secret"
+            : null;
+      if (why) out.push({ component, key, why });
+    }
   }
   return out;
 }

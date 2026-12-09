@@ -86,6 +86,25 @@ describe("up", () => {
     expect(JSON.parse((await store.get(secretKey("demo", "db")))!)).toEqual({ url: "postgres://u:pw@h/db" });
   });
 
+  it("takes ${env.NAME} from the keychain, says where each value came from, and warns on literal secrets", async () => {
+    writeFileSync(
+      join(cwd, "stack.yaml"),
+      STACK.replace("DATABASE_URL: ${db.url}", "DATABASE_URL: ${db.url}\n      STRIPE_KEY: ${env.STRIPE_KEY}\n      LEAKED_TOKEN: abcdefgh12345\n      MAIL: ${env.MAIL}"),
+    );
+    writeFileSync(join(cwd, ".env"), "STRIPE_KEY=stale\nMAIL=from-file\n");
+    await store.set("secret:demo/STRIPE_KEY", "sk_test_kc");
+    let seen: Record<string, string> = {};
+    const a = adapters();
+    a.list[1] = { ...a.list[1]!, deploy: async (input) => ((seen = input.env), { resourceId: "w-1", outputs: {}, secrets: {} }) };
+    expect(await run(["--yes"], a)).toBe(0);
+    expect(seen).toMatchObject({ STRIPE_KEY: "sk_test_kc", MAIL: "from-file" });
+    const text = out.join("\n");
+    expect(text).toMatch(/STRIPE_KEY\s+keychain/);
+    expect(text).toMatch(/MAIL\s+\.env/);
+    expect(text).toContain("api.env.LEAKED_TOKEN is written in stack.yaml");
+    expect(text).not.toContain("sk_test_kc");
+  });
+
   it("records its project, and refuses another project in the same directory", async () => {
     expect(await run(["--yes"])).toBe(0);
     expect(loadState(cwd).project).toBe("demo");

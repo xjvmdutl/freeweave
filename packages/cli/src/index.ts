@@ -8,6 +8,7 @@ import { loadAdapters } from "./plugins.js";
 import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
 import { keysCommand } from "./keys.js";
+import { secretsCommand } from "./secretscmd.js";
 import { KeychainStore } from "./secrets.js";
 import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
@@ -32,6 +33,8 @@ Usage:
                                           (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
   freeweave keys remove <provider>        Forget a provider's token and account
   freeweave keys list                     Show registered providers
+  freeweave secrets set <NAME> [--stdin]  Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
+  freeweave secrets list | rm <NAME>      Names, where each value comes from and who uses it; never values
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
@@ -159,6 +162,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "keys":
       return keysCommand(rest, { adapters, store: new KeychainStore(), cwd });
+
+    case "secrets":
+      return secretsCommand(rest, { store: new KeychainStore(), cwd });
 
     case "status": {
       const { values } = parseArgs({ args: rest, options: { "warn-at": { type: "string", default: "0.8" } } });

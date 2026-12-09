@@ -102,7 +102,7 @@ export function resolveEnv(
     resolved[key] = value.replace(REF, (_, comp: string, out: string) => {
       const v = outputs[comp]?.[out];
       if (v === undefined && comp === ENV_SOURCE) {
-        throw new Error(`${out} is not set: export it or put it in a .env next to stack.yaml (needed by ${key}, passed as a secret)`);
+        throw new Error(`${out} is not set: \`freeweave secrets set ${out}\`, export it, or put it in a .env next to stack.yaml (needed by ${key}, passed as a secret)`);
       }
       if (v === undefined) throw new Error(`Output "${comp}.${out}" is not available yet (needed by ${key})`);
       return v;

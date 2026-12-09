@@ -67,6 +67,6 @@ describe("resolveEnv", () => {
 
   it("fails loudly on missing outputs", () => {
     expect(() => resolveEnv({ DB: "${db.url}" }, {})).toThrow(/not available/);
-    expect(() => resolveEnv({ KEY: "${env.API_KEY}" }, { env: {} })).toThrow(/API_KEY is not set: export it or put it in a \.env/);
+    expect(() => resolveEnv({ KEY: "${env.API_KEY}" }, { env: {} })).toThrow(/API_KEY is not set: `freeweave secrets set API_KEY`, export it, or put it in a \.env/);
   });
 });

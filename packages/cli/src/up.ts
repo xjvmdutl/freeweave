@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
-import { loadUserEnv } from "./userenv.js";
+import { literalSecrets, resolveUserEnv } from "./userenv.js";
 import { describeMesh, loadMesh, meshIssues, reportMeshIssues } from "./mesh.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import { listFilesUnder } from "./files.js";
@@ -101,6 +101,14 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     return 1;
   }
 
+  const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store);
+  if (userEnv.sources.size) {
+    log("\nValues for ${env.NAME} (never shown):");
+    for (const [name, source] of userEnv.sources) log(`  ${name.padEnd(20)} ${source ?? "missing — `freeweave secrets set " + name + "`"}`);
+  }
+  const literals = literalSecrets(stack);
+  for (const l of literals) log(`Warning: ${l.component}.env.${l.key} is written in stack.yaml and ${l.why}. It would end up in Git: \`freeweave secrets set ${l.key}\` and use \`\${env.${l.key}}\`.`);
+
   const actions = previewActions(stack, result.placements, deps.adapters, state.resources);
   log(
     "\n" +
@@ -186,7 +194,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     readFile: (p) => readFile(resolve(baseDir, p)),
     bundle: (entry) => bundleWorker(baseDir, entry),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
-    userEnv: loadUserEnv(baseDir, env),
+    userEnv: userEnv.values,
     force: values.force,
     log,
   });

@@ -7,6 +7,8 @@
 | `adapters` | 어댑터 목록, 출처, 약관 판정 |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | 토큰 확인 후 키체인에 저장. `--keychain`은 다른 프로젝트에서 이미 저장한 토큰을 이 프로젝트에 등록 |
 | `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
+| `secrets set <NAME> [--stdin]` | `${env.NAME}` 값을 OS 키체인에 저장 (보이지 않는 입력이나 stdin, 인자로는 절대 안 받음) |
+| `secrets list` / `secrets rm <NAME>` | 이름, 값의 출처, 쓰는 컴포넌트 (값은 안 보여 줌) / 하나 삭제 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유 |
 | `up [-f file] [--offline] [--yes]` | 만들고 연결. 먼저 물어봄 |
