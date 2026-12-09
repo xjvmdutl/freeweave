@@ -66,30 +66,26 @@ Review each provider's terms:
 ${metas.map((m) => `  - ${m.displayName}: ${m.tos.url}`).join("\n")}`;
 
 const TEMPLATE = `project: my-app
-usage: personal          # personal | commercial — commercial excludes non-commercial free plans
-regionHint: ap-northeast
+usage: personal          # personal | commercial — commercial skips non-commercial free plans
 
+# Keep only what you need: a single component is a whole stack.
 components:
-  web:
-    layer: frontend
-    framework: nextjs
-    path: ./apps/web
-    env:
-      API_URL: \${api.url}
-  api:
-    layer: backend
-    runtime: node-edge
-    path: ./apps/api
-    env:
-      DATABASE_URL: \${db.url}
   db:
     layer: database
-    engine: postgres
-    expectedSizeMB: 200
+    engine: postgres     # postgres | mysql | sqlite | mongodb | redis
 
-policy:
-  warnAt: 0.8
-  autoRelocate: none      # none | stateless
+  # web:
+  #   layer: frontend
+  #   dist: ./web/dist   # your static build
+  #   spa: true
+  #   proxy:
+  #     /api: \${api.url}
+  #
+  # api:
+  #   layer: backend     # a Worker on Cloudflare, or Docker / Node.js / Python on Render (needs repo:)
+  #   path: ./api
+  #   env:
+  #     DATABASE_URL: \${db.url}
 `;
 
 /** Create a file that must not exist yet; false if it does. One call, so nothing can slip in between. */
@@ -136,7 +132,7 @@ async function main(argv: string[]): Promise<number> {
       if (writeNew("stack.yaml", found.length > 0 ? yaml : TEMPLATE)) {
         console.log(found.length > 0 ? `Wrote stack.yaml from this repository (${found.join(", ")}) — check the comments` : "Wrote stack.yaml (template)");
       }
-      console.log("Next: freeweave keys add <provider>, then freeweave status and freeweave plan");
+      console.log("Next: freeweave plan (no account needed), then freeweave keys add <provider> and freeweave up");
       return 0;
     }
 
@@ -194,10 +190,9 @@ async function main(argv: string[]): Promise<number> {
         ...Object.keys(state.accounts),
         ...(values.providers ? values.providers.split(",").map((s) => s.trim()) : []),
       ]);
-      if (registered.size === 0) {
-        console.error("No providers registered. Use `freeweave keys add` or pass --providers vercel,neon,...");
-        return 1;
-      }
+      // Nothing registered yet: preview against every adapter, so the first `plan` works before any sign-up.
+      const preview = registered.size === 0;
+      if (preview) for (const m of metas) registered.add(m.id);
       let snapshots = {};
       if (values.live) {
         const live = await collectSnapshots(state, adapters, new KeychainStore());
@@ -206,6 +201,7 @@ async function main(argv: string[]): Promise<number> {
       }
       const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) });
       console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
+      if (preview) console.log("Preview: no accounts registered, so every provider is considered. `freeweave keys add <provider>` to plan with yours.");
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true));
       return result.unplaced.length > 0 ? 2 : 0;

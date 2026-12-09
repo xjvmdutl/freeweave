@@ -1,7 +1,9 @@
 # FreeWeave
 
-**실제 앱을 무료 플랜만으로: 프론트, API, DB를 서로 다른 클라우드에 두고, 연결하고, 외부에서 못 부르게 막고,
-한도 안에서 굴립니다. `stack.yaml` 하나, 월 0원.**
+**내 클라우드 스택, 월 0원.**
+
+무료 클라우드 여러 곳에 실제 앱을 올립니다. 설정 파일 하나로 여러 클라우드에 배포하고, 그 사이를 비공개로 연결하고,
+무료 한도가 바닥나기 전에 사용량을 보여 줍니다.
 
 [![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
@@ -16,49 +18,82 @@
   <a href="#클라우드를-넘는-비공개-연결-ingress-internal">▶ 고화질 영상 (34초)</a></sub>
 </p>
 
-프론트는 Cloudflare, Postgres는 Neon, 컨테이너는 Render, 대시보드는 Grafana가 무료로 줍니다. 그런데 같이 쓰려면
-대시보드 다섯 개를 오가며 접속 정보를 복사해 붙이고, 백엔드는 누구나 부를 수 있는 채로 두고, 한도는 사이트가
-멈춰야 알게 됩니다. 그 일을 FreeWeave가 합니다.
+## 30초 만에 해 보기
+
+계정 없이도 어떻게 배치할지 볼 수 있습니다.
+
+```bash
+mkdir my-app && cd my-app
+npx freeweave init --accept-tos   # Postgres DB 하나짜리 stack.yaml을 만듦
+npx freeweave plan                # 어디에 둘지와 그 이유
+```
+
+무료 계정 하나(Neon API 키, 카드 불필요)로 실제 배포까지:
+
+```bash
+npx freeweave keys add neon       # 키를 확인하고 OS 키체인에 보관
+npx freeweave up                  # DB를 만들고, 접속 URL은 키체인에 보관
+```
+
+이미 있는 저장소에서는 `init`이 코드(프레임워크, Prisma, Drizzle, wrangler, `.env.example`)를 보고 초안을 써 줍니다.
+
+## 필요한 것만
+
+스택은 `init`이 써 준 `project:`, `usage:` 아래에 적은 컴포넌트가 전부입니다. 하나로 시작해서 앱이 커지면 더하면 되고,
+`up`은 새로 생긴 것만 만듭니다.
 
 ```yaml
-# stack.yaml
-project: shop
-usage: personal
-components:
+components:                 # DB 하나만
+  db: { layer: database, engine: postgres }
+```
+
+```yaml
+components:                 # 정적 사이트 하나
+  web: { layer: frontend, dist: ./dist, spa: true }
+```
+
+```yaml
+components:                 # 프론트, 비공개 API, DB: 클라우드 3곳
   web:
     layer: frontend
     dist: ./web/dist
-    spa: true
     proxy:
-      /api: ${api.url}     # 같은 출처
+      /api: ${api.url}      # 브라우저에는 같은 출처
   api:
     layer: backend
     runtime: node
     repo: https://github.com/you/shop
     path: ./api
-    ingress: internal      # 나머지는 401
+    ingress: internal       # web만 부를 수 있고, 나머지는 401
     env:
-      DATABASE_URL: ${db.url}   # 키체인에 보관
+      DATABASE_URL: ${db.url}
   db:
     layer: database
     engine: postgres
 ```
 
-```bash
-npx freeweave init      # 저장소를 보고 stack.yaml 초안을 써 줌
-npx freeweave up        # 배치, 생성, 연결, 배포, 확인
-```
+컴포넌트마다 서비스를 고르고, 만들고, 그 사이의 접속 문자열, URL, CORS를 채워 넣습니다.
+React + Spring Boot + Postgres 실제 앱을 클라우드 3곳에 올린 예: [아래](#실제-앱을-클라우드-3곳에).
 
-- **배치를 대신.** 남은 무료 한도, 리전, 서비스가 돌릴 수 있는 것, 무료 플랜 약관을 보고 컴포넌트마다 자리를 정합니다
-  (`usage: commercial`이면 비상업용 플랜은 뺍니다).
-- **연결을 대신.** 접속 문자열, URL, CORS, 같은 출처 프록시, 서비스 바인딩을 채워 넣습니다. 비밀값은 파일이 아니라
-  OS 키체인에 둡니다.
-- **클라우드를 넘어 비공개로.** `ingress: internal`이면 호출하는 쪽이 그 연결 전용 키로 요청에 서명합니다. `up`이
-  연결마다 실제로 확인하고, `freeweave graph`에 자물쇠로 표시합니다.
-- **갑자기 멈추지 않게.** `status`와 `watch`가 실제 사용량을 읽어 한도 전에 알려 주고, `watch`는 Grafana로 보낼 수도
-  있습니다. `relocate`는 컴포넌트를 다른 서비스로 옮기고, 실패하면 되돌립니다.
-- **규칙 안에서.** 서비스당 계정 하나, 어댑터마다 약관 검토, 무료 한도를 부풀리는 일은 하지 않습니다. 이 검사는 끌 수
-  없습니다([아래](#약관-준수를-코드로-강제합니다)).
+## 왜 FreeWeave인가
+
+무료 플랜은 서비스 하나씩 보면 넉넉합니다. 프론트는 Cloudflare, Postgres는 Neon, 컨테이너는 Render, 대시보드는
+Grafana. 그런데 같이 쓰려면 대시보드 다섯 개를 오가며 비밀값을 복사해 붙이고, 백엔드는 누구나 부를 수 있는 채로
+두고, 한도는 사이트가 멈춰야 알게 됩니다.
+
+- **여러 클라우드, 설정 하나.** 남은 무료 한도, 리전, 서비스가 돌릴 수 있는 것, 무료 플랜 약관을 보고 컴포넌트마다
+  자리를 정합니다(`usage: commercial`이면 비상업용 플랜은 뺍니다). 나중에 `relocate`로 다른 서비스로 옮기고,
+  실패하면 되돌립니다.
+- **클라우드를 넘는 비공개 연결.** `ingress: internal`인 백엔드는 연결된 컴포넌트에만 응답합니다. 호출하는 쪽이 그
+  연결 전용 키로 요청에 서명하고, 위조되거나 서명 없는 요청은 401을 받습니다. `up`이 연결마다 실제로 확인하고,
+  `freeweave graph`에 자물쇠로 표시합니다.
+- **무료 한도가 보입니다.** `status`와 `watch`가 서비스별 실제 사용량을 읽고, 한도가 언제 찰지 예측해 미리 알리며,
+  Grafana로 보낼 수도 있습니다.
+- **규칙 안에서.** 서비스당 계정 하나, 어댑터마다 약관 검토, 한 서비스의 무료 한도를 부풀리는 일은 하지 않습니다.
+  이 검사는 끌 수 없습니다([아래](#약관-준수를-코드로-강제합니다)).
+
+FreeWeave는 VPN이나 Tailscale 같은 오버레이 네트워크가 아닙니다. 관리형 무료 서비스들로 앱을 만드는 개발자를 위한
+도구입니다. 서비스를 고르고, 배포하고, 연결하고, 한도를 지켜봅니다.
 
 ### 서비스 12곳, 레이어 6개
 
@@ -93,11 +128,10 @@ FreeWeave는 *서로 다른* 서비스의 무료 플랜을 조합합니다. 한 
 매달 GitHub Actions가 그 페이지들을 다시 읽어서, 한도 숫자나 약관 문구가 바뀌면 `terms-change` 이슈를 엽니다.
 **각 서비스 약관을 지킬 책임은 사용자에게 있습니다.**
 
-## 빠르게 시작하기
+## 설치
 
 ```bash
-npx freeweave --help            # npm에서 바로 (설치 없이)
-npm i -g freeweave              # 또는 `freeweave` 명령으로 설치
+npm i -g freeweave              # 또는 명령마다 npx freeweave
 ```
 
 Node 20 이상이 필요합니다. 릴리스는 GitHub Actions에서 npm provenance 서명과 함께 배포됩니다.
