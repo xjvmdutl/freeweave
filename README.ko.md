@@ -30,15 +30,15 @@ components:
     dist: ./web/dist
     spa: true
     proxy:
-      /api: ${api.url}            # 브라우저에는 한 출처
+      /api: ${api.url}     # 같은 출처
   api:
     layer: backend
     runtime: node
     repo: https://github.com/you/shop
     path: ./api
-    ingress: internal             # web만 부를 수 있고, 나머지는 401
+    ingress: internal      # 나머지는 401
     env:
-      DATABASE_URL: ${db.url}     # 비밀값, OS 키체인에 보관
+      DATABASE_URL: ${db.url}   # 키체인에 보관
   db:
     layer: database
     engine: postgres

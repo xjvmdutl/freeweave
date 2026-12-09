@@ -30,15 +30,15 @@ components:
     dist: ./web/dist
     spa: true
     proxy:
-      /api: ${api.url}            # one origin for the browser
+      /api: ${api.url}     # same origin
   api:
     layer: backend
     runtime: node
     repo: https://github.com/you/shop
     path: ./api
-    ingress: internal             # only web may call it; everyone else gets 401
+    ingress: internal      # others get 401
     env:
-      DATABASE_URL: ${db.url}     # secret, kept in the OS keychain
+      DATABASE_URL: ${db.url}   # in the keychain
   db:
     layer: database
     engine: postgres
