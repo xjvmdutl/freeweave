@@ -15,7 +15,7 @@
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
-| `watch [--once] [--interval <min>] [--webhook <url>]` | 사용량 기록, 소진 예측, 알림 |
+| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
 | `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
 | `doctor` | 오래된 약관 검토와 확인 안 된 한도 |
@@ -47,6 +47,12 @@ R2 버킷은 비어 있어야 지워집니다.
 
 측정값은 `.freeweave/usage.jsonl`에 35일 동안 남깁니다. 쿼터가 `policy.warnAt`을 넘거나, 한도에 닿거나, 초기화 전에 바닥날 추세면
 알립니다. 같은 알림은 6시간 동안 다시 보내지 않습니다. `relocate`를 제안하지만 직접 옮기지는 않습니다.
+
+스택에 `up`으로 배포한 `observability` 컴포넌트가 있으면, 측정값을 OTLP 게이지로 거기에도 보냅니다. 그래서 무료 한도를 앱의
+지표와 함께 Grafana에서 보고 알림도 걸 수 있습니다: `freeweave_quota_used`, `freeweave_quota_limit`,
+`freeweave_quota_ratio`이고 라벨은 `provider`, `key`, `confidence`입니다. 쿼터마다 시리즈 3개(서비스 5곳이면 약 50개,
+Grafana Cloud Free 한도는 10,000개)입니다. `--no-metrics`로 끌 수 있습니다. 키체인이 없는 CI에서는
+`OTEL_EXPORTER_OTLP_ENDPOINT`와 `OTEL_EXPORTER_OTLP_HEADERS`(`up`이 observability 컴포넌트에 준 값)를 설정하세요.
 
 GitHub Actions에서 캐시로 기록을 이어 가며 돌릴 수 있습니다.
 

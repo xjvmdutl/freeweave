@@ -46,7 +46,7 @@ Usage:
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
-  freeweave watch [--once] [--interval <min>] [--webhook <url>]
+  freeweave watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]
                                           Log usage, forecast limits and alert before they run out
   freeweave relocate <component> --to <provider> [--offline] [--apply]
                                           Plan (dry run) or move a deployed component to another provider

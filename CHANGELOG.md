@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `watch` pushes free-tier usage to the stack's `observability` component over OTLP (#87): gauges
+  `freeweave_quota_used`, `freeweave_quota_limit` and `freeweave_quota_ratio` labelled `provider`, `key` and
+  `confidence`, so quotas can be graphed and alerted on in Grafana. On when `up` deployed one; `--no-metrics` turns it
+  off; in CI it reads `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS`. A hand-written OTLP/JSON payload,
+  no SDK. Tested on Grafana Cloud Free: 54 series accepted.
 - Mesh: proof that it works. After deploying, `up` probes `/__freeweave/mesh` on every internal backend, unsigned
   (expects 401, or `report`) and signed as each caller (expects 204), and says which edges are verified, open
   (middleware missing), refused (stale key) or unanswered. A fresh Worker's 404 page is retried for up to 30 s.

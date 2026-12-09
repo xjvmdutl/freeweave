@@ -15,7 +15,7 @@
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
-| `watch [--once] [--interval <min>] [--webhook <url>]` | Track usage, forecast limits, alert |
+| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; push the usage to the stack's observability component |
 | `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |
 | `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
 | `doctor` | Stale terms reviews and unverified limits |
@@ -49,6 +49,13 @@ Dependents go first. Deleting a database, bucket, queue or observability stack n
 Each reading goes to `.freeweave/usage.jsonl` (35 days kept). Alerts fire when a quota crosses `policy.warnAt`, hits
 its limit, or is on track to run out before it resets. The same alert is not re-sent for 6 hours. `watch` suggests a
 `relocate` but never moves anything.
+
+When the stack has an `observability` component that `up` deployed, each reading is also pushed to it over OTLP as
+gauges, so the quotas show up in Grafana next to your app's own metrics and can be alerted on there:
+`freeweave_quota_used`, `freeweave_quota_limit` and `freeweave_quota_ratio`, labelled `provider`, `key` and
+`confidence`. That is three series per quota (about 50 for a stack on five providers, against 10,000 on Grafana Cloud
+Free). `--no-metrics` turns it off. In CI, where there is no keychain, set `OTEL_EXPORTER_OTLP_ENDPOINT` and
+`OTEL_EXPORTER_OTLP_HEADERS` (the values `up` gave the observability component).
 
 Run it from GitHub Actions with the cache keeping the log between runs:
 

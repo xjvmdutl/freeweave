@@ -152,3 +152,81 @@ describe("webhookBody", () => {
     expect(webhookBody("https://example.com/hook", alerts, "p")).toMatchObject({ text: "FreeWeave · p\n• m", alerts });
   });
 });
+
+describe("watch: metrics to the stack's observability component", () => {
+  let cwd: string;
+  let out: string[];
+  const env = { FREEWEAVE_CF_TOKEN: "t" };
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "fw-watch-"));
+    out = [];
+  });
+
+    const STACK = "project: shop\nusage: personal\ncomponents:\n  api: { layer: backend }\n  obs: { layer: observability }\n";
+    const deploy = (store: MemoryStore) => {
+      writeFileSync(join(cwd, "stack.yaml"), STACK);
+      saveState(cwd, {
+        ...loadState(cwd),
+        accounts: { cf: "acc1" },
+        resources: { obs: { provider: "grafana", layer: "observability", resourceId: "x", outputs: { otlpUrl: "https://otlp.example/otlp" }, at: "x" } },
+      });
+      return store.set("output:shop/obs", JSON.stringify({ otlpHeaders: "Authorization=Basic%20abc" }));
+    };
+    const runWith = (args: string[], store: MemoryStore, s: ReturnType<typeof setup>, extraEnv = {}) =>
+      watchCommand(args, { adapters: [s.adapter], store, cwd, env: { ...env, ...extraEnv }, fetch: s.fetch, now: s.clock, log: (m) => out.push(m), error: (m) => out.push(m) });
+
+    it("pushes used, limit and ratio gauges over OTLP/JSON", async () => {
+      const store = new MemoryStore();
+      await deploy(store);
+      const s = setup();
+      const sent: { url: string; headers: Record<string, string> }[] = [];
+      const fetch: FetchLike = async (url, init) => {
+        sent.push({ url, headers: init.headers as Record<string, string> });
+        return s.fetch(url, init);
+      };
+      expect(await watchCommand(["--once"], { adapters: [s.adapter], store, cwd, env, fetch, now: s.clock, log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(0);
+      expect(sent[0]).toEqual({ url: "https://otlp.example/otlp/v1/metrics", headers: { Authorization: "Basic abc", "Content-Type": "application/json" } });
+      const body = s.posts[0]!.body as { resourceMetrics: { resource: { attributes: unknown[] }; scopeMetrics: { metrics: { name: string; gauge: { dataPoints: { asDouble: number; attributes: { key: string; value: { stringValue: string } }[] }[] } }[] }[] }[] };
+      const metrics = body.resourceMetrics[0]!.scopeMetrics[0]!.metrics;
+      expect(metrics.map((m) => [m.name, m.gauge.dataPoints[0]!.asDouble])).toEqual([
+        ["freeweave_quota_used", 30_000],
+        ["freeweave_quota_limit", 100_000],
+        ["freeweave_quota_ratio", 0.3],
+      ]);
+      expect(Object.fromEntries(metrics[0]!.gauge.dataPoints[0]!.attributes.map((a) => [a.key, a.value.stringValue]))).toEqual({ provider: "cf", key: "workerRequests", confidence: "official" });
+      expect(body.resourceMetrics[0]!.resource.attributes).toContainEqual({ key: "freeweave.project", value: { stringValue: "shop" } });
+      expect(out.join("\n")).toContain("3 series to obs (OTLP)");
+      expect(out.join("\n")).not.toContain("abc");
+    });
+
+    it("is off with --no-metrics, or when nothing was deployed", async () => {
+      const store = new MemoryStore();
+      await deploy(store);
+      const s = setup();
+      await runWith(["--once", "--no-metrics"], store, s);
+      expect(s.posts).toHaveLength(0);
+      saveState(cwd, { ...loadState(cwd), resources: {} });
+      await runWith(["--once"], new MemoryStore(), s);
+      expect(s.posts).toHaveLength(0);
+    });
+
+    it("takes the endpoint from OTEL_EXPORTER_OTLP_* in CI, and reports a failed push", async () => {
+      writeFileSync(join(cwd, "stack.yaml"), STACK);
+      saveState(cwd, { ...loadState(cwd), accounts: { cf: "acc1" } });
+      const s = setup();
+      const failing: FetchLike = async (url, init) => (await s.fetch(url, init), { ok: false, status: 401, json: async () => ({}) });
+      const code = await watchCommand(["--once"], {
+        adapters: [s.adapter],
+        store: new MemoryStore(),
+        cwd,
+        env: { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: "https://ci.example/otlp", OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic%20ci" },
+        fetch: failing,
+        now: s.clock,
+        log: (m) => out.push(m),
+        error: (m) => out.push(m),
+      });
+      expect(code).toBe(0);
+      expect(s.posts).toHaveLength(1);
+      expect(out.join("\n")).toContain("metrics to obs failed: the OTLP endpoint answered 401");
+    });
+  });

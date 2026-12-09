@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { dedupeAlerts, evaluateAlerts, parseStack, relocationHint, toRecords, type Alert, type FetchLike, type ProviderAdapter, type UsageRecord } from "@freeweave/core";
+import { findMetricsTarget, pushQuotaMetrics } from "./otlp.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, stateDir, type State } from "./state.js";
 import { collectSnapshots } from "./status.js";
@@ -63,8 +64,10 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const fetchImpl = deps.fetch ?? (globalThis.fetch as unknown as FetchLike);
+  // --no-metrics turns off the push to the stack's observability component.
+  const noMetrics = args.includes("--no-metrics");
   const { values } = parseArgs({
-    args,
+    args: args.filter((a) => a !== "--no-metrics"),
     options: {
       once: { type: "boolean" },
       interval: { type: "string", default: "60" },
@@ -107,6 +110,7 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     error("Nothing to watch. Register providers with `freeweave keys add` or pass --providers.");
     return 1;
   }
+  const metrics = noMetrics ? null : await findMetricsTarget(stack, state, deps.store, env);
   const display = (id: string) => deps.adapters.find((a) => a.meta.id === id)?.meta.displayName ?? id;
 
   const tick = async () => {
@@ -140,6 +144,14 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     const readings = Object.values(snapshots).reduce((n, s) => n + s.usages.length, 0);
     log(`${t.toISOString().slice(0, 16).replace("T", " ")} UTC · ${readings} readings · ${alerts.length} alert(s), ${toSend.length} new`);
     for (const a of toSend) log(`  ! ${a.message}`);
+    if (metrics) {
+      try {
+        const series = await pushQuotaMetrics(metrics, snapshots, project, t, fetchImpl);
+        if (series) log(`  → ${series} series to ${metrics.component} (OTLP)`);
+      } catch (e) {
+        error(`- metrics to ${metrics.component} failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     if (toSend.length && webhook) {
       try {
         const res = await fetchImpl(webhook, {
@@ -158,7 +170,9 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     await tick();
     return 0;
   }
-  log(`Watching ${Object.keys(accounts).join(", ")} every ${minutes} min${webhook ? " (webhook on)" : ""}. Ctrl-C to stop.`);
+  log(
+    `Watching ${Object.keys(accounts).join(", ")} every ${minutes} min${webhook ? " (webhook on)" : ""}${metrics ? ` (metrics to ${metrics.component})` : ""}. Ctrl-C to stop.`,
+  );
   for (let i = 0; deps.maxTicks === undefined || i < deps.maxTicks; i++) {
     await tick();
     if (deps.maxTicks !== undefined && i + 1 >= deps.maxTicks) break;
