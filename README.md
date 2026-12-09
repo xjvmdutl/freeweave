@@ -167,8 +167,6 @@ freeweave up                       # shows the plan and each action, asks before
 R2 asks for a payment method even on its free tier. Without one, deploy the same demo minus the bucket:
 `freeweave up -f stack.no-r2.yaml` (Workers, static assets and D1 need no card).
 
-![The deployed demo: the page reads the API URL from env.json, and each click on "Add a visit" writes a row to D1 through the Worker](docs/demo-visit.gif)
-
 `up` deploys in dependency order and wires outputs into the next component's env:
 
 - **Plans on real usage.** `up` reads live usage first (`--offline` to skip), so a provider that is already full —
