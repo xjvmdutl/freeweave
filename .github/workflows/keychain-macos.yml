@@ -1,0 +1,33 @@
+name: Keychain (macOS)
+
+# The real macOS Keychain. Apart from CI because free macOS runners can stay queued until GitHub cancels
+# the job after 15 minutes, which marked the whole CI run as failed. It runs only when something the
+# keychain depends on changes, and isn't a required check.
+on:
+  pull_request:
+    paths:
+      - packages/cli/src/secrets.ts
+      - packages/cli/src/keychain.test.ts
+      - packages/cli/package.json
+      - pnpm-lock.yaml
+      - .github/workflows/keychain-macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keychain-macos:
+    runs-on: macos-latest
+    env:
+      FREEWEAVE_KEYCHAIN_TEST: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=freeweave...
+      - run: pnpm vitest run packages/cli/src/keychain.test.ts
