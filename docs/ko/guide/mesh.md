@@ -2,7 +2,8 @@
 
 ::: warning 3단계 중 1단계
 1단계는 동작합니다: `ingress`, `publicPaths`, `mesh.mode`, 배포 전 확인, 키 생성과 주입, Cloudflare 프록시 Worker의 서명,
-Node와 Workers용 `@freeweave/mesh`. 나머지는 2·3단계 설계입니다(맨 아래 표 참고). `@freeweave/mesh`는 아직 npm에 올라가지 않았습니다.
+Node와 Workers용 `@freeweave/mesh`. 나머지는 2·3단계 설계입니다(맨 아래 표 참고). 패키지는 `npm i @freeweave/mesh`로
+설치합니다.
 :::
 
 무료 티어는 모든 서비스에 공개 주소를 주고, 공급자끼리는 내부망을 나누지 않습니다. FreeWeave가 네트워크를 내부망으로

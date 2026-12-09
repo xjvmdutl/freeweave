@@ -3,7 +3,8 @@
 ::: warning Phase 1 of 3
 Phase 1 works: `ingress`, `publicPaths` and `mesh.mode`, the checks before deploying, keys and their injection,
 signing in the Cloudflare proxy Worker, and `@freeweave/mesh` for Node and Workers. The rest of this page is the
-design for phases 2 and 3 (see the table at the end). `@freeweave/mesh` isn't on npm yet.
+design for phases 2 and 3 (see the table at the end). Install the package with
+`npm i @freeweave/mesh`.
 :::
 
 Free tiers give every service a public URL, and providers share no private network. FreeWeave can't make the
