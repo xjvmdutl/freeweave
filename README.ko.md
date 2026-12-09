@@ -142,6 +142,22 @@ components:
 - 알아 둘 한도: Render 무료 인스턴스는 15분 동안 요청이 없으면 잠들고(깨는 데 약 1분), SMTP 포트를 막아서 메일은 HTTP 메일
   API를 써야 합니다
 
+## 클라우드를 넘는 비공개 연결: `ingress: internal`
+
+무료 티어 백엔드는 공개 URL을 받기 때문에, 주소를 아는 누구나 부를 수 있습니다. `ingress: internal`을 붙이면 stack.yaml에서
+연결된 컴포넌트만 부를 수 있습니다: 부르는 쪽은 그 연결 하나만을 위해 파생한 키로 요청에 서명하고, 백엔드는 나머지를 401로
+거부합니다. `up`은 배포 뒤 모든 연결을 실제로 확인하고, 그래프는 연결마다 자물쇠를 그립니다.
+
+```yaml
+api:
+  layer: backend
+  ingress: internal          # web(proxy)과 caller(env)만 부를 수 있음
+```
+
+![Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시](docs/mesh-demo.gif)
+
+자세한 내용, 한계, 서명 형식: [비공개 연결 (mesh)](https://xjvmdutl.github.io/freeweave/ko/guide/mesh).
+
 ## 정리: `down`
 
 ```bash

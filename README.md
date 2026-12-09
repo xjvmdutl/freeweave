@@ -203,6 +203,22 @@ What it took, and what FreeWeave gained from it:
 - Limits to know: Render's free instance sleeps after 15 minutes (about a minute to wake) and blocks SMTP ports, so
   email needs an HTTP mail API.
 
+## Private wiring across clouds: `ingress: internal`
+
+A backend on a free tier gets a public URL, so anyone who finds it can call it. Mark it `ingress: internal` and only the
+components wired to it in stack.yaml can: each caller signs its requests with a key derived for that one link, and
+the backend refuses the rest with 401. `up` then checks every link live, and the graph puts a lock on each one.
+
+```yaml
+api:
+  layer: backend
+  ingress: internal          # only web (proxy) and caller (env) may call it
+```
+
+![freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified](docs/mesh-demo.gif)
+
+Details, limits and the signing format: [Private wiring (mesh)](https://xjvmdutl.github.io/freeweave/guide/mesh).
+
 ## Clean up with `down`
 
 ```bash
