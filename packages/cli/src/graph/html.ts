@@ -22,6 +22,7 @@ const QUOTA_LABEL: Record<string, string> = {
   storageGB: "Object storage (GB)",
   activeProjects: "Active projects",
   bandwidthGB: "Bandwidth (GB / month)",
+  credits: "Credits (/ month)",
   egressGB: "Egress (GB / month)",
   functionInvocations: "Function invocations / month",
   activeCpuHours: "Active CPU (h / month)",

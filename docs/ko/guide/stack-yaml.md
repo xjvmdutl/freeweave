@@ -168,7 +168,7 @@ web:
 
 경로는 그대로, 메서드·헤더·본문·쿠키와 함께 넘기고, 응답(`Set-Cookie` 포함)도 그대로 돌려줍니다. API는 상대 주소
 (`fetch("/api/me")`)로 부르면 되고, 백엔드에 프론트용 CORS 설정도 필요 없습니다. Cloudflare는 프론트의 Worker에서,
-Vercel은 자동으로 만든 `vercel.json`의 rewrites로 처리합니다.
+Vercel은 자동으로 만든 `vercel.json`의 rewrites로, Netlify는 자동으로 만든 `_redirects`로 처리합니다.
 
 이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 직접 적어 주세요.
 

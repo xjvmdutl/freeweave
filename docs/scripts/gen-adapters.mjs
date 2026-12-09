@@ -13,11 +13,12 @@ import render from "@freeweave/adapter-render";
 import turso from "@freeweave/adapter-turso";
 import upstash from "@freeweave/adapter-upstash";
 import supabase from "@freeweave/adapter-supabase";
+import netlify from "@freeweave/adapter-netlify";
 import vercel from "@freeweave/adapter-vercel";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const extras = JSON.parse(readFileSync(join(root, "scripts/adapter-extras.json"), "utf8"));
-const adapters = [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, b2, tidb, vercel];
+const adapters = [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, b2, tidb, vercel, netlify];
 
 const T = {
   en: {
