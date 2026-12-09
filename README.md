@@ -1,6 +1,7 @@
 # FreeWeave
 
-**Weave free-tier cloud services into one stack — without breaking anyone's terms.**
+**Run a real app on free tiers: frontend, API and database on different clouds, wired together, kept private,
+and kept under the limits. One `stack.yaml`, $0 a month.**
 
 [![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
@@ -8,18 +9,71 @@
 
 English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/freeweave/)**
 
-Register one account per provider, describe what your app needs in `stack.yaml`, and FreeWeave decides
-where the frontend, backend, database and storage should live based on live quota headroom, region,
-colocation and how reliably each provider reports usage. It then wires the pieces together
-(connection strings, API URLs, CORS) and warns you before a free-tier limit runs out.
+<p align="center">
+  <img src="docs/mesh-demo.gif" width="860" alt="freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified">
+  <br>
+  <sub><code>freeweave up</code> deploys, wires and checks every private link · a direct call gets 401, the app's own call goes through ·
+  <a href="#private-wiring-across-clouds-ingress-internal">▶ full-quality video (34 s)</a></sub>
+</p>
 
-![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
+Cloudflare gives you a frontend for free, Neon a Postgres database, Render a container, Grafana dashboards. Using
+them together usually means five dashboards, connection strings pasted between them, a backend anyone can call, and
+finding out about a limit when the site goes down. FreeWeave does that part:
 
-> Status: **v0.7 — private wiring across clouds.** `up` creates databases (Postgres, MySQL, SQLite, MongoDB, Redis), storage, queues,
-> Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
-> All twelve adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud read live usage, Render's is
-> estimated (Vercel, Netlify, Render and Backblaze B2 have no usage API).
-> `relocate` moves frontends, backends and Postgres databases between providers, with rollback.
+```yaml
+# stack.yaml
+project: shop
+usage: personal
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    spa: true
+    proxy:
+      /api: ${api.url}            # one origin for the browser
+  api:
+    layer: backend
+    runtime: node
+    repo: https://github.com/you/shop
+    path: ./api
+    ingress: internal             # only web may call it; everyone else gets 401
+    env:
+      DATABASE_URL: ${db.url}     # secret, kept in the OS keychain
+  db:
+    layer: database
+    engine: postgres
+```
+
+```bash
+npx freeweave init      # or let it draft stack.yaml from your repo
+npx freeweave up        # place, create, wire, deploy, verify
+```
+
+- **Placed for you.** Each component goes where it fits: live free-tier headroom, region, what each provider can run,
+  and the terms of its free plan (`usage: commercial` skips the non-commercial ones).
+- **Wired for you.** Connection strings, URLs, CORS, a same-origin proxy and service bindings are filled in; secrets go
+  to the OS keychain, never into a file.
+- **Private across clouds.** `ingress: internal` makes every caller sign its requests with a key for that one link.
+  `up` checks each link live, and `freeweave graph` shows a lock on it.
+- **No surprise shutdowns.** `status` and `watch` read real usage and warn before a limit; `watch` can push it to
+  Grafana. `relocate` moves a component to another provider, with rollback.
+- **Within the rules.** One account per provider, terms reviewed for every adapter, nothing that games a free tier.
+  These checks can't be turned off ([below](#compliance-by-design)).
+
+### Twelve providers, six layers
+
+| Layer | Deploys to |
+| --- | --- |
+| Frontend | Cloudflare Workers, Vercel, Netlify |
+| Backend | Cloudflare Workers, Render (Docker, Node.js, Python) |
+| Database | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
+| Storage | Cloudflare R2, Backblaze B2 |
+| Queue | Cloudflare Queues, Upstash QStash |
+| Observability | Grafana Cloud |
+
+Live usage from Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud; Render's is
+estimated; Vercel, Netlify and Backblaze B2 publish no usage API. Code that hasn't changed is not redeployed.
+More providers: [community adapters](#community-adapters).
 
 ## Compliance by design
 
@@ -168,8 +222,10 @@ B2 has no usage API, so `status` can't show its usage.
 
 ## A real app on three clouds
 
-The graph at the top is Tarot Bloom, a React + Spring Boot app with a Postgres database, deployed with one
-`stack.yaml` on free accounts with no payment method:
+Tarot Bloom is a React + Spring Boot app with a Postgres database, deployed with one `stack.yaml` on free accounts
+with no payment method:
+
+![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
 
 ```yaml
 project: taro
@@ -217,7 +273,9 @@ api:
   ingress: internal          # only web (proxy) and caller (env) may call it
 ```
 
-![freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified](docs/mesh-demo.gif)
+The demo at the top is this, on Cloudflare:
+
+https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
 
 Details, limits and the signing format: [Private wiring (mesh)](https://xjvmdutl.github.io/freeweave/guide/mesh).
 
