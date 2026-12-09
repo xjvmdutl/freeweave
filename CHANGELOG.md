@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Netlify: `up` warns when the deployed site answers visitors with 401, and links to the setting that makes it public.
+  Projects on teams created since 28 July 2026 start private, so the first deploy looked done but nobody could open it.
+  Found in the first live deploy (#53).
 - `@freeweave/mesh` 0.1.0 is on npm (`npm i @freeweave/mesh`). `release.yml` publishes it with trusted publishing
   whenever packages/mesh carries a version npm doesn't have yet; it keeps its own version, separate from the tag.
 

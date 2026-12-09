@@ -69,6 +69,19 @@ async function findOrCreateSite(call: ReturnType<typeof netlifyApi>, name: strin
   }
 }
 
+/** Status of an anonymous GET, or null when the site can't be reached in time. No token: it is what a visitor sees. */
+async function visitorStatus(url: string, fetchImpl: FetchLike): Promise<number | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((r) => (timer = setTimeout(() => r(null), 10_000)));
+  try {
+    return await Promise.race([fetchImpl(url, { method: "GET", headers: {} }).then((r) => r.status), timeout]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Static site on Netlify with the file-digest deploy API: send path → SHA-1, upload only the files Netlify
  * reports as required, then wait for the deploy to be ready. The frontend's env is public, so it is
@@ -148,9 +161,18 @@ export async function deployFrontend(input: DeployInput, token: string, opts: Fr
     deploy = await call<NetlifyDeploy>("GET", `/deploys/${encodeURIComponent(deploy.id)}`);
   }
 
+  const url = site.ssl_url ?? `https://${site.name}.netlify.app`;
+  // Netlify makes new projects private on teams created since 2026-07-28, and its API has no documented way to change that.
+  if ((await visitorStatus(url, opts.fetch ?? (globalThis.fetch as unknown as FetchLike))) === 401) {
+    input.log(
+      `Warning: visitors can't open ${url} (401): Netlify projects on newer teams start private. ` +
+        `Set it to Public at https://app.netlify.com/projects/${site.name}/configuration/general#visitor-access`,
+    );
+  }
+
   return {
     resourceId: site.id,
-    outputs: { url: site.ssl_url ?? `https://${site.name}.netlify.app`, site: site.name },
+    outputs: { url, site: site.name },
     secrets: {},
   };
 }
