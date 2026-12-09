@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `@freeweave/mesh` 0.1.0 is on npm (`npm i @freeweave/mesh`). `release.yml` publishes it with trusted publishing
+  whenever packages/mesh carries a version npm doesn't have yet; it keeps its own version, separate from the tag.
+
 ## 0.7.1
 
 - `plan` works before any account is registered: it previews against every provider and says so, so
@@ -43,7 +48,7 @@
   sign every request (`X-FreeWeave-Mesh` v1: HMAC-SHA256 over method, host, path and query, and the forwarding
   headers, 60 s window) and the receiver checks it. `mesh.mode: report` (default) logs unsigned calls and lets them
   through, `enforce` answers 401; `publicPaths` stay open for health checks and webhooks. The Cloudflare proxy Worker
-  signs on its own and drops signature headers sent by browsers. The new `@freeweave/mesh` package (not on npm yet)
+  signs on its own and drops signature headers sent by browsers. The new `@freeweave/mesh` package
   has the receiver middleware for Express, Hono and Workers and `meshFetch`, which also reaches peers by component
   name (`http://api/...`); its test vectors are for helpers in other languages. `up` stops before deploying when a
   call can't be signed (a browser calling an internal backend directly, a Vercel proxy, a Python caller) in
