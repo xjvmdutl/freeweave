@@ -1,16 +1,10 @@
 name: Keychain (macOS)
 
-# The real macOS Keychain. Apart from CI because free macOS runners can stay queued until GitHub cancels
-# the job after 15 minutes, which marked the whole CI run as failed. It runs only when something the
-# keychain depends on changes, and isn't a required check.
+# The real macOS Keychain. Run it by hand (Actions → Keychain (macOS) → Run workflow, or
+# `gh workflow run keychain-macos.yml --ref <branch>`) after changing how secrets are stored. Not on pull
+# requests: free macOS runners can stay queued until GitHub cancels the job after 15 minutes, which
+# reported a failure no code change could fix.
 on:
-  pull_request:
-    paths:
-      - packages/cli/src/secrets.ts
-      - packages/cli/src/keychain.test.ts
-      - packages/cli/package.json
-      - pnpm-lock.yaml
-      - .github/workflows/keychain-macos.yml
   workflow_dispatch:
 
 permissions:
