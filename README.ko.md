@@ -24,15 +24,15 @@
 
 ```bash
 mkdir my-app && cd my-app
-npx freeweave init --accept-tos   # Postgres DB 하나짜리 stack.yaml을 만듦
-npx freeweave plan                # 어디에 둘지와 그 이유
+npx freeweave init --accept-tos   # DB 하나짜리 stack.yaml
+npx freeweave plan                # 어디에, 왜
 ```
 
 무료 계정 하나(Neon API 키, 카드 불필요)로 실제 배포까지:
 
 ```bash
-npx freeweave keys add neon       # 키를 확인하고 OS 키체인에 보관
-npx freeweave up                  # DB를 만들고, 접속 URL은 키체인에 보관
+npx freeweave keys add neon       # 키 → OS 키체인
+npx freeweave up                  # DB 생성
 ```
 
 이미 있는 저장소에서는 `init`이 코드(프레임워크, Prisma, Drizzle, wrangler, `.env.example`)를 보고 초안을 써 줍니다.
@@ -53,7 +53,7 @@ components:                 # 정적 사이트 하나
 ```
 
 ```yaml
-components:                 # 프론트, 비공개 API, DB: 클라우드 3곳
+components:                 # 클라우드 3곳
   web:
     layer: frontend
     dist: ./web/dist

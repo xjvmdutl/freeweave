@@ -24,15 +24,15 @@ No account needed to see what it would do:
 
 ```bash
 mkdir my-app && cd my-app
-npx freeweave init --accept-tos   # writes a stack.yaml with one Postgres database
-npx freeweave plan                # where it would go, and why
+npx freeweave init --accept-tos   # stack.yaml: one database
+npx freeweave plan                # where, and why
 ```
 
 Deploy it for real with one free account (a Neon API key, no card):
 
 ```bash
-npx freeweave keys add neon       # verifies the key, keeps it in the OS keychain
-npx freeweave up                  # creates the database; its URL stays in the keychain
+npx freeweave keys add neon       # key → OS keychain
+npx freeweave up                  # creates the database
 ```
 
 In an existing repo, `init` drafts the stack from your code instead (frameworks, Prisma, Drizzle, wrangler, `.env.example`).
@@ -53,7 +53,7 @@ components:                 # a static site
 ```
 
 ```yaml
-components:                 # frontend, private API, database: three clouds
+components:                 # three clouds
   web:
     layer: frontend
     dist: ./web/dist
