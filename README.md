@@ -15,7 +15,7 @@ colocation and how reliably each provider reports usage. It then wires the piece
 
 ![FreeWeave graph of a real app: the frontend on Cloudflare, the API on Render and Postgres on Neon, wired by DATABASE_URL and ALLOWED_ORIGINS, with each provider's free-tier usage as rings](docs/stack-graph.png)
 
-> Status: **v0.6 — real apps across clouds.** `up` creates databases (Postgres, MySQL, SQLite, MongoDB, Redis), storage, queues,
+> Status: **v0.7 — private wiring across clouds.** `up` creates databases (Postgres, MySQL, SQLite, MongoDB, Redis), storage, queues,
 > Worker backends and Docker, Node.js or Python backends (Render) and wires them together; code that hasn't changed is not redeployed.
 > All twelve adapters verify tokens; Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud read live usage, Render's is
 > estimated (Vercel, Netlify, Render and Backblaze B2 have no usage API).
