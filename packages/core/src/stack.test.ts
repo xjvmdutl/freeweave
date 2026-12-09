@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { parseStack } from "./stack.js";
+
+const errors = (yaml: string) => {
+  try {
+    parseStack(yaml);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+
+describe("parseStack", () => {
+  it("fills in nested policy and mesh defaults", () => {
+    const stack = parseStack("project: a\nusage: personal\npolicy: {weights: {headroom: 1}}\ncomponents: {db: {layer: database, engine: postgres}}");
+    expect(stack.policy).toEqual({ warnAt: 0.8, autoRelocate: "none", weights: { headroom: 1, latency: 0.25, colocation: 0.25, reliability: 0.1 } });
+    expect(stack.mesh).toEqual({ mode: "report" });
+  });
+
+  it("says what is wrong in words a stack.yaml author can act on", () => {
+    expect(errors("usage: personal\ncomponents: {db: {layer: database}}")).toBe("Invalid stack.yaml:\n  - project: required (string)\n  - components.db.engine: required (string)");
+    expect(errors("project: a\nusage: personal\ncomponents: {w: {layer: frontend, proxy: {api: x}}}")).toContain("components.w.proxy.api: a path prefix such as /api");
+  });
+});
