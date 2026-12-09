@@ -182,8 +182,9 @@ still needs one, for links in emails, say.
 ## Your own secrets with `${env.NAME}`
 
 Values only you have, such as an API key or a JWT secret, don't belong in stack.yaml. Write `${env.NAME}` instead:
-`up` reads `NAME` from the environment it runs in, or from a `.env` next to stack.yaml (the environment wins), and passes
-it as a secret. Keep `.env` out of git. A frontend that would receive one is refused, like any other secret.
+`up` reads `NAME` from the environment it runs in, then the OS keychain (`freeweave secrets set NAME`), then a `.env`
+next to stack.yaml, passes it as a secret, and prints where each value came from (never the value). Keep `.env` out of
+git; `up` warns when a value written straight into stack.yaml looks like a secret. See [Secrets](./secrets.md). A frontend that would receive one is refused, like any other secret.
 
 ```yaml
 api:

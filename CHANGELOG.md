@@ -8,6 +8,13 @@
   `freeweave mesh status` runs the same check any time and exits 1 when an edge is open or refused. `freeweave graph`
   marks internal backends, puts a lock on each edge into one (🔒 verified, 🔓 report, ⚠ open or refused, ◌ never
   probed) and counts verified private links. Tested on Cloudflare: both edges verified right after `up`.
+- Secrets, phase 1. `freeweave secrets set NAME` keeps a value for `${env.NAME}` in the OS keychain
+  (`secret:<project>/<NAME>`), by hidden prompt or `--stdin` only: a value given as an argument is refused, so it never
+  lands in shell history. `secrets list` shows names, where each value comes from and which components read it, never
+  values; `secrets rm` forgets one. `${env.NAME}` is now looked up in the shell, then the keychain, then `.env`, and
+  `up` prints the source of each. `up` also warns when an env value written into stack.yaml looks like a secret (Stripe,
+  GitHub, Slack, AWS, Google and AI keys, private keys, JWTs, URLs with a password, long random strings, or a literal
+  under a name like `*_SECRET`). state.json records only the names.
 - Cloudflare: a Worker can now call another Worker of the stack. Fetching a `workers.dev` URL on the same account
   fails with error 1042, so a frontend's `proxy` to a Cloudflare backend returned Cloudflare's 404 page, and a Worker
   calling another by URL failed the same way. A Worker now gets a service binding for each Worker it depends on

@@ -26,6 +26,8 @@ export interface State {
   meshEpochs?: Record<string, { current: number; next?: number }>;
   /** Last live probe of the mesh (`up` or `freeweave mesh status`): what the graph's locks show. */
   meshProbe?: ProbeRecord;
+  /** Names set with `freeweave secrets set` (the keychain can't list its entries). Never values. */
+  secrets?: string[];
 }
 
 const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });

@@ -7,6 +7,8 @@
 | `adapters` | List adapters, where they come from, and their terms facts |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | Verify a token and store it in the keychain; `--keychain` registers one another project already saved |
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
+| `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
+| `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why |
 | `up [-f file] [--offline] [--yes]` | Create and wire everything; asks first |

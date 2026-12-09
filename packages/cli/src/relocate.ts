@@ -21,7 +21,7 @@ import {
 } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { loadMesh } from "./mesh.js";
-import { loadUserEnv } from "./userenv.js";
+import { resolveUserEnv } from "./userenv.js";
 import { listFilesUnder } from "./files.js";
 import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
@@ -325,7 +325,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
     readFile: (p) => readFile(resolve(baseDir, p)),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     bundle: (entry) => bundleWorker(baseDir, entry),
-    userEnv: loadUserEnv(baseDir, deps.env ?? process.env),
+    userEnv: (await resolveUserEnv(stack, baseDir, deps.env ?? process.env, deps.store)).values,
     mesh,
     log: deps.log ?? console.log,
     records: () => state.resources,
