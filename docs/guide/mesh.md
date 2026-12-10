@@ -114,7 +114,7 @@ sent unsigned, as plain `fetch`.
 The caller adds one header:
 
 ```
-X-FreeWeave-Mesh: v1;caller=web;ts=1765180800;h=x-forwarded-for,x-forwarded-proto;sig=<base64url>
+X-FreeWeave-Mesh: v1;caller=web;ts=1765180800;h=x-freeweave-client-ip;sig=<base64url>
 ```
 
 `sig` is HMAC-SHA256 with the edge's key over these lines, joined with `\n`:
@@ -130,8 +130,9 @@ v1
 ```
 
 - **Host** binds a signature to one receiver URL.
-- **Signed headers** let the receiver trust `X-Forwarded-For` and `X-Forwarded-Proto` from the proxy, so it can
-  rate-limit by the real client IP. Unsigned forwarding headers can't be trusted, as before.
+- **Signed headers** let the receiver trust `X-FreeWeave-Client-IP` from the proxy, so it can rate-limit by the real
+  client IP. `X-Forwarded-*` are not signed: a load balancer in front of the backend may append to or replace them,
+  which would break the signature. Unsigned forwarding headers can't be trusted, as before.
 - **The body is not signed in v1.** TLS protects it in transit, and signing it means buffering streams, which
   costs CPU time on Workers' free plan. The risk is a leaked header: whoever reads it can send *any* body to the
   same method and path until the window closes. So the window is short (60 s), the helpers never log the header,
@@ -186,7 +187,7 @@ Without FreeWeave's env (running locally) the receiver lets everything through a
 
 | Where | Signing (caller) | Checking (receiver) |
 | --- | --- | --- |
-| Cloudflare frontend `proxy` | Automatic: the proxy Worker FreeWeave writes. It drops any `X-FreeWeave-Mesh` from the browser and sets `X-Forwarded-For` from Cloudflare's client IP | — |
+| Cloudflare frontend `proxy` | Automatic: the proxy Worker FreeWeave writes. It drops any `X-FreeWeave-Mesh` from the browser and sets `X-FreeWeave-Client-IP` (signed) and `X-Forwarded-For` from Cloudflare's client IP | — |
 | Cloudflare Worker → Cloudflare Worker | Signed as usual, and sent through a service binding: a Worker can't fetch a `workers.dev` URL on its own account (error 1042). Turning the receiver's `workers.dev` URL off (truly private) is phase 2 | `withMesh()` |
 | Cloudflare Worker backend, other targets | Automatic: `up` wraps `fetch` in the bundle | Automatic: `up` wraps the `fetch` handler |
 | Render / Docker, Node | `meshFetch()` from `@freeweave/mesh` | `freeweaveMesh()` for Express, Hono or a plain `Request` |
@@ -208,7 +209,8 @@ turned off.
   The fix is `proxy` (one origin, no CORS);
 - an internal backend's **caller is on a runtime with no helper yet** (a Java caller, say), in `enforce`.
 
-In `report` these are warnings, so you can turn the mesh on before fixing everything.
+In `report` these are warnings, so you can turn the mesh on before fixing everything. A frontend on Vercel or Netlify
+then deploys and its calls go unsigned.
 
 ## Proving it works
 

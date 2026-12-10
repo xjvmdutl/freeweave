@@ -136,22 +136,28 @@ describe("cloudflare frontend deploy", () => {
     }) as typeof fetch;
     try {
       const env = { ASSETS: { fetch: async () => new Response("asset") }, FREEWEAVE_MESH_PROXY: JSON.stringify({ "/api": key }) };
-      const forged = { "X-FreeWeave-Mesh": "v1;caller=web;ts=1;sig=AAAA", "CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "1.2.3.4" };
+      const forged = { "X-FreeWeave-Mesh": "v1;caller=web;ts=1;sig=AAAA", "CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "1.2.3.4", "X-FreeWeave-Client-IP": "1.2.3.4" };
       await mod.default.fetch(new Request("https://web.example/api/orders?id=7", { method: "POST", body: "{}", headers: forged }), env);
       await mod.default.fetch(new Request("https://web.example/pub/feed", { headers: forged }), env);
 
       const signed = seen[0]!;
       expect(signed.headers.get("X-Forwarded-For")).toBe("203.0.113.9");
+      expect(signed.headers.get("X-FreeWeave-Client-IP")).toBe("203.0.113.9");
       const cfg = { mode: "enforce" as const, keys: { web: [key] }, publicPaths: [], log: () => {} };
       const url = new URL(signed.url);
       const check = (r: Request, over: Partial<{ target: string }> = {}) =>
         verifyRequest(cfg, { method: r.method, host: url.host, target: over.target ?? url.pathname + url.search, header: (n) => r.headers.get(n) });
       expect(await check(signed)).toEqual({ kind: "signed", caller: "web" });
       expect((await check(signed, { target: "/api/admin" })).kind).toBe("unsigned");
-      const spoofed = new Request(signed, { headers: { ...Object.fromEntries(signed.headers), "x-forwarded-for": "198.51.100.1" } });
+      const spoofed = new Request(signed, { headers: { ...Object.fromEntries(signed.headers), "x-freeweave-client-ip": "198.51.100.1" } });
       expect((await check(spoofed)).kind).toBe("unsigned");
+      // A load balancer in front of the backend may rewrite the forwarding headers: the call must still verify.
+      const balanced = { "x-forwarded-for": "203.0.113.9, 10.0.0.1", "x-forwarded-host": "lb.internal", "x-forwarded-proto": "https,http" };
+      const viaLb = new Request(signed.url, { method: signed.method, headers: { ...Object.fromEntries(signed.headers), ...balanced } });
+      expect(await check(viaLb)).toEqual({ kind: "signed", caller: "web" });
 
       expect(seen[1]!.headers.get("X-FreeWeave-Mesh")).toBeNull(); // not internal: no key, and the forged one is gone
+      expect(seen[1]!.headers.get("X-FreeWeave-Client-IP")).toBeNull();
     } finally {
       globalThis.fetch = realFetch;
     }

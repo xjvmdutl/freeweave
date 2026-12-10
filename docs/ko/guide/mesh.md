@@ -111,7 +111,7 @@ origin이 상대의 주소와 같은 전체 URL도 서명하므로, `API_URL`을
 부르는 쪽이 헤더 하나를 붙입니다:
 
 ```
-X-FreeWeave-Mesh: v1;caller=web;ts=1765180800;h=x-forwarded-for,x-forwarded-proto;sig=<base64url>
+X-FreeWeave-Mesh: v1;caller=web;ts=1765180800;h=x-freeweave-client-ip;sig=<base64url>
 ```
 
 `sig`는 연결의 키로 아래 줄들을 `\n`으로 이어 붙인 것을 HMAC-SHA256한 값입니다:
@@ -127,8 +127,9 @@ v1
 ```
 
 - **Host**를 넣어서 서명이 받는 쪽 주소 하나에만 묶입니다.
-- **서명된 헤더** 덕분에 받는 쪽이 프록시가 보낸 `X-Forwarded-For`, `X-Forwarded-Proto`를 믿을 수 있고, 실제 클라이언트
-  IP로 요청 수를 제한할 수 있습니다. 서명되지 않은 전달 헤더는 지금처럼 믿을 수 없습니다.
+- **서명된 헤더** 덕분에 받는 쪽이 프록시가 보낸 `X-FreeWeave-Client-IP`를 믿을 수 있고, 실제 클라이언트 IP로 요청 수를
+  제한할 수 있습니다. `X-Forwarded-*`는 서명하지 않습니다: 백엔드 앞의 로드밸런서가 값을 덧붙이거나 바꾸면 서명이
+  깨지기 때문입니다. 서명되지 않은 전달 헤더는 지금처럼 믿을 수 없습니다.
 - **v1은 본문을 서명하지 않습니다.** 전송 중에는 TLS가 지켜 주고, 본문을 서명하려면 스트림을 버퍼에 모아야 해서
   Workers 무료 플랜의 CPU 시간을 씁니다. 위험은 헤더가 새는 경우입니다: 헤더를 본 사람은 창이 닫히기 전까지 같은
   메서드와 경로로 *아무 본문이나* 보낼 수 있습니다. 그래서 창을 짧게(60초) 두고, 헬퍼는 이 헤더를 절대 로그에 남기지
@@ -184,7 +185,7 @@ FreeWeave가 넣는 env가 없으면(로컬 실행) 받는 쪽은 모두 통과�
 
 | 위치 | 서명 (부르는 쪽) | 확인 (받는 쪽) |
 | --- | --- | --- |
-| Cloudflare 프런트엔드 `proxy` | 자동: FreeWeave가 만드는 프록시 Worker. 브라우저가 보낸 `X-FreeWeave-Mesh`는 지우고, `X-Forwarded-For`는 Cloudflare가 아는 클라이언트 IP로 채움 | — |
+| Cloudflare 프런트엔드 `proxy` | 자동: FreeWeave가 만드는 프록시 Worker. 브라우저가 보낸 `X-FreeWeave-Mesh`는 지우고, `X-FreeWeave-Client-IP`(서명됨)와 `X-Forwarded-For`는 Cloudflare가 아는 클라이언트 IP로 채움 | — |
 | Cloudflare Worker → Cloudflare Worker | 평소처럼 서명하고 서비스 바인딩으로 보냄: Worker는 같은 계정의 `workers.dev` 주소를 fetch할 수 없음(오류 1042). 받는 쪽 `workers.dev` 주소 끄기(진짜 비공개)는 2단계 | `withMesh()` |
 | Cloudflare Worker 백엔드, 그 밖의 대상 | 자동: `up`이 번들에서 `fetch`를 감쌈 | 자동: `up`이 `fetch` 핸들러를 감쌈 |
 | Render / Docker, Node | `@freeweave/mesh`의 `meshFetch()` | Express, Hono, 일반 `Request`용 `freeweaveMesh()` |
@@ -205,7 +206,8 @@ FreeWeave가 직접 만들거나 번들하는 코드는 서명과 확인을 알�
   (한 origin, CORS 불필요);
 - `enforce`에서 internal 백엔드를 **아직 헬퍼가 없는 런타임**(예: Java)이 부름.
 
-`report`에서는 이것들이 경고라서, 모두 고치기 전에 mesh를 먼저 켤 수 있습니다.
+`report`에서는 이것들이 경고라서, 모두 고치기 전에 mesh를 먼저 켤 수 있습니다. 이때 Vercel이나 Netlify 프런트엔드는
+그대로 배포되고 호출은 서명 없이 나갑니다.
 
 ## 동작 확인
 

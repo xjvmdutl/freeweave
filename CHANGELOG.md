@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Mesh fixes. In `mesh.mode: report`, a frontend on Vercel or Netlify that proxies to an internal backend now deploys
+  with the warning `up` printed, its calls unsigned; it used to fail halfway through the deploy. The Cloudflare proxy
+  Worker signs the client IP in its own header, `X-FreeWeave-Client-IP`, instead of `X-Forwarded-For`, `-Host` and
+  `-Proto`, which a load balancer in front of the backend may rewrite, breaking the signature. Frontends that are
+  already deployed pick this up on their next deploy (`up --force`). `meshFetch` in `@freeweave/mesh` finds peers whose
+  component name has upper-case letters.
+
 ## 0.7.2
 
 - Security: `zod` 3 → 4 in the CLI and `@freeweave/core` (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized input).

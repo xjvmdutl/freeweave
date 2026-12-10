@@ -1,4 +1,4 @@
-import { meshInjection, type MeshMaterial } from "./mesh.js";
+import { meshInjection, proxyCanSign, type MeshMaterial } from "./mesh.js";
 import type { Placement } from "./planner.js";
 import type { Stack } from "./stack.js";
 import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter } from "./types.js";
@@ -230,6 +230,7 @@ interface Prepared {
 function prepare(
   ctx: DeployContext,
   name: string,
+  provider: string,
   values: Readonly<Record<string, Outputs>>,
   secretKeys: Readonly<Record<string, ReadonlySet<string>>>,
   records: Readonly<Record<string, ResourceRecord>>,
@@ -248,12 +249,14 @@ function prepare(
   });
   const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, values) : {};
   const mesh = meshInjection(ctx.stack, name, ctx.mesh, values);
+  // In report mode a proxy that can't sign sends unsigned calls, as meshIssues warned; given keys, its adapter would refuse.
+  const meshProxy = ctx.stack.mesh.mode === "enforce" || proxyCanSign(provider) ? mesh.proxy : undefined;
   return {
     env: { ...env, ...mesh.env },
     proxy,
     secretEnvKeys: [...secretEnvKeys, ...mesh.secretEnvKeys],
     wired,
-    ...(mesh.proxy ? { meshProxy: mesh.proxy } : {}),
+    ...(meshProxy ? { meshProxy } : {}),
   };
 }
 
@@ -269,7 +272,7 @@ async function deployWith(
   const spec = ctx.stack.components[name]!;
   const adapter = ctx.adapters.find((a) => a.meta.id === provider);
   if (!adapter) throw new Error(`no adapter for ${provider}`);
-  const prepared = prepare(ctx, name, values, secretKeys, records);
+  const prepared = prepare(ctx, name, provider, values, secretKeys, records);
   const reads = new Map<string, string>();
   const note = async (input: BuildInput, data: Uint8Array | string) => {
     reads.set(`${input.kind}:${input.path}`, await sha256(data));
@@ -331,7 +334,7 @@ async function unchanged(
 ): Promise<boolean> {
   if (!previous.fingerprint || !previous.inputs || previous.provider !== provider) return false;
   try {
-    const prepared = prepare(ctx, name, values, secretKeys, records);
+    const prepared = prepare(ctx, name, provider, values, secretKeys, records);
     const reads = new Map<string, string>();
     for (const input of previous.inputs) {
       const data =

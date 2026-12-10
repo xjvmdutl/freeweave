@@ -155,6 +155,42 @@ describe("apply", () => {
     expect(missing.results[0]!.detail).toMatch(/JWT_SECRET is not set/);
   });
 
+  it("in report mode, gives mesh keys only to a frontend whose proxy can sign; in enforce, to any so its adapter refuses", async () => {
+    const meshProxyFor = async (provider: string, mode: "report" | "enforce") => {
+      const meshed = stackSchema.parse({
+        project: "shop",
+        usage: "personal",
+        mesh: { mode },
+        components: {
+          web: { layer: "frontend", proxy: { "/api": "${api.url}" } },
+          api: { layer: "backend", runtime: "node-edge", ingress: "internal" },
+        },
+      });
+      const host = fakeAdapter(provider, ["frontend", "backend"], ["frontend", "backend"]);
+      const { placements } = plan({ stack: meshed, adapters: [host.meta], registered: new Set([provider]) });
+      const { ok } = await apply({
+        stack: meshed,
+        placements,
+        adapters: [host],
+        credentialFor: (p) => ({ provider: p, token: "t", accountId: "acc" }),
+        existing: {},
+        loadSecrets: async () => ({}),
+        onDeployed: async () => {},
+        baseDir: "/tmp",
+        readFile: async () => new Uint8Array(),
+        listFiles: async () => [],
+        mesh: { mode, keys: { "web>api": ["k"] } },
+        log: () => {},
+      });
+      expect(ok).toBe(true);
+      return host.inputs.find((i) => i.component === "web")!.meshProxy;
+    };
+    const keys = { caller: "web", keys: { "/api": "k" } };
+    expect(await meshProxyFor("cloudflare", "report")).toEqual(keys);
+    expect(await meshProxyFor("vercel", "report")).toBeUndefined();
+    expect(await meshProxyFor("vercel", "enforce")).toEqual(keys);
+  });
+
   it("reuses an existing database with secrets from the keychain", async () => {
     const existing = { db: { provider: "pg", layer: "database" as const, resourceId: "pg-db-0", outputs: { host: "old" }, at: "x" } };
     const { dbHost, edge, run } = setup({ existing });
