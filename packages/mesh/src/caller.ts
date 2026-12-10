@@ -26,10 +26,13 @@ export function callerConfigFromEnv(env: EnvLike | undefined): CallerConfig | nu
  * a URL on a peer's origin → that peer; anything else → no peer (sent unsigned).
  */
 export function resolvePeer(cfg: CallerConfig, url: URL): { name: string; url: URL; key: string } | null {
-  const byName = cfg.peers[url.hostname];
-  if (byName && !url.hostname.includes(".") && !url.port) {
+  // URL lower-cases the hostname, so http://Api/ arrives as "api"; names that differ only in case are ambiguous.
+  const named = Object.keys(cfg.peers).filter((n) => n.toLowerCase() === url.hostname);
+  const name = named.includes(url.hostname) ? url.hostname : named.length === 1 ? named[0]! : undefined;
+  const byName = name === undefined ? undefined : cfg.peers[name];
+  if (name !== undefined && byName && !url.hostname.includes(".") && !url.port) {
     const base = new URL(byName.url);
-    return { name: url.hostname, url: new URL(url.pathname + url.search, base.origin), key: byName.key };
+    return { name, url: new URL(url.pathname + url.search, base.origin), key: byName.key };
   }
   for (const [name, p] of Object.entries(cfg.peers)) {
     if (new URL(p.url).origin === url.origin) return { name, url, key: p.key };

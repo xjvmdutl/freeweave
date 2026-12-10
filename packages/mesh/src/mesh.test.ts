@@ -136,6 +136,12 @@ describe("callers and servers end to end", () => {
     expect(resolvePeer(c, new URL("https://api-x.onrender.com/a"))?.url.href).toBe("https://api-x.onrender.com/a");
     expect(resolvePeer(c, new URL("https://example.com/a"))).toBeNull();
     expect(resolvePeer(c, new URL("http://api:8080/a"))).toBeNull();
+    const peer = (host: string) => ({ url: `https://${host}.example`, key: "k" });
+    const upper = { caller: "web", peers: { Api: peer("one") } };
+    expect(resolvePeer(upper, new URL("http://Api/a"))).toMatchObject({ name: "Api", url: new URL("https://one.example/a") });
+    const exact = { caller: "web", peers: { Api: peer("one"), api: peer("two") } };
+    expect(resolvePeer(exact, new URL("http://api/a"))?.name).toBe("api");
+    expect(resolvePeer({ caller: "web", peers: { Api: peer("one"), API: peer("two") } }, new URL("http://api/a"))).toBeNull();
   });
 
   it("meshFetch → Express-style middleware on a real HTTP server", async () => {

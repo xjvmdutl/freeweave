@@ -36,8 +36,9 @@ export const MESH_PROXY_BINDING = "FREEWEAVE_MESH_PROXY";
  * are first-party.
  *
  * With `meshCaller`, calls to prefixes that have a key in the FREEWEAVE_MESH_PROXY binding are signed
- * (X-FreeWeave-Mesh v1, over method, host, path and query, and the forwarding headers). A signature
- * header sent by the browser is always dropped, and X-Forwarded-For is set from Cloudflare's client IP.
+ * (X-FreeWeave-Mesh v1, over method, host, path and query, and X-FreeWeave-Client-IP). Signature and
+ * client IP headers sent by the browser are always dropped. X-Forwarded-* are sent but not signed: a load
+ * balancer in front of the backend may append to or replace them, which would break the signature.
  */
 export function proxyWorker(
   proxy: Readonly<Record<string, string>>,
@@ -49,7 +50,7 @@ export function proxyWorker(
     .map(([prefix, target]) => [prefix, target.replace(/\/+$/, ""), services[prefix] ?? null]);
   return `const ROUTES = ${JSON.stringify(routes)};
 const CALLER = ${JSON.stringify(meshCaller ?? null)};
-const SIGNED = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
+const SIGNED = ["x-freeweave-client-ip"];
 const enc = new TextEncoder();
 let keysText, keys, cryptoKeys = new Map();
 function b64url(bytes) {
@@ -80,11 +81,14 @@ export default {
         const dest = target + url.pathname + url.search;
         const headers = new Headers(request.headers);
         headers.delete("x-freeweave-mesh");
+        headers.delete("x-freeweave-client-ip");
         headers.set("X-Forwarded-Host", url.host);
         headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
         const key = await keyFor(env, prefix);
         if (key) {
-          headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
+          const ip = request.headers.get("CF-Connecting-IP") || "";
+          headers.set("X-Forwarded-For", ip);
+          headers.set("X-FreeWeave-Client-IP", ip);
           const to = new URL(dest);
           const ts = Math.floor(Date.now() / 1000);
           const host = to.host.toLowerCase().replace(/:(443|80)$/, "");

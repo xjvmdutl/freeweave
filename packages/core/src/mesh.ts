@@ -49,6 +49,9 @@ export function meshEdges(stack: Stack): MeshEdge[] {
   return edges;
 }
 
+/** Providers whose frontend proxy can sign calls: a Worker can, static rewrites and redirects can't. */
+export const proxyCanSign = (provider: string): boolean => provider === "cloudflare";
+
 export interface MeshIssue {
   /** error: `up` stops before touching anything. */
   level: "error" | "warning";
@@ -99,7 +102,7 @@ export function meshIssues(stack: Stack, providerOf: (component: string) => stri
         });
       }
       const provider = providerOf(e.caller);
-      if (e.via.includes("proxy") && provider && provider !== "cloudflare") {
+      if (e.via.includes("proxy") && provider && !proxyCanSign(provider)) {
         issues.push({ level: strict, component: e.caller, message: `${e.caller} proxies to ${e.callee}, which is internal, but its proxy on ${provider} can't sign calls; put ${e.caller} on Cloudflare` });
       }
       continue;
