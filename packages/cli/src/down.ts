@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseStack, planDestroy, type ProviderAdapter } from "@freeweave/core";
+import { checkResources } from "./existence.js";
 import { table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, projectMismatch, saveState } from "./state.js";
@@ -111,19 +112,26 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
 
   for (const t of targets) {
     const adapter = deps.adapters.find((a) => a.meta.id === t.record.provider)!;
+    let alreadyGone = false;
     try {
       log(`Deleting ${t.component} on ${adapter.meta.displayName}…`);
       await adapter.destroy({ resourceId: t.record.resourceId, layer: t.record.layer }, creds.get(t.record.provider)!);
     } catch (e) {
-      error(`✗ ${t.component}: ${e instanceof Error ? e.message : String(e)}`);
-      error("Stopped. Everything before it is deleted and removed from state; re-run to continue.");
-      return 1;
+      // Deleted at the provider already (in its dashboard, say)? Then there is nothing left to delete, only the record.
+      // The same check as `up`: a clear "not found" for the account it was deployed on, nothing less.
+      const [check] = await checkResources(state, deps.adapters, deps.store, env, (c) => c === t.component);
+      if (check?.status !== "missing") {
+        error(`✗ ${t.component}: ${e instanceof Error ? e.message : String(e)}`);
+        error("Stopped. Everything before it is deleted and removed from state; re-run to continue.");
+        return 1;
+      }
+      alreadyGone = true;
     }
     delete state.resources[t.component];
     if (Object.keys(state.resources).length === 0) state.project = null;
     saveState(deps.cwd, state);
     await deps.store.delete(secretKey(stack.project, t.component)).catch(() => false);
-    log(`✓ ${t.component} deleted`);
+    log(alreadyGone ? `✓ ${t.component} was already gone from ${adapter.meta.displayName}; removed from state` : `✓ ${t.component} deleted`);
   }
   return 0;
 }
