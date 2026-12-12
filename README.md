@@ -435,6 +435,19 @@ The page is a single self-contained file: no server, no external scripts, no sec
 
 ![FreeWeave graph: a Cloudflare cluster with web, api and files as round nodes, a Supabase cluster with db, quota rings, and a dashed cross-cloud link](docs/graph.png)
 
+## Edit and deploy from a page: `dashboard`
+
+```bash
+freeweave dashboard                     # http://127.0.0.1:8081/?token=… (new token every run)
+```
+
+A local page on the same picture: add a database, queue, storage, backend or frontend; drag one block onto another to
+wire them (`DATABASE_URL: ${db.url}`, a frontend's `/api` proxy, a queue's consumer); edit settings and env; see where
+`plan` puts each block and why, and live free-tier usage; deploy with `up` and watch its log. The page reads and writes
+`stack.yaml` (every edit through the same schema, comments kept), so the CLI and the page never disagree. It listens on
+127.0.0.1 only, needs the printed token on every request, and never sends a secret back: values you type go to the
+keychain. Details: [Dashboard](https://xjvmdutl.github.io/freeweave/guide/dashboard).
+
 ## Community adapters
 
 ```bash

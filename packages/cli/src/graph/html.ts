@@ -1,13 +1,13 @@
 import type { Alert, ClusterUsage, Layer, Topology, TopologyCluster, TopologyNode } from "@freeweave/core";
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** Graph rows, top to bottom: entry points, services, data. Every cluster draws the same rows so they line up. */
-const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2, observability: 2 };
+export const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2, observability: 2 };
 
 /** Small line icons drawn inside each node (24×24, stroke = currentColor). */
-const LAYER_ICON: Record<Layer, string> = {
+export const LAYER_ICON: Record<Layer, string> = {
   frontend: `<rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/>`,
   backend: `<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>`,
   database: `<ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>`,
@@ -63,7 +63,7 @@ export function quotaLabel(key: string): string {
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 }));
 
 /** Seven-sided cluster mark (a plain heptagon, not any project's logo). */
-function heptagon(size: number): string {
+export function heptagon(size: number): string {
   const r = size / 2 - 1;
   const pts = Array.from({ length: 7 }, (_, i) => {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / 7;
@@ -186,31 +186,8 @@ function cluster(c: TopologyCluster, t: Topology, used: number[], risks: Readonl
   </section>`;
 }
 
-/**
- * A self-contained page (no network, no external scripts) drawn as a graph:
- * one rounded cluster per provider, components as round nodes in aligned rows
- * (entry → services → data), wiring as curved edges, free-tier usage as rings.
- */
-export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Alert[] = []): string {
-  const s = t.summary;
-  const risks = new Map(alerts.filter((a) => a.key && a.kind !== "note").map((a) => [riskKey(a.provider, a.key!), a.kind]));
-  const used = [...new Set(Object.values(t.nodes).map((n) => TIER[n.layer]))].sort();
-  const pending = t.unplaced.length
-    ? `<section class="cluster pending">
-        <header>${heptagon(30)}<div><h2>Pending</h2><div class="cluster-sub">no provider fits · <code>freeweave plan -v</code></div></div></header>
-        <div class="badges"><span class="badge warn">unplaced</span></div>
-        <div class="tiers">${tiers(t.unplaced, t, used)}</div></section>`
-    : "";
-  const edges = JSON.stringify(t.edges).replace(/</g, "\\u003c");
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(t.project)} · FreeWeave</title>
-<style>
-  :root { --bg:#f3f5f9; --dot:#d9dfe9; --card:#ffffff; --ink:#1b2230; --muted:#6a7385; --line:#d6dbe4; --accent:#3d6ef5;
+/** Styles shared by `graph`'s page and the dashboard. */
+export const GRAPH_CSS = `  :root { --bg:#f3f5f9; --dot:#d9dfe9; --card:#ffffff; --ink:#1b2230; --muted:#6a7385; --line:#d6dbe4; --accent:#3d6ef5;
     --ok:#22a55a; --warm:#f29d0c; --hot:#e5484d; --cross:#f2711c;
     --fe:#e6eeff; --fe-ink:#3d6ef5; --be:#e3f6ea; --be-ink:#1f9152; --db:#fff1df; --db-ink:#d07a00; --st:#f1e8ff; --st-ink:#8250df; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f131a; --dot:#1f2735; --card:#171c26; --ink:#e7ebf2; --muted:#8d97a8; --line:#2a3242;
@@ -302,38 +279,22 @@ export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Aler
   .wire-label.mesh-verified { fill:var(--ok); } .wire-label.mesh-bad { fill:var(--hot); }
   .pill { white-space:nowrap; }
   .pill.internal { color:var(--ok); border-color:var(--ok); }
-</style>
-</head>
-<body>
-<main>
-  <h1>${esc(t.project)}</h1>
-  <div class="sub">${t.usage} · ${t.clusters.length} provider cluster${t.clusters.length === 1 ? "" : "s"} · generated ${esc(generatedAt.toISOString().replace("T", " ").slice(0, 16))} UTC by FreeWeave</div>
-  <div class="chips">
-    <span class="chip"><i style="background:var(--ok)"></i><b>${s.deployed}</b> running</span>
-    <span class="chip"><i style="background:var(--muted)"></i><b>${s.planned}</b> planned</span>
-    <span class="chip"><i style="background:var(--hot)"></i><b>${s.unplaced}</b> pending</span>
-    <span class="chip"><i style="background:var(--cross)"></i><b>${s.crossCloudEdges}</b> cross-cloud link${s.crossCloudEdges === 1 ? "" : "s"}</span>
-    ${s.meshEdges ? `<span class="chip" title="from the last \`freeweave mesh status\` or \`up\`"><i style="background:var(--ok)"></i><b>${s.meshVerified}/${s.meshEdges}</b> private link${s.meshEdges === 1 ? "" : "s"} verified</span>` : ""}
-  </div>
-  ${banner(alerts, t)}
-  <div class="board" id="board">
-    <svg class="wires" id="wires"></svg>
-    ${t.clusters.map((c) => cluster(c, t, used, risks)).join("")}
-    ${pending}
-  </div>
-  <div class="legend"><span class="ring">running</span><span class="ring planned">planned</span><span class="ln">wired in the same provider</span><span class="ln cross">cross-cloud (latency, egress)</span>${s.meshEdges ? `<span>🔒 private, verified · 🔓 report mode · ⚠ open or refused · ◌ not checked (<code>freeweave mesh status</code>)</span>` : ""}</div>
-</main>
-<script>
-const EDGES = ${edges};
-const LOCK = { verified: "🔒 ", report: "🔓 ", unprotected: "⚠ ", rejected: "⚠ ", unverified: "◌ ", "not-deployed": "◌ ", unchecked: "◌ " };
-function draw() {
-  const board = document.getElementById("board"), svg = document.getElementById("wires");
+  .wire-hit { pointer-events:stroke; cursor:pointer; }
+  .wire-label.wire-pick { pointer-events:auto; cursor:pointer; }
+`;
+
+/**
+ * Draws the wiring as curved edges between `.node-circle[data-node]` elements inside `board`, into `svg`.
+ * Browser code, shared by `graph`'s page and the dashboard; `onPick(edge)` makes the wires clickable.
+ */
+export const WIRES_JS = `const LOCK = { verified: "🔒 ", report: "🔓 ", unprotected: "⚠ ", rejected: "⚠ ", unverified: "◌ ", "not-deployed": "◌ ", unchecked: "◌ " };
+function drawWires(board, svg, EDGES, onPick) {
   const b = board.getBoundingClientRect();
   svg.setAttribute("width", board.scrollWidth); svg.setAttribute("height", board.scrollHeight);
   const ns = "http://www.w3.org/2000/svg";
   svg.innerHTML = '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>'
     + '<marker id="arrx" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--cross)"/></marker></defs>';
-  const circle = (name) => { const el = document.querySelector('.node-circle[data-node="' + CSS.escape(name) + '"]'); if (!el) return null;
+  const circle = (name) => { const el = board.querySelector('.node-circle[data-node="' + CSS.escape(name) + '"]'); if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left - b.left + board.scrollLeft + r.width / 2, y: r.top - b.top + r.height / 2, r: r.width / 2 + 6 }; };
   const labels = [];
@@ -357,6 +318,14 @@ function draw() {
     if (e.crossCloud) p.setAttribute("stroke-dasharray", "7 6");
     p.setAttribute("marker-end", e.crossCloud ? "url(#arrx)" : "url(#arr)");
     svg.appendChild(p);
+    if (onPick) {
+      // A wide invisible stroke on top, so a thin wire is easy to click.
+      const hit = document.createElementNS(ns, "path");
+      hit.setAttribute("d", p.getAttribute("d")); hit.setAttribute("fill", "none"); hit.setAttribute("stroke", "transparent");
+      hit.setAttribute("stroke-width", "14"); hit.setAttribute("class", "wire-hit");
+      hit.addEventListener("click", () => onPick(e)); hit.appendChild(document.createElementNS(ns, "title")).textContent = e.from + " → " + e.to;
+      svg.appendChild(hit);
+    }
     const tx = document.createElementNS(ns, "text");
     // Straight edges: label on the left of the line, clear of the names on the right.
     tx.setAttribute("x", straight ? x1 - 10 : (x1 + 2 * mx + x2) / 4); tx.setAttribute("y", (y1 + 2 * my + y2) / 4 + 4);
@@ -365,11 +334,63 @@ function draw() {
     tx.setAttribute("class", "wire-label" + (e.crossCloud ? " cross" : "") + meshClass);
     tx.textContent = (e.mesh ? LOCK[e.mesh] : "") + e.keys.join(", ");
     if (e.mesh) { const t = document.createElementNS(ns, "title"); t.textContent = "mesh: " + e.mesh; tx.appendChild(t); }
+    if (onPick) { tx.classList.add("wire-pick"); tx.addEventListener("click", () => onPick(e)); }
     labels.push(tx);
   });
   // Labels after every edge, so no edge runs over a label.
   for (const tx of labels) svg.appendChild(tx);
 }
+`;
+
+/**
+ * A self-contained page (no network, no external scripts) drawn as a graph:
+ * one rounded cluster per provider, components as round nodes in aligned rows
+ * (entry → services → data), wiring as curved edges, free-tier usage as rings.
+ */
+export function renderHtml(t: Topology, generatedAt: Date, alerts: readonly Alert[] = []): string {
+  const s = t.summary;
+  const risks = new Map(alerts.filter((a) => a.key && a.kind !== "note").map((a) => [riskKey(a.provider, a.key!), a.kind]));
+  const used = [...new Set(Object.values(t.nodes).map((n) => TIER[n.layer]))].sort();
+  const pending = t.unplaced.length
+    ? `<section class="cluster pending">
+        <header>${heptagon(30)}<div><h2>Pending</h2><div class="cluster-sub">no provider fits · <code>freeweave plan -v</code></div></div></header>
+        <div class="badges"><span class="badge warn">unplaced</span></div>
+        <div class="tiers">${tiers(t.unplaced, t, used)}</div></section>`
+    : "";
+  const edges = JSON.stringify(t.edges).replace(/</g, "\\u003c");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(t.project)} · FreeWeave</title>
+<style>
+${GRAPH_CSS}</style>
+</head>
+<body>
+<main>
+  <h1>${esc(t.project)}</h1>
+  <div class="sub">${t.usage} · ${t.clusters.length} provider cluster${t.clusters.length === 1 ? "" : "s"} · generated ${esc(generatedAt.toISOString().replace("T", " ").slice(0, 16))} UTC by FreeWeave</div>
+  <div class="chips">
+    <span class="chip"><i style="background:var(--ok)"></i><b>${s.deployed}</b> running</span>
+    <span class="chip"><i style="background:var(--muted)"></i><b>${s.planned}</b> planned</span>
+    <span class="chip"><i style="background:var(--hot)"></i><b>${s.unplaced}</b> pending</span>
+    <span class="chip"><i style="background:var(--cross)"></i><b>${s.crossCloudEdges}</b> cross-cloud link${s.crossCloudEdges === 1 ? "" : "s"}</span>
+    ${s.meshEdges ? `<span class="chip" title="from the last \`freeweave mesh status\` or \`up\`"><i style="background:var(--ok)"></i><b>${s.meshVerified}/${s.meshEdges}</b> private link${s.meshEdges === 1 ? "" : "s"} verified</span>` : ""}
+  </div>
+  ${banner(alerts, t)}
+  <div class="board" id="board">
+    <svg class="wires" id="wires"></svg>
+    ${t.clusters.map((c) => cluster(c, t, used, risks)).join("")}
+    ${pending}
+  </div>
+  <div class="legend"><span class="ring">running</span><span class="ring planned">planned</span><span class="ln">wired in the same provider</span><span class="ln cross">cross-cloud (latency, egress)</span>${s.meshEdges ? `<span>🔒 private, verified · 🔓 report mode · ⚠ open or refused · ◌ not checked (<code>freeweave mesh status</code>)</span>` : ""}</div>
+</main>
+<script>
+const EDGES = ${edges};
+${WIRES_JS}
+function draw() { drawWires(document.getElementById("board"), document.getElementById("wires"), EDGES); }
 addEventListener("load", draw); addEventListener("resize", draw);
 // Opening "more quotas" or wrapping cards moves the nodes, so redraw on any size change.
 document.addEventListener("toggle", draw, true);

@@ -125,3 +125,16 @@ export function literalSecrets(stack: Stack): { component: string; key: string; 
   }
   return out;
 }
+
+/**
+ * Mask what looks like a credential in a line of text (the password in a URL, known key and token shapes)
+ * before it leaves the process for a page. A second guard: nothing should print one in the first place.
+ */
+export function scrubSecrets(text: string): string {
+  let out = text.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^/\s@]+@/gi, "$1***@");
+  for (const [re] of KNOWN_SECRET) {
+    if (re.source.startsWith("^")) continue;
+    out = out.replace(new RegExp(re.source, "g"), "[redacted]");
+  }
+  return out;
+}
