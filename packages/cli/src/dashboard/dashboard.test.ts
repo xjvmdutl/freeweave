@@ -315,12 +315,12 @@ describe("dashboard API", () => {
   });
 
   describe("secrets", () => {
-    it("stores a value in the keychain like `secrets set`, wires ${env.NAME}, and never sends it back", async () => {
+    it("stores a value in the keychain like `secrets set`, wires env.NAME, and never sends it back", async () => {
       const r = await call("POST", "/api/secret", { body: { version: await version(), name: "SENDGRID_KEY", value: "new-secret-value\n", component: "api", key: "SENDGRID_KEY" } });
       expect(r.status).toBe(200);
       expect(await store.get(userSecretKey("demo", "SENDGRID_KEY"))).toBe("new-secret-value");
       expect(loadState(cwd).secrets).toEqual(["OLD_SECRET", "SENDGRID_KEY"]);
-      expect(parseStack(file()).components.api!.env.SENDGRID_KEY).toBe("${env.SENDGRID_KEY}");
+      expect(parseStack(file()).components.api!.env.SENDGRID_KEY).toBe(`\${env.SENDGRID_KEY}`);
       expect(r.json().saved).toBe("SENDGRID_KEY");
       expect(r.json().secrets).toContainEqual({ name: "SENDGRID_KEY", source: "keychain", usedBy: ["api"] });
       expect(JSON.stringify(loadState(cwd))).not.toContain("new-secret-value");

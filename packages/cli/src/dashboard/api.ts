@@ -484,7 +484,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     assertIdle();
     const { text, stack } = current(body);
     const name = body.name;
-    if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new HttpError(400, "A secret's name is letters, digits and _, not starting with a digit (it is read as ${env.NAME}).");
+    if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new HttpError(400, `A secret's name is letters, digits and _, not starting with a digit (it is read as \${env.NAME}).`);
     if (typeof body.value !== "string") throw new HttpError(400, "Send the value as a string.");
     const value = body.value.replace(/\r?\n$/, "");
     if (!value) throw new HttpError(400, "Empty value: nothing saved.");
