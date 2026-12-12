@@ -55,10 +55,13 @@ describe.skipIf(!TOKEN)("Neon API contract", () => {
 
   it.skipIf(!WRITE)("creates a project with a Postgres URL and deletes it", async () => {
     const res = await adapter.deploy(input("db", { layer: "database", engine: "postgres", expectedSizeMB: 0, env: {} } as ComponentSpec), cred);
+    const resource = { resourceId: res.resourceId, layer: "database" as const };
     try {
       expect(res.secrets.url).toMatch(/^postgres(ql)?:\/\//);
+      expect(await adapter.exists!(resource, cred), "exists after deploy").toBe(true);
     } finally {
-      await adapter.destroy({ resourceId: res.resourceId, layer: "database" }, cred);
+      await adapter.destroy(resource, cred);
     }
+    expect(await adapter.exists!(resource, cred), "gone after destroy").toBe(false);
   }, 120_000);
 });

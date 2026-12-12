@@ -9,9 +9,9 @@
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
 | `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
-| `status [--warn-at 0.8]` | Live free-tier usage per provider |
+| `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
-| `up [-f file] [--offline] [--yes]` | Create and wire everything; asks first |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | Create and wire everything; asks first |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
@@ -38,6 +38,13 @@ continues. A component the plan would move elsewhere is never recreated: use `re
 Code that hasn't changed since the last `up` is not redeployed: the same spec, the same resolved env, the same
 components it is wired to and the same files it read. `--force` redeploys it anyway. A backend built from a Git
 repository (`repo`) is always redeployed, because its source can change without anything here changing.
+
+Before planning, `up` asks the provider whether each resource it deployed is still there (Cloudflare, Neon and Render
+so far; not with `--offline`). Code that was deleted at the provider is deployed again. A deleted database, bucket or
+queue stops `up` before it touches anything, because a new one would be empty: restore it at the provider if you can,
+or accept the loss with `--recreate <component>`. Only a clear "not found", for the account the resource was deployed
+on, counts as deleted; a missing permission or a network error doesn't. `--recreate` refuses anything that still
+exists or that couldn't be checked.
 
 ## down
 

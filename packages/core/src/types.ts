@@ -174,6 +174,12 @@ export interface ProviderAdapter {
   deploy(input: DeployInput, cred: Credential): Promise<DeployResult>;
   /** Delete a resource that deploy() created. Layers in implemented.deploy can be destroyed. */
   destroy(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<void>;
+  /**
+   * Whether a resource deploy() created is still there. Read-only. Return false only when the provider says
+   * it doesn't exist (a 404) and throw on anything else (permission, network): `up` deploys code again on
+   * false. Optional: without it, `up` trusts its own record.
+   */
+  exists?(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<boolean>;
 }
 
 /** One past relocation, used by the ping-pong guard. */

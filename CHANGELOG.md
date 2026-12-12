@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
+  the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
+  code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and
+  `up --recreate <component>` makes an empty one. Only a clear "not found" from the account it was deployed on counts;
+  a permission or network error doesn't. `status` lists every deployed resource and whether it still exists. Adapters
+  can take part with the optional `exists()`, and the nightly API contract tests check it against the real APIs.
 - Mesh fixes. In `mesh.mode: report`, a frontend on Vercel or Netlify that proxies to an internal backend now deploys
   with the warning `up` printed, its calls unsigned; it used to fail halfway through the deploy. The Cloudflare proxy
   Worker signs the client IP in its own header, `X-FreeWeave-Client-IP`, instead of `X-Forwarded-For`, `-Host` and

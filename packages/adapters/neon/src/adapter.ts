@@ -127,6 +127,16 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
     async destroy(resource, cred) {
       await api(cred).del(`/projects/${encodeURIComponent(resource.resourceId)}`);
     },
+
+    async exists(resource, cred) {
+      try {
+        await api(cred).get(`/projects/${encodeURIComponent(resource.resourceId)}`);
+        return true;
+      } catch (e) {
+        if (e instanceof ProviderApiError && e.status === 404) return false;
+        throw e;
+      }
+    },
   };
 }
 

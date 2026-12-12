@@ -308,6 +308,23 @@ describe("render destroy", () => {
   });
 });
 
+describe("render exists", () => {
+  it("is true for a service, even a suspended one; false only on 404; throws on anything else", async () => {
+    const { fetch, calls } = fake((_m, url) =>
+      url.endsWith("/services/srv-1")
+        ? { json: { id: "srv-1", suspended: "suspended" } }
+        : url.endsWith("/services/srv-denied")
+          ? { status: 401, json: { message: "unauthorized" } }
+          : undefined,
+    );
+    const render = createRenderAdapter({ fetch });
+    expect(await render.exists!({ resourceId: "srv-1", layer: "backend" }, cred)).toBe(true);
+    expect(await render.exists!({ resourceId: "srv-gone", layer: "backend" }, cred)).toBe(false);
+    await expect(render.exists!({ resourceId: "srv-denied", layer: "backend" }, cred)).rejects.toThrow(/401/);
+    expect(calls).toEqual(["GET /services/srv-1", "GET /services/srv-gone", "GET /services/srv-denied"]);
+  });
+});
+
 describe("renderRegion", () => {
   it("maps region hints to Render regions", () => {
     expect([undefined, "ap-northeast", "eu-west", "us-east", "us-west"].map((h) => renderRegion(h))).toEqual([

@@ -60,11 +60,14 @@ describe.skipIf(!TOKEN)("Cloudflare API contract", () => {
       ["jobs", { layer: "queue", expectedMessagesPerDay: 0, env: {} }],
     ] as [string, ComponentSpec][]) {
       const res = await adapter.deploy(input(name, spec), cred);
+      const resource = { resourceId: res.resourceId, layer: spec.layer };
       try {
         expect(res.outputs.binding).toBe(name.toUpperCase());
+        expect(await adapter.exists!(resource, cred), `${spec.layer} exists after deploy`).toBe(true);
       } finally {
-        await adapter.destroy({ resourceId: res.resourceId, layer: spec.layer }, cred);
+        await adapter.destroy(resource, cred);
       }
+      expect(await adapter.exists!(resource, cred), `${spec.layer} is gone after destroy`).toBe(false);
     }
   }, 60_000);
 });
