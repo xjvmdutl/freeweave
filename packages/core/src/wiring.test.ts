@@ -54,6 +54,14 @@ describe("deployOrder", () => {
     expect(() => s({ web: { layer: "frontend", proxy: { "/__freeweave": "https://x" } } })).toThrow(/reserved/);
   });
 
+  it("lets schedule headers read ${env.NAME} but no component output", () => {
+    const tick = (token: string) => ({ layer: "backend", schedules: [{ cron: "0 * * * *", path: "/tick", headers: { "X-Token": token } }] });
+    expect(deployOrder(s({ api: tick("${env.TOKEN}") }))).toEqual(["api"]);
+    expect(() => deployOrder(s({ api: tick("${db.url}"), db: { layer: "database", engine: "postgres" } }))).toThrow(/schedules headers can only reference/);
+    expect(() => s({ api: { layer: "backend", schedules: [{ cron: "every 5 minutes please", path: "/tick" }] } })).toThrow(/five-field cron/);
+    expect(() => s({ api: { layer: "backend", schedules: [{ cron: "0 * * * *", path: "tick" }] } })).toThrow(/a path such as/);
+  });
+
   it("treats ${env.NAME} as user input, not a component, and reserves the name", () => {
     expect(deployOrder(s({ api: { layer: "backend", env: { KEY: "${env.API_KEY}" } } }))).toEqual(["api"]);
     expect(() => deployOrder(s({ env: { layer: "backend" } }))).toThrow(/reserved/);

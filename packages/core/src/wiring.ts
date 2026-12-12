@@ -52,6 +52,11 @@ export function dependencies(stack: Stack): Record<string, string[]> {
         throw new Error(`${name}.proxy can only reference components, not \${env.NAME}`);
       }
     }
+    for (const call of spec.layer === "backend" ? spec.schedules : []) {
+      if (Object.values(call.headers).some((v) => referencedOutputs(v).some((o) => o.component !== ENV_SOURCE))) {
+        throw new Error(`${name}.schedules headers can only reference \${env.NAME}, not other components`);
+      }
+    }
     deps[name] = refs;
   }
   return deps;

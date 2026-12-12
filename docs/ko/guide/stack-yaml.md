@@ -52,7 +52,7 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
@@ -122,6 +122,31 @@ jobs:
 `${jobs.enqueueUrl}<받을 URL>`에 `Authorization: Bearer <token>`으로 POST합니다. 무료 플랜은 하루 1,000번 전달(재시도도
 셈), 큐 10개, 메시지당 1 MB까지입니다. `up` 전에 Upstash 콘솔에서 QStash를 한 번 열어 두세요. `token`은 큐 전용이 아니라
 계정의 QStash 토큰입니다.
+
+## `schedules`로 예약 작업 돌리기
+
+0개로 축소되는 백엔드는 프로세스 안의 타이머(Spring `@Scheduled`, node-cron)가 멈춥니다: 요청이 없으면 아무것도 돌지
+않습니다. 작업마다 HTTP 엔드포인트를 두고, 서비스가 cron으로 부르게 하세요:
+
+```yaml
+api:
+  layer: backend
+  runtime: docker
+  path: ./backend
+  schedules:
+    - cron: "*/5 * * * *"              # 다섯 필드 Unix cron
+      path: /internal/scheduled/tick
+      timeZone: Asia/Seoul             # 기본 Etc/UTC
+      method: POST                     # 기본 POST, 또는 GET
+      headers:
+        X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+```
+
+- 엔드포인트도 백엔드의 다른 경로처럼 공개되어 있으니 위처럼 공유 비밀 헤더를 확인하세요. 헤더 값에는 `${env.NAME}`을
+  쓸 수 있고(secret으로 전달, 출력 안 함), 다른 컴포넌트의 출력은 쓸 수 없습니다.
+- `schedules`가 있는 백엔드는 스케줄러가 있는 서비스에만 배치됩니다. 지금은 [Google Cloud Run](/ko/adapters/cloudrun)
+  뿐입니다(Cloud Scheduler: 결제 계정당 무료 작업 3개, 그래서 호출은 최대 3개이고 `plan`은 `scheduledJobs`로 셉니다).
+- 재배포 중이면 호출이 두 번 오거나 빠질 수 있으니 작업을 멱등하게 만드세요.
 
 ## `observability`로 로그·메트릭·트레이스 모으기
 

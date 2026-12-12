@@ -30,6 +30,7 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: "Neon", link: `${prefix}/adapters/neon` },
       { text: "MongoDB Atlas", link: `${prefix}/adapters/atlas` },
       { text: "Render", link: `${prefix}/adapters/render` },
+      { text: "Google Cloud Run", link: `${prefix}/adapters/cloudrun` },
       { text: "Turso", link: `${prefix}/adapters/turso` },
       { text: "Upstash", link: `${prefix}/adapters/upstash` },
       { text: "Grafana Cloud", link: `${prefix}/adapters/grafana` },

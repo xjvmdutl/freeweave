@@ -47,6 +47,12 @@ const QUOTA_LABEL: Record<string, string> = {
   hyperdriveConfigs: "Hyperdrive configs",
   hyperdriveQueries: "Hyperdrive queries today",
   instanceHours: "Instance hours / month",
+  vcpuSeconds: "vCPU-seconds / month",
+  gibSeconds: "GiB-seconds / month",
+  requests: "Requests / month",
+  buildMinutes: "Build minutes / month",
+  artifactStorageMB: "Image storage (MiB)",
+  scheduledJobs: "Scheduled jobs",
 };
 
 type Risk = Alert["kind"];

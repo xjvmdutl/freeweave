@@ -95,19 +95,19 @@ Grafana. 그런데 같이 쓰려면 대시보드 다섯 개를 오가며 비밀�
 FreeWeave는 VPN이나 Tailscale 같은 오버레이 네트워크가 아닙니다. 관리형 무료 서비스들로 앱을 만드는 개발자를 위한
 도구입니다. 서비스를 고르고, 배포하고, 연결하고, 한도를 지켜봅니다.
 
-### 서비스 12곳, 레이어 6개
+### 서비스 13곳, 레이어 6개
 
 | 레이어 | 배포 대상 |
 | --- | --- |
 | 프론트엔드 | Cloudflare Workers, Vercel, Netlify |
-| 백엔드 | Cloudflare Workers, Render (Docker, Node.js, Python) |
+| 백엔드 | Cloudflare Workers, Render (Docker, Node.js, Python), Google Cloud Run (Docker) |
 | 데이터베이스 | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
 | 스토리지 | Cloudflare R2, Backblaze B2 |
 | 큐 | Cloudflare Queues, Upstash QStash |
 | 관측 | Grafana Cloud |
 
-Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud는 실제 사용량을 읽고, Render는
-추정하며, Vercel·Netlify·Backblaze B2는 사용량 API가 없습니다. 바뀌지 않은 코드는 다시 배포하지 않습니다.
+Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud는 실제 사용량을 읽고, Render와
+Cloud Run은 추정하며, Vercel·Netlify·Backblaze B2는 사용량 API가 없습니다. 바뀌지 않은 코드는 다시 배포하지 않습니다.
 다른 서비스는 [커뮤니티 어댑터](#커뮤니티-어댑터)로.
 
 ## 약관 준수를 코드로 강제합니다
@@ -165,6 +165,7 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Neon | ✓ | 스토리지 | Postgres 프로젝트 |
 | MongoDB Atlas | ✓ | 조직의 Free 클러스터 수, 일시정지 여부 | MongoDB Free(M0) 클러스터 (조직당 1개) |
 | Render | ✓ | 이번 달 무료 인스턴스 시간 (추정, 사용량 API 없음) | Docker·Node.js·Python 웹 서비스 (Git 리포에서 빌드, 비상업 용도만) |
+| Google Cloud Run | ✓ | 이번 달 vCPU·GiB 초, 요청 수, egress (Cloud Monitoring), 빌드 시간, 이미지 저장량, Scheduler 작업 수 (키의 프로젝트 기준, 추정) | 로컬 소스를 Cloud Build로 빌드한 Docker 서비스 (미국 리전만, 인스턴스 최대 1개·유휴 시 0개, `schedules`는 Cloud Scheduler 작업 3개까지) |
 | TiDB Cloud | ✓ | 조직의 Starter 인스턴스 수, spending limit 여부 | MySQL 호환 Starter 클러스터 (조직당 무료 5개, TLS 필수) |
 | Turso | ✓ | DB 수, 스토리지, 이번 달 읽기·쓰기 행 수 | SQLite DB (비상업 용도만) |
 | Upstash | ✓ | DB 수, 스토리지, 이번 달 명령 수·대역폭, QStash 큐 수 | Redis DB (계정당 1개, 일주일 요청이 없으면 삭제될 수 있어 캐시·큐 용도), QStash 큐 (URL로 전달, 하루 1,000번) |

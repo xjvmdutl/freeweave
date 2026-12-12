@@ -57,6 +57,16 @@ describe("plan", () => {
     expect(api.breakdown.colocation).toBe(1);
   });
 
+  it("places a backend with schedules only where scheduled jobs exist, and counts them", () => {
+    const s = stack({ components: { api: { layer: "backend", runtime: "node-edge", schedules: [{ cron: "*/5 * * * *", path: "/tick" }] } } });
+    const none = plan({ stack: s, adapters: all, registered: everyone });
+    expect(none.unplaced[0]?.rejected).toContainEqual({ provider: "edge", reason: "no scheduled jobs" });
+    const cron = { ...edge, quotas: [...edge.quotas, { key: "scheduledJobs", unit: "jobs", period: "none" as const, limit: 1 }] };
+    expect(plan({ stack: s, adapters: [cron], registered: everyone }).placements[0]?.provider).toBe("edge");
+    const two = stack({ components: { api: { layer: "backend", runtime: "node-edge", schedules: [{ cron: "* * * * *", path: "/a" }, { cron: "* * * * *", path: "/b" }] } } });
+    expect(plan({ stack: two, adapters: [cron], registered: everyone }).unplaced[0]?.rejected[0]?.reason).toMatch(/not enough free-tier quota left \(scheduledJobs/);
+  });
+
   it("refuses a provider whose quota would overflow", () => {
     const s = stack({
       components: { db: { layer: "database", engine: "postgres", expectedSizeMB: 600 } },

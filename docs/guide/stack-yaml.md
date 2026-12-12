@@ -53,7 +53,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
+| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
 | `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
@@ -127,6 +127,32 @@ Send with `@upstash/qstash`: `client.queue({ queueName: "<jobs.name>" }).enqueue
 `${jobs.enqueueUrl}<destination URL>` with `Authorization: Bearer <token>`. The free plan allows 1,000 deliveries a
 day (each retry counts), 10 queues, and 1 MB a message. Open QStash once in the Upstash console before `up`; `token`
 is the account's QStash token, not one limited to the queue.
+
+## Scheduled jobs with `schedules`
+
+A backend that scales to zero stops its in-process timers (Spring's `@Scheduled`, node-cron): nothing runs while no
+request comes in. Move each job behind an HTTP endpoint and let the provider call it on a cron:
+
+```yaml
+api:
+  layer: backend
+  runtime: docker
+  path: ./backend
+  schedules:
+    - cron: "*/5 * * * *"              # five-field Unix cron
+      path: /internal/scheduled/tick
+      timeZone: Asia/Seoul             # default Etc/UTC
+      method: POST                     # default POST; or GET
+      headers:
+        X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+```
+
+- The endpoint is public like the rest of the backend: check a shared secret header, as above. Header values may use
+  `${env.NAME}` (passed as a secret, never printed), not other components' outputs.
+- Only providers with a scheduler take a backend with `schedules`; today that is
+  [Google Cloud Run](/adapters/cloudrun) (Cloud Scheduler: 3 free jobs per billing account, so at most 3 calls, and
+  `plan` counts them as `scheduledJobs`).
+- A call can arrive twice or not at all if the service is redeploying: make the job idempotent.
 
 ## Logs, metrics and traces with `observability`
 
