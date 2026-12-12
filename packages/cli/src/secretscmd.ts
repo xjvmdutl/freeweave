@@ -43,7 +43,7 @@ export const PASSPHRASE_ENV = "FREEWEAVE_SECRETS_PASSPHRASE";
 /** What breaks when a value is replaced by a new one. A guess from the name: the code can't know. */
 export function regenerationEffect(name: string): string {
   if (/JWT|SESSION|COOKIE|SIGNING|SECRET_KEY_BASE|AUTH_SECRET|REFRESH|HMAC/i.test(name)) return "signs users out";
-  if (/ENCRYPT|CIPHER|AES|DATA_KEY|KEK$/i.test(name)) return "data encrypted with it can't be read";
+  if (/ENCRYPT|CIPHER|AES|DATA_KEY|KEK/i.test(name)) return "data encrypted with it can't be read";
   return "-";
 }
 
@@ -127,7 +127,7 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
       );
     }
     if (rows.length === 0) {
-      log("No secrets: nothing in stack.yaml reads ${env.NAME}, and none were set with `freeweave secrets set`.");
+      log(`No secrets: nothing in stack.yaml reads \${env.NAME}, and none were set with \`freeweave secrets set\`.`);
       return 0;
     }
     log(table(["name", "value from", "used by", "if regenerated"], rows));
