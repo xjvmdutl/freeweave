@@ -243,7 +243,7 @@ describe("up", () => {
       const text = out.join("\n");
       expect(text).toContain("domainUrl: https://api.example.com");
       expect(text.match(/Add this record at your DNS host/g)).toHaveLength(1);
-      expect(text).toMatch(/CNAME\s+api\.example\.com\s+w-1\.edge\.example/);
+      expect(text).toMatch(/^\s*CNAME\s+api\.example\.com\s+w-1\.edge\.example\s*$/m);
       expect(text).toContain("✓ https://api.example.com (api) is live");
       expect(loadState(cwd).resources.api!.outputs).toEqual({ url: "https://api.example", domainUrl: "https://api.example.com" });
     });
