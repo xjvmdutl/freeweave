@@ -1,7 +1,7 @@
 import type { AdapterMeta } from "@freeweave/core";
 
 /**
- * Cloudflare Workers / Pages / D1 / R2 / Queues — Workers Free plan.
+ * Cloudflare Workers / Pages / D1 / R2 / Queues / Durable Objects — Workers Free plan.
  *
  * Limits verified 2026-12-04:
  * - Workers: 100,000 requests/day, resets 00:00 UTC
@@ -25,6 +25,17 @@ import type { AdapterMeta } from "@freeweave/core";
  *   The pages do not say when the daily count resets; FreeWeave assumes 00:00 UTC like D1 and
  *   Hyperdrive. Nor do they say whether consumer invocations count as Workers requests (the
  *   Workers pricing page bills "inbound requests"); FreeWeave adds nothing for them.
+ * - Durable Objects (read 2026-12-12; pricing page modified 2026-12-11, limits page 2026-11-13): on Workers Free
+ *   only SQLite-backed classes. 100,000 requests/day (HTTP, RPC, alarms, and incoming WebSocket messages at
+ *   20:1; the WebSocket upgrade is one request, outgoing messages and pings are free), 13,000 GB-s duration/day
+ *   (billed at 128 MB per active object; an object idle on the Hibernation API is not billed for duration, while
+ *   accept() bills the whole time a socket is open), 5 million rows read and 100,000 rows written/day, 5 GB
+ *   stored per account. Daily limits reset 00:00 UTC; past one, "further operations … may fail with an error".
+ *   100 classes per account on Free (the Workers script limit). Per-object storage: the limits table says 10 GB,
+ *   its FAQ says 1 GB on Free; FreeWeave tracks only the account total.
+ *   https://developers.cloudflare.com/durable-objects/platform/pricing/
+ *   https://developers.cloudflare.com/durable-objects/platform/limits/
+ *   quota() doesn't measure these yet; the planner counts the backend's expectedUsage against them.
  *
  * Terms reviewed 2026-12-04 (https://www.cloudflare.com/terms/):
  * - No non-commercial restriction on free services; reselling access is barred (§2.2.1(a)).
@@ -39,6 +50,7 @@ export const meta: AdapterMeta = {
   runtimes: ["node-edge"],
   engines: ["sqlite"],
   regions: ["global-edge"],
+  durableObjects: true,
   quotas: [
     { key: "workerRequests", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
     { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },
@@ -53,6 +65,13 @@ export const meta: AdapterMeta = {
     { key: "hyperdriveQueries", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
     { key: "queues", unit: "count", period: "none", limit: 10_000, layers: ["queue"], perComponent: 1 },
     { key: "queueOps", unit: "ops", period: "day", limit: 10_000, layers: ["queue"] },
+    // Durable Objects run inside a backend (Worker). doRequests: one per HTTP/RPC call or alarm, plus one per
+    // 20 incoming WebSocket messages and one per WebSocket connect.
+    { key: "doRequests", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
+    { key: "doDurationGBs", unit: "GB-s", period: "day", limit: 13_000, layers: ["backend"] },
+    { key: "doRowsRead", unit: "rows", period: "day", limit: 5_000_000, layers: ["backend"] },
+    { key: "doRowsWritten", unit: "rows", period: "day", limit: 100_000, layers: ["backend"] },
+    { key: "doStorageGB", unit: "GB", period: "none", limit: 5, layers: ["backend"] },
   ],
   limitsVerified: true,
   tos: {
@@ -63,7 +82,7 @@ export const meta: AdapterMeta = {
   },
   usageApi: "official",
   sources: {
-    limits: ["https://developers.cloudflare.com/workers/platform/limits/", "https://developers.cloudflare.com/d1/platform/limits/", "https://developers.cloudflare.com/d1/platform/pricing/", "https://developers.cloudflare.com/r2/pricing/", "https://developers.cloudflare.com/hyperdrive/platform/limits/", "https://developers.cloudflare.com/hyperdrive/platform/pricing/", "https://developers.cloudflare.com/queues/platform/limits/", "https://developers.cloudflare.com/queues/platform/pricing/"],
+    limits: ["https://developers.cloudflare.com/workers/platform/limits/", "https://developers.cloudflare.com/d1/platform/limits/", "https://developers.cloudflare.com/d1/platform/pricing/", "https://developers.cloudflare.com/r2/pricing/", "https://developers.cloudflare.com/hyperdrive/platform/limits/", "https://developers.cloudflare.com/hyperdrive/platform/pricing/", "https://developers.cloudflare.com/queues/platform/limits/", "https://developers.cloudflare.com/queues/platform/pricing/", "https://developers.cloudflare.com/durable-objects/platform/pricing/", "https://developers.cloudflare.com/durable-objects/platform/limits/"],
     terms: ["https://www.cloudflare.com/terms/"],
   },
 };

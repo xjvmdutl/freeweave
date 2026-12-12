@@ -61,6 +61,8 @@ export interface AdapterMeta {
    * to an HTTPS URL the producer names (Upstash QStash), so there is no `consumes` link.
    */
   queueDelivery?: "consumer" | "url";
+  /** Can a backend here host Durable Objects (`durableObjects` in stack.yaml)? Cloudflare only. */
+  durableObjects?: boolean;
   quotas: QuotaDef[];
   /** false until someone checks the numbers against the provider's pricing page. */
   limitsVerified: boolean;

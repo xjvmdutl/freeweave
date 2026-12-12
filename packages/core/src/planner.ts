@@ -163,11 +163,11 @@ export function plan(input: PlanInput): PlanResult {
       alternatives: eligible.slice(1).map((e) => e.candidate),
       rejected,
       warnings,
-      // A queue consumer stays with its queue.
+      // A queue consumer stays with its queue; Durable Objects keep their data where they are.
       autoRelocatable:
         stack.policy.autoRelocate === "stateless" &&
         autoRelocationAllowed(best.meta, spec.layer) &&
-        !(spec.layer === "backend" && spec.consumes.length > 0),
+        !(spec.layer === "backend" && (spec.consumes.length > 0 || spec.durableObjects.length > 0)),
     });
   }
 
@@ -179,6 +179,7 @@ export function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string 
   if (spec.layer === "backend" && !(meta.runtimes ?? []).includes(spec.runtime)) {
     return `no ${spec.runtime} runtime`;
   }
+  if (spec.layer === "backend" && spec.durableObjects.length > 0 && !meta.durableObjects) return "no Durable Objects";
   if (spec.layer === "database" && !(meta.engines ?? []).includes(spec.engine)) {
     return `no ${spec.engine} engine`;
   }

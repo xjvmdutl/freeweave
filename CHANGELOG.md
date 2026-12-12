@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Cloudflare: a backend can host Durable Objects. List the classes the Worker exports under `durableObjects`
+  (`- { binding: CHAT_ROOM, className: ChatRoom }`); each is bound as `env.CHAT_ROOM`. The first deploy creates them
+  SQLite-backed, the only kind the Workers Free plan allows, with a migration sent along with the upload; later deploys
+  migrate only classes that are new, from the script's current migration tag. `up` never deletes a class or its data;
+  `down` deletes the Worker with its classes. A backend with `durableObjects` is placed only on adapters that say they
+  can host them (`durableObjects: true` in `AdapterMeta`, Cloudflare today), and `relocate` and `watch` won't move it.
+  The Workers Free limits (100,000 requests, 13,000 GB-s, 5M rows read and 100,000 written a day, 5 GB stored; an
+  incoming WebSocket message counts as 1/20 of a request) are new quotas `doRequests`, `doDurationGBs`, `doRowsRead`,
+  `doRowsWritten` and `doStorageGB`. Their usage isn't read from Cloudflare yet, so set `expectedUsage`.
 - `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
   the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
   code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and
