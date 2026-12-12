@@ -1,8 +1,8 @@
 # 시크릿
 
 ::: warning 일부 구현됨
-1단계가 동작합니다: `secrets set / list / rm`, `${env.NAME}`의 키체인 조회, `up`의 값 출처 표시, 직접 적힌 시크릿 경고.
-나머지는 설계이고, 다음 할 일은 맨 아래 단계 표에 있습니다.
+`secrets set / list / rm / export / import`, `${env.NAME}`의 키체인 조회, CI용 `FREEWEAVE_SECRETS`, `up`의 값 출처 표시,
+직접 적힌 시크릿 경고가 동작합니다. 컴포넌트별 "현재 값" 확인은 아직 설계이고, 다음 할 일은 맨 아래 단계 표에 있습니다.
 :::
 
 지금 스택의 시크릿은 네 군데에 흩어져 있습니다: 공급자 토큰(키체인), DB 비밀번호 같은 배포 결과(키체인),
@@ -67,19 +67,64 @@ SENTRY_DSN      .env
 
 ## CI와 다른 컴퓨터
 
-키체인은 한 컴퓨터에만 있지만, `up`은 GitHub Actions나 동료의 노트북에서 돌 수도 있습니다. 지금은 그런 곳에서 공급자
-토큰은 `FREEWEAVE_<PROVIDER>_TOKEN`으로 받을 수 있지만, 배포 결과(DB 비밀번호)는 키체인에만 저장할 수 있어서 CI가 DB를
-만들 수 없습니다.
+키체인은 한 컴퓨터에만 있지만, `up`은 GitHub Actions나 다른 노트북에서 돌 수도 있습니다. `secrets export`는 프로젝트의
+키체인에 있는 모든 것(공급자 토큰, user 시크릿, DB 비밀번호 같은 배포 결과, 마스터 키)과 `state.json`(시크릿은 없지만 무엇을
+배포했는지 담김)을 암호화된 묶음 하나로 씁니다.
 
 ```bash
 freeweave secrets export | gh secret set FREEWEAVE_SECRETS   # 파이프로 넘김, 화면에 안 나옴
-freeweave secrets import < bundle                            # 다른 컴퓨터에서
+freeweave secrets export -o bundle.txt                       # 나만 읽을 수 있는 파일
+freeweave secrets import bundle.txt                          # 다른 컴퓨터에서
 ```
 
-`export`는 프로젝트의 마스터 키, user 시크릿, 배포 결과를 묶음 하나로 씁니다. 키체인이 없으면 `up`은
-`FREEWEAVE_SECRETS`를 읽습니다. 거기서 새로 생기는 시크릿(새 DB의 비밀번호 등)은 안전하게 둘 곳이 없으므로(출력하면 작업
-로그에 남음), 키체인이 없으면 `up`은 상태를 가진 컴포넌트를 만들지 않습니다. 로컬에서 한 번 만들고 다시 내보내면, 그
-뒤로는 CI가 코드를 다시 배포합니다.
+- **패스프레이즈로 암호화.** 화면에 안 보이게 두 번 입력하거나 `FREEWEAVE_SECRETS_PASSPHRASE`를 설정합니다. 12자
+  이상입니다. scrypt(N = 2^17)로 키를 만들고 AES-256-GCM으로 묶으므로, 패스프레이즈가 틀리거나 묶음이 바뀌면 거부되고
+  일부만 읽히는 일은 없습니다. 묶음은 한 줄이라 GitHub 시크릿에 들어갑니다.
+- **터미널에는 절대 안 나옴.** stdout이 터미널이면 `export`는 묶음을 출력하지 않습니다. 파이프로 넘기거나 `-o`를 쓰세요.
+  `-o`는 나만 읽을 수 있게 파일을 쓰고, 이미 있는 파일은 덮어쓰지 않습니다.
+- **`--no-tokens`**는 공급자 토큰을 뺍니다. CI가 토큰을 `FREEWEAVE_<PROVIDER>_TOKEN`으로 받을 때 씁니다.
+- **`import`**는 값을 이 컴퓨터의 키체인에 넣습니다. 상태가 없는 디렉터리는 묶음의 `state.json`을 받고, 이미 배포한
+  디렉터리는 자기 것을 유지합니다. 디렉터리가 이미 쓰는 것과 다른 계정의 공급자 토큰은 건너뜁니다(공급자당 계정 하나).
+  다른 프로젝트의 묶음은 거부합니다.
+
+### GitHub Actions에서 배포하기
+
+`FREEWEAVE_SECRETS`가 설정되면 모든 명령이 키체인 대신 이 묶음을 `FREEWEAVE_SECRETS_PASSPHRASE`로 열어 읽습니다.
+`.freeweave/state.json`이 없는 체크아웃은 묶음의 것을 받습니다. 실행 중에 쓴 것은 실행이 끝나면 남지 않으므로:
+
+- `up`은 코드를 다시 배포하지만, **데이터베이스, 버킷, 큐, 관측 컴포넌트는 만들지 않습니다.** 새 비밀번호를 안전하게 둘
+  곳이 없기 때문입니다(출력하면 작업 로그에 남음). 내 컴퓨터에서 한 번 만들고 다시 내보내세요.
+- 스택에 internal 백엔드가 있는데 묶음에 마스터 키가 없으면 `up`은 거부합니다.
+- `relocate`는 거부합니다. 새 사본의 시크릿을 잃기 때문입니다.
+- 그래도 실행 중에 시크릿이 바뀌면(공급자가 다시 배포할 때 새 비밀번호를 주는 경우) `up`이 마지막에 그 이름을 알려 줍니다.
+  내 컴퓨터에서 `up`을 돌리고 다시 내보내세요.
+
+```yaml
+# .github/workflows/deploy.yml
+on:
+  push: { branches: [main] }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: npx freeweave up --yes
+        env:
+          FREEWEAVE_SECRETS: ${{ secrets.FREEWEAVE_SECRETS }}
+          FREEWEAVE_SECRETS_PASSPHRASE: ${{ secrets.FREEWEAVE_SECRETS_PASSPHRASE }}
+```
+
+매 실행은 내보낸 `state.json`에서 시작하므로, 로컬에서 `up`이 무언가를 만들었다면 다시 내보내세요.
+
+### 사용자를 로그아웃시키는 값
+
+`secrets list`에는 **if regenerated** 열이 있습니다. `JWT_SECRET`, `SESSION_KEY`, `COOKIE_SECRET` 같은 이름은
+"signs users out", `ENCRYPTION_KEY`는 "data encrypted with it can't be read"로 표시됩니다. 이름으로 추측한 것이지만,
+새 컴퓨터에서 새로 만들지 말고 `export`로 옮겨야 하는 값들입니다. 이 컴퓨터에 있으면 배포 결과와 마스터 키도 함께
+보여 줍니다.
 
 ## 바꾸기
 
@@ -98,4 +143,5 @@ freeweave secrets import < bundle                            # 다른 컴퓨터�
 | 단계 | 내용 |
 | --- | --- |
 | 1 (완료) | 마스터 키; user 시크릿용 `secrets set / list / rm`; `${env.NAME}`의 키체인 조회; `up`의 출처 표시; 직접 적힌 시크릿 경고 |
-| 2 | CI용 `export` / `import`와 `FREEWEAVE_SECRETS`; `list`에 배포 결과, mesh 키, 각 컴포넌트가 현재 값을 가졌는지 표시 |
+| 2 (완료) | CI용 `export` / `import`와 `FREEWEAVE_SECRETS`; `list`에 배포 결과, 마스터 키, 값을 새로 만들면 깨지는 것 표시 |
+| 3 | `list`에 각 컴포넌트가 현재 값을 가졌는지 표시 (`state.json`의 HMAC 지문) |

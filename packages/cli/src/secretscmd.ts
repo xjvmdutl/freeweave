@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { parseStack } from "@freeweave/core";
+import { ENV_SOURCE, parseStack, referencedOutputs, type Stack } from "@freeweave/core";
 import { table } from "./format.js";
 import { promptHidden, readStdin } from "./prompt.js";
 import type { SecretStore } from "./secrets.js";
-import { loadState, saveState } from "./state.js";
+import { BundleError, collectBundle, entryProject, MIN_PASSPHRASE, openBundle, projectEntries, sealBundle } from "./secretbundle.js";
+import { loadState, saveState, type State } from "./state.js";
 import { envReferences, resolveUserEnv, SECRET_NAME, userSecretKey } from "./userenv.js";
 
 export interface SecretsDeps {
@@ -14,6 +15,18 @@ export interface SecretsDeps {
   env?: NodeJS.ProcessEnv;
   /** Override value input (tests). */
   readValue?: (name: string, fromStdin: boolean) => Promise<string>;
+  /** Passphrase prompt (tests). `twice` asks again to confirm. */
+  readPassphrase?: (twice: boolean) => Promise<string>;
+  /** Read a bundle from a file, or stdin when path is null (tests). */
+  readBundle?: (path: string | null) => Promise<string>;
+  /** Where `export` writes the bundle when there is no -o (tests). */
+  writeStdout?: (s: string) => void;
+  /** Whether stdout is a terminal: `export` refuses to print the bundle there. */
+  stdoutIsTTY?: boolean;
+  /** Whether a passphrase can be asked for. */
+  interactive?: boolean;
+  /** scrypt cost for export (tests use a cheap one). */
+  cost?: number;
   log?: (s: string) => void;
   error?: (s: string) => void;
 }
@@ -21,7 +34,34 @@ export interface SecretsDeps {
 const USAGE = `Usage:
   freeweave secrets set <NAME> [--stdin] [-f stack.yaml]
   freeweave secrets list [-f stack.yaml]
-  freeweave secrets rm <NAME> [-f stack.yaml]`;
+  freeweave secrets rm <NAME> [-f stack.yaml]
+  freeweave secrets export [-o file] [--no-tokens] [-f stack.yaml]
+  freeweave secrets import [file] [-f stack.yaml]`;
+
+export const PASSPHRASE_ENV = "FREEWEAVE_SECRETS_PASSPHRASE";
+
+/** What breaks when a value is replaced by a new one. A guess from the name: the code can't know. */
+export function regenerationEffect(name: string): string {
+  if (/JWT|SESSION|COOKIE|SIGNING|SECRET_KEY_BASE|AUTH_SECRET|REFRESH|HMAC/i.test(name)) return "signs users out";
+  if (/ENCRYPT|CIPHER|AES|DATA_KEY|KEK$/i.test(name)) return "data encrypted with it can't be read";
+  return "-";
+}
+
+/** component → components whose env reads one of its outputs. */
+function outputUsers(stack: Stack): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [component, spec] of Object.entries(stack.components)) {
+    for (const value of Object.values(spec.env)) {
+      for (const ref of referencedOutputs(value)) {
+        if (ref.component === ENV_SOURCE) continue;
+        const users = out.get(ref.component) ?? [];
+        if (!users.includes(component)) users.push(component);
+        out.set(ref.component, users);
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * Values for `${env.NAME}`, kept in the OS keychain under `secret:<project>/<NAME>`. A value goes in only
@@ -35,9 +75,15 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { file: { type: "string", short: "f", default: "stack.yaml" }, stdin: { type: "boolean" } },
+    options: {
+      file: { type: "string", short: "f", default: "stack.yaml" },
+      stdin: { type: "boolean" },
+      output: { type: "string", short: "o" },
+      "no-tokens": { type: "boolean" },
+    },
   });
   const [sub, name, extra] = positionals;
+  if (sub === "export" || sub === "import") return bundleCommand(sub, name, values, deps);
   if (!sub || !["set", "list", "rm"].includes(sub) || (sub !== "list" && !name)) {
     error(USAGE);
     return 1;
@@ -65,16 +111,30 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
   if (sub === "list") {
     const { sources } = await resolveUserEnv(stack, dirname(file), env, deps.store);
     const all = [...new Set([...refs.keys(), ...names])].sort();
-    if (all.length === 0) {
+    const rows = all.map((n) => {
+      const source = sources.get(n) ?? (names.has(n) ? "keychain" : null);
+      return [n, source ?? "missing", refs.get(n)?.join(", ") ?? "(not used by stack.yaml)", regenerationEffect(n)];
+    });
+    // Deploy outputs and the master key: listed when this machine holds them, so `export` has no surprises.
+    const users = outputUsers(stack);
+    for (const info of projectEntries(stack.project, state, { tokens: false })) {
+      if (info.kind === "user") continue;
+      if ((await deps.store.get(info.key).catch(() => null)) === null) continue;
+      rows.push(
+        info.kind === "output"
+          ? [`${info.name} (output)`, "keychain", users.get(info.name)?.join(", ") ?? "-", "the provider issues it"]
+          : ["(master key)", "keychain", "mesh keys", "internal backends redeploy with new keys"],
+      );
+    }
+    if (rows.length === 0) {
       log("No secrets: nothing in stack.yaml reads ${env.NAME}, and none were set with `freeweave secrets set`.");
       return 0;
     }
-    const rows = all.map((n) => {
-      const source = sources.get(n) ?? (names.has(n) ? "keychain" : null);
-      return [n, source ?? "missing", refs.get(n)?.join(", ") ?? "(not used by stack.yaml)"];
-    });
-    log(table(["name", "value from", "used by"], rows));
+    log(table(["name", "value from", "used by", "if regenerated"], rows));
     if (rows.some((r) => r[1] === "missing")) log("\nSet a missing one with `freeweave secrets set <NAME>`.");
+    if (rows.some((r) => r[3] === "signs users out" || r[3] === "data encrypted with it can't be read")) {
+      log("\n\"if regenerated\" is a guess from the name. Move these with `freeweave secrets export` rather than making new ones.");
+    }
     return 0;
   }
 
@@ -109,4 +169,146 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
   );
   if (env[name!] !== undefined) log(`Note: ${name} is also set in this shell, and the shell wins. Unset it, or \`up\` keeps using that value.`);
   return 0;
+}
+
+type BundleOptions = { file?: string; output?: string; "no-tokens"?: boolean };
+
+/** `secrets export` and `secrets import`. Messages go to stderr: stdout may carry the bundle. */
+async function bundleCommand(sub: "export" | "import", path: string | undefined, values: BundleOptions, deps: SecretsDeps): Promise<number> {
+  const error = deps.error ?? console.error;
+  const env = deps.env ?? process.env;
+  const file = resolve(deps.cwd, values.file ?? "stack.yaml");
+  let stack: Stack;
+  try {
+    stack = parseStack(readFileSync(file, "utf8"));
+  } catch (e) {
+    error(`Can't read ${values.file ?? "stack.yaml"}: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+  const state = loadState(deps.cwd);
+  const interactive = deps.interactive ?? !!process.stdin.isTTY;
+  const ask = deps.readPassphrase ?? defaultPassphrase;
+
+  try {
+    if (sub === "export") {
+      if (path !== undefined) {
+        error(`Unexpected argument "${path}". Write to a file with -o.\n${USAGE}`);
+        return 1;
+      }
+      if (state.project && state.project !== stack.project) {
+        error(`This directory's state belongs to project ${state.project}, not ${stack.project}.`);
+        return 1;
+      }
+      const toTerminal = !values.output && (deps.stdoutIsTTY ?? !!process.stdout.isTTY);
+      if (toTerminal) {
+        error("Refusing to print the bundle to the terminal. Pipe it (`| gh secret set FREEWEAVE_SECRETS`) or use -o <file>.");
+        return 1;
+      }
+      const passphrase = env[PASSPHRASE_ENV] || (interactive ? await ask(true) : "");
+      if (!passphrase) {
+        error(`No passphrase: set ${PASSPHRASE_ENV}, or run in a terminal to be asked.`);
+        return 1;
+      }
+      const { bundle, included } = await collectBundle(stack.project, state, deps.store, { tokens: !values["no-tokens"] });
+      const sealed = await sealBundle(bundle, passphrase, deps.cost);
+      if (values.output) writeFileSync(resolve(deps.cwd, values.output), sealed + "\n", { mode: 0o600, flag: "wx" });
+      else (deps.writeStdout ?? ((s: string) => process.stdout.write(s)))(sealed + "\n");
+      const count = (kind: string) => included.filter((i) => i.kind === kind).length;
+      error(
+        `Exported ${stack.project}: ${count("provider token")} provider token(s), ${count("user")} secret(s), ` +
+          `${count("output")} deploy output(s)${count("master") ? ", the master key" : ""} and state.json, encrypted with the passphrase.`,
+      );
+      const missing = (state.secrets ?? []).filter((n) => !included.some((i) => i.kind === "user" && i.name === n));
+      if (missing.length) error(`Not in the keychain, so not exported: ${missing.join(", ")}.`);
+      if (values.output) error(`Wrote ${values.output} (readable only by you). Keep it out of Git.`);
+      return 0;
+    }
+
+    // --- import ---
+    const fromStdin = path === undefined;
+    const envPassphrase = env[PASSPHRASE_ENV];
+    if (fromStdin && !envPassphrase) {
+      error(`Reading the bundle from stdin leaves no way to ask the passphrase: give the file (\`secrets import <file>\`) or set ${PASSPHRASE_ENV}.`);
+      return 1;
+    }
+    const sealed = await (deps.readBundle ?? defaultReadBundle)(fromStdin ? null : resolve(deps.cwd, path!));
+    const passphrase = envPassphrase || (interactive ? await ask(false) : "");
+    if (!passphrase) {
+      error(`No passphrase: set ${PASSPHRASE_ENV}, or run in a terminal to be asked.`);
+      return 1;
+    }
+    const bundle = await openBundle(sealed, passphrase);
+    if (bundle.project !== stack.project) {
+      error(`The bundle is for project ${bundle.project}, and stack.yaml is ${stack.project}. Nothing imported.`);
+      return 1;
+    }
+    return await importBundle(bundle, stack, state, deps);
+  } catch (e) {
+    if (e instanceof BundleError) {
+      error(e.message);
+      return 1;
+    }
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+      error(`${values.output} already exists. Pick another file name or delete it first.`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+async function importBundle(
+  bundle: Awaited<ReturnType<typeof openBundle>>,
+  stack: Stack,
+  local: State,
+  deps: SecretsDeps,
+): Promise<number> {
+  const error = deps.error ?? console.error;
+  if (deps.store.ephemeral) {
+    error("FREEWEAVE_SECRETS is set, so there is no keychain to import into. Unset it and run again.");
+    return 1;
+  }
+  // A directory that already deployed keeps its own state; an empty one takes the bundle's.
+  const fresh = Object.keys(local.resources).length === 0 && Object.keys(local.accounts).length === 0;
+  const state: State = fresh ? { ...bundle.state, project: stack.project } : local;
+  const skipped: string[] = [];
+  let written = 0;
+  for (const [key, value] of Object.entries(bundle.entries)) {
+    const owner = entryProject(key);
+    if (owner !== null && owner !== stack.project) continue;
+    if (owner === null) {
+      // A provider token: refuse one for a different account than this directory already uses.
+      const mine = local.accounts[key];
+      const theirs = bundle.state.accounts?.[key];
+      if (!fresh && mine && theirs && mine !== theirs) {
+        skipped.push(`${key} (this directory uses account ${mine}, the bundle ${theirs})`);
+        continue;
+      }
+      if (!fresh && !mine && theirs) state.accounts[key] = theirs;
+    }
+    await deps.store.set(key, value);
+    written++;
+  }
+  const userNames = Object.keys(bundle.entries)
+    .filter((k) => k.startsWith(`secret:${stack.project}/`))
+    .map((k) => k.slice(`secret:${stack.project}/`.length));
+  state.secrets = [...new Set([...(state.secrets ?? []), ...userNames])].sort();
+  if (fresh && !state.tosAcceptedAt) state.tosAcceptedAt = bundle.state.tosAcceptedAt ?? null;
+  saveState(deps.cwd, state);
+  error(`Imported ${written} value(s) for ${stack.project} into the keychain (exported ${bundle.createdAt}).`);
+  error(fresh ? "This directory had no state, so it now has the exporting machine's state.json." : "Kept this directory's own state.json; only the secret names were added.");
+  for (const s of skipped) error(`Skipped the token for ${s}: one account per provider.`);
+  return skipped.length ? 1 : 0;
+}
+
+async function defaultPassphrase(twice: boolean): Promise<string> {
+  // stderr: stdout may be piped into `gh secret set`.
+  const first = await promptHidden(twice ? `Passphrase for the bundle (${MIN_PASSPHRASE}+ characters, hidden): ` : "Passphrase (hidden): ", process.stderr);
+  if (!twice) return first;
+  const again = await promptHidden("Again: ", process.stderr);
+  if (again !== first) throw new BundleError("The two passphrases differ. Nothing exported.");
+  return first;
+}
+
+async function defaultReadBundle(path: string | null): Promise<string> {
+  return path === null ? readStdin() : readFileSync(path, "utf8");
 }
