@@ -51,6 +51,10 @@ exists or that couldn't be checked.
 Dependents go first. Deleting a database, bucket, queue or observability stack needs the project name typed, or `--yes --delete-data`.
 `--keep-data` deletes code only. R2 buckets must be empty.
 
+A resource that was already deleted at the provider no longer stops `down`: when the delete fails, `down` asks the
+provider, and if it answers "not found" for the account the resource was deployed on, only the record is removed
+(Cloudflare, Neon and Render so far). Any other failure still stops it.
+
 ## watch
 
 Each reading goes to `.freeweave/usage.jsonl` (35 days kept). Alerts fire when a quota crosses `policy.warnAt`, hits

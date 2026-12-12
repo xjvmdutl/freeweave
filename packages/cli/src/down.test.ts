@@ -108,6 +108,51 @@ describe("down", () => {
     expect(Object.keys(loadState(cwd).resources).sort()).toEqual(["api", "db"]);
   });
 
+  describe("a resource already deleted at the provider", () => {
+    /** destroy() fails with a 404 for `gone`; exists() says whether it is there; verify() names `account`. */
+    function withExists(gone: Set<string>, opts: { account?: string; failOn?: string } = {}) {
+      const a = adapters(opts.failOn);
+      a.list = a.list.map((ad) => ({
+        ...ad,
+        verify: async () => ({ provider: ad.meta.id, accountId: opts.account ?? (ad.meta.id === "pg" ? "a1" : "a2") }),
+        exists: async (r) => !gone.has(r.resourceId),
+        destroy: async (r, c) => {
+          if (gone.has(r.resourceId)) throw new Error(`${ad.meta.id} API error (404): not found`);
+          return ad.destroy(r, c);
+        },
+      }));
+      return a;
+    }
+
+    it("drops the record and carries on", async () => {
+      const a = withExists(new Set(["w-1"]));
+      expect(await run(["--yes", "--delete-data"], a)).toBe(0);
+      expect(a.deleted).toEqual(["pg:database:pg-1"]);
+      expect(out.join("\n")).toContain("✓ api was already gone from edge; removed from state");
+      expect(loadState(cwd).resources).toEqual({});
+    });
+
+    it("still stops when the token is for another account", async () => {
+      const a = withExists(new Set(["w-1"]), { account: "someone-else" });
+      expect(await run(["--yes", "--delete-data"], a)).toBe(1);
+      expect(out.join("\n")).toContain("✗ api: edge API error (404): not found");
+      expect(Object.keys(loadState(cwd).resources).sort()).toEqual(["api", "db"]);
+    });
+
+    it("still stops when it exists and destroy failed for another reason", async () => {
+      const a = withExists(new Set(), { failOn: "w-1" });
+      expect(await run(["--yes", "--delete-data"], a)).toBe(1);
+      expect(out.join("\n")).toContain("✗ api: boom");
+      expect(Object.keys(loadState(cwd).resources).sort()).toEqual(["api", "db"]);
+    });
+
+    it("still stops when the adapter can't check", async () => {
+      const a = adapters("w-1");
+      expect(await run(["--yes", "--delete-data"], a)).toBe(1);
+      expect(Object.keys(loadState(cwd).resources).sort()).toEqual(["api", "db"]);
+    });
+  });
+
   it("refuses when not interactive and no --yes", async () => {
     expect(await run([])).toBe(1);
     expect(out.at(-1)).toMatch(/Not interactive/);

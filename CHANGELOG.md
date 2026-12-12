@@ -8,6 +8,8 @@
   `up --recreate <component>` makes an empty one. Only a clear "not found" from the account it was deployed on counts;
   a permission or network error doesn't. `status` lists every deployed resource and whether it still exists. Adapters
   can take part with the optional `exists()`, and the nightly API contract tests check it against the real APIs.
+- `down` no longer stops on a resource that was already deleted at the provider. When a delete fails, it asks the
+  provider; a clear "not found" for the account it was deployed on removes just the record, and `down` carries on.
 - Mesh fixes. In `mesh.mode: report`, a frontend on Vercel or Netlify that proxies to an internal backend now deploys
   with the warning `up` printed, its calls unsigned; it used to fail halfway through the deploy. The Cloudflare proxy
   Worker signs the client IP in its own header, `X-FreeWeave-Client-IP`, instead of `X-Forwarded-For`, `-Host` and
