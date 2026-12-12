@@ -34,6 +34,10 @@ describe.skipIf(!TOKEN)("Render API contract", () => {
     checkSnapshot(await adapter.quota(cred));
   });
 
+  it("answers 404, not an error, for a service that doesn't exist", async () => {
+    expect(await adapter.exists!({ resourceId: "srv-freeweavecontract0000", layer: "backend" }, cred)).toBe(false);
+  });
+
   // No write test: a Render deploy builds a Docker image from a Git repository, which takes minutes
   // and needs the Render GitHub app on that repository.
 });

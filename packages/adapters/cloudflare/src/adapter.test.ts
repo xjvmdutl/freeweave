@@ -160,3 +160,35 @@ describe("quota", () => {
     expect(snap.warnings?.[0]).toMatch(/D1 storage.*'D1: Read'/);
   });
 });
+
+describe("exists", () => {
+  const notFound = (code: number, message: string) => ({ status: 404, json: { success: false, errors: [{ code, message }] } });
+
+  it("asks the endpoint for each layer and is false only for a real not-found", async () => {
+    const { fetch, calls } = fakeFetch([
+      (url) => (url.includes("/d1/database/db-1") ? ok({ uuid: "db-1" }) : undefined),
+      (url) => (url.includes("/r2/buckets/") ? notFound(10006, "The specified bucket does not exist.") : undefined),
+      (url) => (url.includes("/queues/") ? notFound(11000, "Queue not found") : undefined),
+      (url) => (url.includes("/workers/scripts/p-api/settings") ? ok({ bindings: [] }) : undefined),
+    ]);
+    const cf = createCloudflareAdapter({ fetch });
+    const c = { ...cred, accountId: "acc1" };
+    expect(await cf.exists!({ resourceId: "db-1", layer: "database" }, c)).toBe(true);
+    expect(await cf.exists!({ resourceId: "p-files", layer: "storage" }, c)).toBe(false);
+    expect(await cf.exists!({ resourceId: "q-1", layer: "queue" }, c)).toBe(false);
+    expect(await cf.exists!({ resourceId: "p-api", layer: "backend" }, c)).toBe(true);
+    expect(calls.map((x) => x.url.replace("https://api.cloudflare.com/client/v4", ""))).toEqual([
+      "/accounts/acc1/d1/database/db-1",
+      "/accounts/acc1/r2/buckets/p-files",
+      "/accounts/acc1/queues/q-1",
+      "/accounts/acc1/workers/scripts/p-api/settings",
+    ]);
+  });
+
+  it("throws, not false, for a wrong route or a missing permission", async () => {
+    const route = fakeFetch([() => notFound(7003, "Could not route to /accounts/x/d1/database/db-1, perhaps your object identifier is invalid?")]);
+    await expect(createCloudflareAdapter({ fetch: route.fetch }).exists!({ resourceId: "db-1", layer: "database" }, { ...cred, accountId: "x" })).rejects.toThrow(/7003/);
+    const denied = fakeFetch([() => ({ status: 403, json: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } })]);
+    await expect(createCloudflareAdapter({ fetch: denied.fetch }).exists!({ resourceId: "p-web", layer: "frontend" }, { ...cred, accountId: "acc1" })).rejects.toThrow(/10000/);
+  });
+});

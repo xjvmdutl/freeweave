@@ -209,6 +209,17 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
       if (resource.layer !== "backend") throw new Error(`Render cannot destroy ${resource.layer}`);
       await api(cred).del(`/services/${encodeURIComponent(resource.resourceId)}`);
     },
+
+    /** A suspended service still exists. */
+    async exists(resource, cred) {
+      try {
+        await api(cred).get(`/services/${encodeURIComponent(resource.resourceId)}`);
+        return true;
+      } catch (e) {
+        if (e instanceof ProviderApiError && e.status === 404) return false;
+        throw e;
+      }
+    },
   };
 }
 

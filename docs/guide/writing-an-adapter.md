@@ -32,6 +32,8 @@ export default adapter;
   `reviewedAt: null`; the CLI then treats the adapter as non-commercial with manual moves only.
 - `verify` must return the provider's real account id: the one-account guard depends on it.
 - Put passwords and connection strings in `secrets`, never in `outputs`.
+- `exists(resource, cred)` is optional: is a deployed resource still there? Return `false` only when the provider
+  says it isn't (a 404) and throw on anything else, because `up` deploys code again when it gets `false`.
 - Test against a fake `fetch`, and add a `contract.test.ts` that runs against the real API when
   `FREEWEAVE_<PROVIDER>_TOKEN` is set.
 

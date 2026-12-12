@@ -32,6 +32,8 @@ export default adapter;
   비상업용·수동 이전 전용으로 취급합니다.
 - `verify`는 서비스의 실제 계정 id를 돌려줘야 합니다. 계정 1개 규칙이 여기에 기댑니다.
 - 비밀번호와 접속 문자열은 `outputs`가 아니라 `secrets`에.
+- `exists(resource, cred)`는 선택입니다: 배포한 리소스가 아직 있는지. 서비스가 없다고 답할 때(404)만 `false`를 돌려주고
+  그 밖의 오류는 던지세요. `up`은 `false`를 받으면 코드를 다시 배포합니다.
 - 가짜 `fetch`로 테스트하고, `FREEWEAVE_<PROVIDER>_TOKEN`이 있을 때 실제 API로 도는 `contract.test.ts`도 넣으세요.
 
 만들어 줬으면 하는 어댑터는 [`adapter`](https://github.com/xjvmdutl/freeweave/issues?q=is%3Aopen+label%3Aadapter) 라벨 이슈에 있습니다.

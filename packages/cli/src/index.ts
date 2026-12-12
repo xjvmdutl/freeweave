@@ -4,6 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { deployOrder, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
+import { checkResources, renderResources } from "./existence.js";
 import { loadAdapters } from "./plugins.js";
 import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
@@ -35,13 +36,15 @@ Usage:
   freeweave keys list                     Show registered providers
   freeweave secrets set <NAME> [--stdin]  Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
   freeweave secrets list | rm <NAME>      Names, where each value comes from and who uses it; never values
-  freeweave status [--warn-at 0.8]        Live free-tier usage per provider
+  freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
-  freeweave up [-f stack.yaml] [--offline] [--force] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
-                                          --offline skips live usage and the mesh probe)
+                                          code deleted at its provider is deployed again; --recreate makes an
+                                          EMPTY replacement for a deleted database, bucket or queue;
+                                          --offline skips live usage, the mesh probe and these checks)
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
@@ -171,6 +174,8 @@ async function main(argv: string[]): Promise<number> {
       }
       const { snapshots, problems } = await collectSnapshots(state, adapters, new KeychainStore());
       console.log(renderStatus(snapshots, problems, Number(values["warn-at"])));
+      const checks = await checkResources(state, adapters, new KeychainStore());
+      if (checks.length) console.log(`\nDeployed resources\n${renderResources(checks)}`);
       return 0;
     }
 

@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { apply, parseStack, plan, previewActions, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
+import { apply, parseStack, plan, previewActions, STATEFUL, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { literalSecrets, resolveUserEnv } from "./userenv.js";
 import { describeMesh, loadMesh, meshIssues, reportMeshIssues } from "./mesh.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import { listFilesUnder } from "./files.js";
+import { checkResources } from "./existence.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { deployedMap, loadState, projectMismatch, saveState } from "./state.js";
@@ -51,6 +52,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       yes: { type: "boolean", short: "y" },
       offline: { type: "boolean" },
       force: { type: "boolean" },
+      recreate: { type: "string", multiple: true },
     },
   });
 
@@ -85,6 +87,40 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     snapshots = live.snapshots;
     for (const p of live.problems) log(`- ${p}`);
   }
+
+  // state.json only says what `up` once made; it may have been deleted at the provider since.
+  const recreate = new Set(values.recreate ?? []);
+  if (recreate.size && values.offline) {
+    error("--recreate needs to ask the provider that the resource is really gone, so it can't be used with --offline.");
+    return 1;
+  }
+  const checks = values.offline ? [] : await checkResources(state, deps.adapters, deps.store, env, (c) => c in stack.components);
+  for (const c of checks) {
+    if (c.status === "unknown") log(`- ${c.component}: couldn't check that it still exists on ${c.record.provider}: ${c.reason}`);
+  }
+  const missing = new Map(checks.filter((c) => c.status === "missing").map((c) => [c.component, c]));
+  for (const name of recreate) {
+    if (missing.has(name)) continue;
+    const c = checks.find((x) => x.component === name);
+    error(
+      !c
+        ? `--recreate ${name}: this stack has no deployed component of that name.`
+        : c.status === "ok"
+          ? `--recreate ${name}: it still exists on ${c.record.provider}, so there is nothing to recreate.`
+          : `--recreate ${name}: couldn't confirm that it is gone from ${c.record.provider} (${c.reason}).`,
+    );
+    return 1;
+  }
+  // Code can be deployed again. Data is gone: starting over with an empty database must be the user's call.
+  const lost = [...missing.values()].filter((c) => STATEFUL.has(c.record.layer) && !recreate.has(c.component));
+  if (lost.length) {
+    for (const c of lost) error(`✗ ${c.component}: ${c.record.layer} ${c.record.resourceId} no longer exists on ${c.record.provider}. Was it deleted there?`);
+    const where = [...new Set(lost.map((c) => c.record.provider))].join(" or ");
+    error(`Nothing was deployed. If ${where} can restore it, do that first. To start over EMPTY: freeweave up ${lost.map((c) => `--recreate ${c.component}`).join(" ")}`);
+    return 1;
+  }
+  const existing = Object.fromEntries(Object.entries(state.resources).filter(([c]) => !missing.has(c)));
+
   const result = plan({
     stack,
     adapters: deps.adapters.map((a) => a.meta),
@@ -109,12 +145,17 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   const literals = literalSecrets(stack);
   for (const l of literals) log(`Warning: ${l.component}.env.${l.key} is written in stack.yaml and ${l.why}. It would end up in Git: \`freeweave secrets set ${l.key}\` and use \`\${env.${l.key}}\`.`);
 
-  const actions = previewActions(stack, result.placements, deps.adapters, state.resources);
+  const actions = previewActions(stack, result.placements, deps.adapters, existing);
+  const note = (a: (typeof actions)[number]) => {
+    const gone = missing.get(a.component);
+    if (a.reason || !gone) return a.reason ?? "";
+    return `deleted on ${gone.record.provider}${STATEFUL.has(a.layer) ? ": the new one starts EMPTY" : ""}`;
+  };
   log(
     "\n" +
       table(
         ["component", "provider", "action", "note"],
-        actions.map((a) => [a.component, a.provider ?? "-", VERB[a.kind] ?? a.kind, a.reason ?? ""]),
+        actions.map((a) => [a.component, a.provider ?? "-", VERB[a.kind] ?? a.kind, note(a)]),
       ),
   );
 
@@ -176,7 +217,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     placements: result.placements,
     adapters: deps.adapters,
     credentialFor: (p) => creds.get(p)!,
-    existing: state.resources,
+    existing,
     loadSecrets: async (c) => {
       const raw = await deps.store.get(secretKey(stack.project, c));
       return raw ? (JSON.parse(raw) as Outputs) : {};

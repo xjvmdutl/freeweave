@@ -108,3 +108,19 @@ describe("neon destroy", () => {
     expect(calls).toEqual(["DELETE https://console.neon.tech/api/v2/projects/np-1"]);
   });
 });
+
+describe("neon exists", () => {
+  it("is true for a project, false only on 404, and throws on anything else", async () => {
+    const status = { np: 200 } as Record<string, number>;
+    const { fetch, urls } = fake((url) => {
+      const s = status[url.split("/").at(-1)!.split("-")[0]!] ?? 404;
+      return { status: s, json: s === 200 ? { project: { id: "np-1" } } : { message: "nope" } };
+    });
+    const neon = createNeonAdapter({ fetch });
+    expect(await neon.exists!({ resourceId: "np-1", layer: "database" }, cred)).toBe(true);
+    expect(urls[0]).toBe("https://console.neon.tech/api/v2/projects/np-1");
+    expect(await neon.exists!({ resourceId: "gone-1", layer: "database" }, cred)).toBe(false);
+    status.denied = 403;
+    await expect(neon.exists!({ resourceId: "denied-1", layer: "database" }, cred)).rejects.toThrow(/403/);
+  });
+});

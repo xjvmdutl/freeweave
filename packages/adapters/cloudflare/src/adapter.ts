@@ -319,6 +319,27 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
         throw e;
       }
     },
+
+    async exists(resource, cred) {
+      if (!cred.accountId) throw new Error("exists() needs the account id from verify().");
+      const id = encodeURIComponent(resource.resourceId);
+      const path =
+        resource.layer === "database"
+          ? `d1/database/${id}`
+          : resource.layer === "storage"
+            ? `r2/buckets/${id}`
+            : resource.layer === "queue"
+              ? `queues/${id}`
+              : `workers/scripts/${id}/settings`; // the script itself comes back as code, not JSON
+      try {
+        await client(cred).get(`/accounts/${cred.accountId}/${path}`);
+        return true;
+      } catch (e) {
+        // 7000 and 7003 ("no route") mean a wrong account id or path, not a deleted resource.
+        if (e instanceof CloudflareApiError && e.status === 404 && !e.details.some((d) => /^700[03]\b/.test(d))) return false;
+        throw e;
+      }
+    },
   };
 }
 
