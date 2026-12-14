@@ -29,6 +29,12 @@ describe.skipIf(!TOKEN)("Cloud Run API contract", () => {
     }
   });
 
+  it("checks its own permissions, read-only, in the shape the CLI prints", async () => {
+    const report = await adapter.preflight!(cred, []);
+    expect(report.provider).toBe(meta.id);
+    for (const g of report.gaps) expect(g.grant, g.permission).toMatch(/^roles\//);
+  });
+
   it("answers 404, not an error, for a service that doesn't exist", async () => {
     const project = (JSON.parse(TOKEN!) as { project_id: string }).project_id;
     const resourceId = `projects/${project}/locations/us-west1/services/freeweave-contract-missing`;

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- One-step provider setup (#124). `freeweave keys add <provider> --setup` prints how to make the token with the right
+  permissions; it runs nothing. For Google Cloud Run it is one gcloud script for Cloud Shell that enables the APIs,
+  creates `freeweave-deployer` and `freeweave-runtime`, grants nine project roles derived from the adapter's own API
+  calls (Service Usage Consumer included, which a first `up` used to fail without) plus Service Account User on those
+  two accounts only, and makes a key. Where the organization blocks keys (`iam.disableServiceAccountKeyCreation`), or
+  with `--keyless`, it lets you impersonate the deployer instead and never lifts the policy. Cloudflare, Backblaze B2
+  and TiDB Cloud get the console page, the exact permissions or role, and what to paste; other adapters point to their
+  page.
+- Permission preflight. `plan --live` and `up` (unless `--offline`) ask each provider, read-only, whether the key may
+  do what the stack needs, and list every missing permission with the exact role to grant and the commands that grant
+  it. `up` stops before creating anything when a deploy permission is missing; a permission only `status` uses is a
+  warning. Cloud Run checks with `testIamPermissions` on the project and its two service accounts, and which APIs are
+  on. Adapters can take part with the optional `setup()` and `preflight()`; the check runs in the CLI, so the planner
+  stays offline.
+- Cloud Run keyless credentials: besides a service-account key, `keys add cloudrun` takes the file
+  `gcloud auth application-default login --impersonate-service-account` writes, or in CI a Workload Identity
+  Federation config (e.g. from `google-github-actions/auth`, OIDC token from a file or URL). Either is exchanged for a
+  one-hour token of the deployer through IAM Credentials. `up` now enables only the APIs that are off, so the deployer
+  needs no Service Usage Admin once the setup script has run, and a 403 names the role that grants the denied
+  permission.
 - Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
   gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
   one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's

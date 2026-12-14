@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { ComplianceError, registerAccount, type ProviderAdapter } from "@freeweave/core";
+import { ComplianceError, registerAccount, type ProviderAdapter, type SetupOptions } from "@freeweave/core";
 import { table } from "./format.js";
 import { promptHidden, readStdin } from "./prompt.js";
 import { envVarFor, resolveToken, type SecretStore } from "./secrets.js";
@@ -18,6 +18,7 @@ export interface KeysDeps {
 
 const USAGE = `Usage:
   freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
+  freeweave keys add <provider> --setup [--project <id>] [--keyless]
   freeweave keys remove <provider>
   freeweave keys list`;
 
@@ -28,7 +29,14 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { account: { type: "string" }, "token-stdin": { type: "boolean" }, keychain: { type: "boolean" } },
+    options: {
+      account: { type: "string" },
+      "token-stdin": { type: "boolean" },
+      keychain: { type: "boolean" },
+      setup: { type: "boolean" },
+      project: { type: "string" },
+      keyless: { type: "boolean" },
+    },
   });
   const [sub, provider] = positionals;
   const state = loadState(deps.cwd);
@@ -53,6 +61,15 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
   if (!adapter) {
     error(`Unknown provider "${provider}". Known: ${deps.adapters.map((a) => a.meta.id).join(", ")}`);
     return 1;
+  }
+
+  if (values.setup) {
+    if (sub !== "add") {
+      error(USAGE);
+      return 1;
+    }
+    printSetup(adapter, { project: values.project, keyless: values.keyless }, log);
+    return 0;
   }
 
   if (sub === "remove") {
@@ -102,6 +119,7 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
       label = identity.label;
     } catch (e) {
       error(`Could not verify the token: ${e instanceof Error ? e.message : String(e)}`);
+      if (adapter.setup) error(`\`freeweave keys add ${provider} --setup\` shows how to make one with the right permissions.`);
       return 1;
     }
   } else {
@@ -133,5 +151,28 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
   }
   saveState(deps.cwd, state);
   log(`Registered ${provider} account ${accountId}${label ? ` (${label})` : ""}${fromEnv ? "" : "; token saved to the OS keychain"}.`);
+  if (adapter.preflight) log("`freeweave plan --live` checks its permissions before `up` (`up` checks them too).");
   return 0;
+}
+
+/** `keys add <provider> --setup`: the steps, and the script to review and run. Prints only; nothing is executed. */
+function printSetup(adapter: ProviderAdapter, options: SetupOptions, log: (s: string) => void): void {
+  const m = adapter.meta;
+  if (!adapter.setup) {
+    log(`${m.displayName}: the token it needs and its permissions are on https://freeweave.dev/adapters/${m.id}. Then: freeweave keys add ${m.id}`);
+    return;
+  }
+  const guide = adapter.setup(options);
+  if (!guide.script) {
+    log(`${m.displayName}: making a token FreeWeave can use\n`);
+    guide.steps.forEach((step, i) => log(`${i + 1}. ${step}`));
+    return;
+  }
+  // With a script, the whole output is one: the steps become comments, so `> setup.sh` saves something to review and run.
+  const [first, ...rest] = guide.script.trimEnd().split("\n");
+  const shebang = first?.startsWith("#!") ? first : undefined;
+  log(shebang ?? "#!/usr/bin/env bash");
+  log(`# ${m.displayName}: making a credential FreeWeave can use. FreeWeave printed this and runs none of it.`);
+  guide.steps.forEach((step, i) => log(`# ${i + 1}. ${step}`));
+  log((shebang ? rest : [first, ...rest]).join("\n"));
 }

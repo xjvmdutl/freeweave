@@ -14,6 +14,12 @@ import { meta } from "./meta.js";
 import { bindingName } from "./deploy.js";
 import { deployQueue, listQueues, removeConsumersOf } from "./queues.js";
 
+/** Token permissions, all on the account: deploys need the Edit ones, `status` the Read ones (Edit includes Read). */
+export const TOKEN_PERMISSIONS = {
+  deploy: ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit"],
+  usage: ["Account Analytics: Read"],
+} as const;
+
 export class AccountSelectionError extends Error {
   constructor(readonly accounts: { id: string; name: string }[]) {
     super(
@@ -114,6 +120,15 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
   return {
     meta,
     implemented: { verify: true, quota: true, deploy: ["frontend", "backend", "database", "storage", "queue"] },
+
+    setup: () => ({
+      steps: [
+        "Open https://dash.cloudflare.com/profile/api-tokens → Create Token → Custom token → Get started.",
+        `Permissions, each under Account: ${[...TOKEN_PERMISSIONS.deploy, ...TOKEN_PERMISSIONS.usage].join(", ")}. Edit includes Read.`,
+        "Account Resources: Include → the one account you deploy to, not All accounts (FreeWeave uses one account per provider). No zone permissions are needed.",
+        "Continue to summary → Create Token. It is shown once: paste it into `freeweave keys add cloudflare` (hidden prompt), or pipe it to `--token-stdin`.",
+      ],
+    }),
 
     /** Valid token + the account it belongs to (GET /accounts). */
     async verify(cred: Credential): Promise<AccountIdentity> {

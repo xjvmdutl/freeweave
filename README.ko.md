@@ -146,6 +146,7 @@ alias freeweave="node $(pwd)/packages/cli/dist/index.js"
 cd examples/cloudflare-edge     # 정적 웹 + Worker + D1 + R2, 전부 Cloudflare 무료 플랜
 freeweave init --accept-tos
 freeweave keys add cloudflare   # 토큰 입력 → 계정 확인 → OS 키체인에 저장
+                                # 어떤 토큰·권한인지 모르면: freeweave keys add <provider> --setup (출력만 함)
 freeweave status                # 실시간 무료 한도 사용량
 freeweave up                    # 계획과 작업 목록을 보여 주고, 확인 후 배포
 freeweave graph --open          # 배포된 스택을 한눈에

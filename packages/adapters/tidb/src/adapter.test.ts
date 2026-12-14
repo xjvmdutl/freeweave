@@ -201,3 +201,12 @@ describe("TiDB Cloud adapter", () => {
     await expect(createTidbAdapter({ fetch: gone.fetch }).destroy({ resourceId: "1000", layer: "database" }, cred)).resolves.toBeUndefined();
   });
 });
+
+describe("tidb setup", () => {
+  it("names the API key page and the role that can create clusters", () => {
+    const steps = createTidbAdapter().setup!({}).steps.join("\n");
+    expect(steps).toMatch(/Organization Settings → API Keys/);
+    expect(steps).toMatch(/Organization Owner, or Project Owner of the default project/);
+    expect(steps).toContain("PUBLIC_KEY:PRIVATE_KEY");
+  });
+});

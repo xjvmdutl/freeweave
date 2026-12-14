@@ -34,6 +34,12 @@ export default adapter;
 - 비밀번호와 접속 문자열은 `outputs`가 아니라 `secrets`에.
 - `exists(resource, cred)`는 선택입니다: 배포한 리소스가 아직 있는지. 서비스가 없다고 답할 때(404)만 `false`를 돌려주고
   그 밖의 오류는 던지세요. `up`은 `false`를 받으면 코드를 다시 배포합니다.
+- `setup(options)`은 선택입니다: `keys add <id> --setup`이 보여 줄 토큰 만드는 법. `{ steps, script? }`를 돌려주고,
+  네트워크를 쓰면 안 됩니다. 없으면 CLI가 어댑터 페이지를 알려 줍니다.
+- `preflight(cred, components)`는 선택입니다: `up`이 무언가 만들기 전에, 키가 `components` 배포와 사용량 읽기에 필요한 일을
+  할 수 있는지 읽기 전용으로 확인합니다. 빠진 권한마다 줘야 할 정확한 역할이나 범위와 `impact`(`"deploy"`면 `up`이 멈추고
+  `"usage"`면 경고), 사용자가 실행할 `fix` 명령을 돌려주세요. 둘 다 `packages/adapters/cloudrun/src/permissions.ts`처럼
+  호출이 쓰는 권한 표 하나에서 뽑으면, 설정이 코드에 필요한 것보다 더 주지 않습니다.
 - 가짜 `fetch`로 테스트하고, `FREEWEAVE_<PROVIDER>_TOKEN`이 있을 때 실제 API로 도는 `contract.test.ts`도 넣으세요.
 
 만들어 줬으면 하는 어댑터는 [`adapter`](https://github.com/xjvmdutl/freeweave/issues?q=is%3Aopen+label%3Aadapter) 라벨 이슈에 있습니다.

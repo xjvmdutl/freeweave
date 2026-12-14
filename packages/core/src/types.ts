@@ -171,6 +171,44 @@ export interface DeployResult {
   secrets: Outputs;
 }
 
+/** Provider-specific scope for `keys add <provider> --setup`. */
+export interface SetupOptions {
+  /** The provider's project, e.g. a Google Cloud project id. Absent: the script works it out. */
+  project?: string;
+  /** Prefer a credential with no long-lived key where the provider has one (e.g. service-account impersonation). */
+  keyless?: boolean;
+}
+
+/** How to create the credential an adapter needs, with the right scopes. Printed, never run by FreeWeave. */
+export interface SetupGuide {
+  /** What to do, in order: console pages, the scopes or roles to pick, the `keys add` command. */
+  steps: string[];
+  /** A shell script that does the provider side in one go (e.g. gcloud in Cloud Shell), for the user to review and run. */
+  script?: string;
+}
+
+/** One permission a credential lacks, and exactly what to grant so it has it. */
+export interface PermissionGap {
+  /** The provider's permission, scope or capability, e.g. "run.services.create". */
+  permission: string;
+  /** The exact role or scope that grants it, e.g. "roles/run.admin". */
+  grant: string;
+  /** What needs it, e.g. "create and update the Cloud Run service". */
+  why: string;
+  /** "deploy": `up` or `down` would fail. "usage": `status` can't read part of the usage. */
+  impact: "deploy" | "usage";
+}
+
+/** What `preflight` found. No gaps = the credential can do everything FreeWeave will ask of it. */
+export interface PreflightReport {
+  provider: string;
+  gaps: PermissionGap[];
+  /** Commands that close every gap (grants, API enables), for the user to run. FreeWeave never runs them. */
+  fix: string[];
+  /** What the check could not tell, e.g. a permission it has no way to test. */
+  notes: string[];
+}
+
 export interface ProviderAdapter {
   meta: AdapterMeta;
   /** Which methods are real. The CLI uses this to explain what works today. */
@@ -191,6 +229,17 @@ export interface ProviderAdapter {
    * false. Optional: without it, `up` trusts its own record.
    */
   exists?(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<boolean>;
+  /**
+   * How to create the credential, for `keys add <id> --setup`. Pure: no network, no secrets. Optional: without it
+   * the CLI points to the adapter's docs page.
+   */
+  setup?(options: SetupOptions): SetupGuide;
+  /**
+   * Read-only check that the credential may do what deploying `components` (the ones placed on this provider) and
+   * reading usage take, before `up` creates anything. Reports each gap with the exact role to grant; throws only
+   * when it can't check at all (network, refused token). Optional.
+   */
+  preflight?(cred: Credential, components: readonly ComponentSpec[]): Promise<PreflightReport>;
 }
 
 /** One past relocation, used by the ping-pong guard. */

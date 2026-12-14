@@ -97,4 +97,34 @@ describe("keys add", () => {
     saveState(cwd, { ...loadState(cwd), tosAcceptedAt: null });
     expect(await run(["add", "cf"])).toBe(1);
   });
+
+  describe("--setup", () => {
+    const withSetup: ProviderAdapter = {
+      ...verifying,
+      setup: (o) => ({ steps: [`make a key for ${o.project ?? "?"}${o.keyless ? " without a key" : ""}`], script: "#!/usr/bin/env bash\nset -e\necho hi" }),
+    };
+    const setup = (args: string[], a: ProviderAdapter = withSetup) =>
+      keysCommand(args, { adapters: [a], store, cwd, env: {}, readToken: async () => "tok-A", log: (s) => out.push(s), error: (s) => out.push(s) });
+
+    it("prints the steps and the script as one script to review, and registers nothing", async () => {
+      saveState(cwd, { ...loadState(cwd), tosAcceptedAt: null });
+      expect(await setup(["add", "cf", "--setup", "--project", "p1", "--keyless"])).toBe(0);
+      expect(out.join("\n")).toBe("#!/usr/bin/env bash\n# CF: making a credential FreeWeave can use. FreeWeave printed this and runs none of it.\n# 1. make a key for p1 without a key\nset -e\necho hi");
+      expect(loadState(cwd).accounts).toEqual({});
+      expect(await store.get("cf")).toBeNull();
+    });
+
+    it("prints numbered steps when there is no script, and the docs page when the adapter has no guide", async () => {
+      expect(await setup(["add", "cf", "--setup"], { ...verifying, setup: () => ({ steps: ["open the console", "copy the token"] }) })).toBe(0);
+      expect(out.slice(1)).toEqual(["1. open the console", "2. copy the token"]);
+      out = [];
+      expect(await setup(["add", "cf", "--setup"], verifying)).toBe(0);
+      expect(out[0]).toContain("https://freeweave.dev/adapters/cf");
+    });
+
+    it("points to --setup when a token can't be verified", async () => {
+      expect(await setup(["add", "cf"], { ...withSetup, verify: async () => Promise.reject(new Error("Invalid token")) })).toBe(1);
+      expect(out.at(-1)).toBe("`freeweave keys add cf --setup` shows how to make one with the right permissions.");
+    });
+  });
 });

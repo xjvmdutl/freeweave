@@ -6,12 +6,13 @@
 | `detect [dir] [--write]` | 리포를 읽고 `stack.yaml` 초안 출력 |
 | `adapters` | 어댑터 목록, 출처, 약관 판정 |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | 토큰 확인 후 키체인에 저장. `--keychain`은 다른 프로젝트에서 이미 저장한 토큰을 이 프로젝트에 등록 |
+| `keys add <provider> --setup [--project <id>] [--keyless]` | 알맞은 권한으로 토큰 만드는 법 출력: 단계, Cloud Run은 `gcloud` 스크립트 하나. 출력만 함 |
 | `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
 | `secrets set <NAME> [--stdin]` | `${env.NAME}` 값을 OS 키체인에 저장 (보이지 않는 입력이나 stdin, 인자로는 절대 안 받음) |
 | `secrets list` / `secrets rm <NAME>` | 이름, 값의 출처, 쓰는 컴포넌트 (값은 안 보여 줌) / 하나 삭제 |
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
-| `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌 |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌. `--live`는 키 권한도 확인 |
 | `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | 만들고 연결. 먼저 물어봄 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
@@ -22,6 +23,25 @@
 | `doctor` | 오래된 약관 검토와 확인 안 된 한도 |
 | `mcp` | Claude Code 등 MCP 클라이언트에 도구 제공 |
 
+## keys add --setup
+
+서비스에서 무엇을 어떤 범위로 만들지와 `keys add` 명령을 출력합니다. 아무것도 실행하지 않고 `init`도 필요 없습니다.
+Cloudflare, Backblaze B2, TiDB Cloud는 콘솔 페이지, 권한이나 역할, 붙여 넣을 값을 알려 줍니다. Google Cloud Run은 bash
+스크립트 하나를 출력합니다(단계는 주석이라 `> setup.sh`로 저장하면 됨). 스크립트는 API를 켜고, `freeweave-deployer`와
+`freeweave-runtime`을 만들고, 어댑터가 부르는 API에 필요한 역할만 주고, 키를 만듭니다. 조직이 키를 막았거나 `--keyless`면
+가장(impersonation)을 설정합니다([키 없이 Google Cloud Run 쓰기](./getting-started#키-없이-google-cloud-run-쓰기)).
+`--project`로 프로젝트를 채우고, 없으면 스크립트가 `gcloud config get-value project`나 `PROJECT=<id>`를 씁니다. 나머지
+어댑터는 어댑터 페이지를 알려 줍니다.
+
+## 권한 사전 검사
+
+`plan --live`와 `up`(`--offline`이 아니면)은 아무것도 만들기 전에, 등록한 키가 스택에 필요한 일을 할 수 있는지 서비스에
+읽기 전용으로 물어봅니다. 빠진 권한마다 줘야 할 정확한 역할과, 전부 주는 명령을 보여 줍니다. 명령은 FreeWeave가 실행하지
+않습니다. 배포에 필요한 권한이 빠지면 `up`은 멈추고, 사용량 읽기 권한만 빠졌거나(`status`가 일부를 못 읽음) 검사 자체를
+할 수 없으면 계속합니다. Cloud Run은 프로젝트와 두 서비스 계정에 `testIamPermissions`를 부르고, 켜진 API도 확인합니다.
+Cloud Scheduler 쓰기 권한은 `schedules`가 있는 백엔드가 있을 때만 확인합니다. 검사는 CLI에 있어서 planner는 오프라인이고
+결정적인 채로 남습니다.
+
 ## detect
 
 `package.json`(2단계 아래까지), wrangler 설정, `next.config`, Prisma·Drizzle 설정, `.env.example`을 읽고 컴포넌트 초안을 만듭니다.
@@ -31,7 +51,8 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 
 ## up
 
-실시간 사용량으로 계획하고(`--offline`이 아니면), 만들거나 다시 배포할 것을 보여 주고, 토큰과 키체인을 확인한 뒤 물어봅니다.
+실시간 사용량으로 계획하고(`--offline`이 아니면), 만들거나 다시 배포할 것을 보여 주고, 토큰, 키 권한([사전 검사](#권한-사전-검사)),
+키체인을 확인한 뒤 물어봅니다.
 처음 실패한 곳에서 멈추고, 그 전에 배포한 것은 기록해 두어 다음 실행이 이어서 합니다. 계획상 다른 곳으로 가야 하는
 컴포넌트는 다시 만들지 않습니다. 그럴 땐 `relocate`를 씁니다.
 

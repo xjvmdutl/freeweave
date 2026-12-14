@@ -67,7 +67,8 @@ describe("cloudrun auth", () => {
   it("explains a token that is not a service-account key", async () => {
     const { fetch } = fake(() => undefined);
     await expect(adapterWith(fetch).verify({ provider: "cloudrun", token: "AIza-not-json" })).rejects.toThrow(/service-account JSON key/);
-    await expect(adapterWith(fetch).verify({ provider: "cloudrun", token: '{"type":"authorized_user"}' })).rejects.toThrow(/not a service-account key/);
+    await expect(adapterWith(fetch).verify({ provider: "cloudrun", token: '{"type":"service_account"}' })).rejects.toThrow(/not a service-account key/);
+    await expect(adapterWith(fetch).verify({ provider: "cloudrun", token: '{"type":"authorized_user"}' })).rejects.toThrow(/impersonate-service-account/);
   });
 
   it("says the key was refused when Google rejects the JWT", async () => {
@@ -141,6 +142,11 @@ function input(overrides: Partial<DeployInput> = {}, spec: Record<string, unknow
 
 const tick: ScheduledCall = { cron: "*/5 * * * *", path: "/internal/scheduled/tick", method: "POST", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "tok" } };
 
+/** batchGet's answer: every API asked for, ENABLED unless listed in `off`. */
+function apiStates(url: string, off: string[]) {
+  return new URL(url).searchParams.getAll("names").map((name) => ({ name, state: off.some((id) => name.endsWith(`/${id}`)) ? "DISABLED" : "ENABLED" }));
+}
+
 interface World {
   serviceExists?: boolean;
   jobs?: string[];
@@ -154,6 +160,7 @@ function world(w: World = {}, fresh = false) {
   let serviceCreated = w.serviceExists ?? false;
   return fake((method, url) => {
     if (url.includes(":batchEnable")) return { json: { name: "operations/acf.1", done: true } };
+    if (url.includes("services:batchGet")) return { json: { services: apiStates(url, fresh ? ["run.googleapis.com"] : []) } };
     if (url.includes("cloudscheduler") && method === "GET") return { json: { jobs: (w.jobs ?? []).map((name) => ({ name })) } };
     if (url.includes("cloudscheduler")) return { json: {} };
     if (url.endsWith("/repositories/freeweave") && method === "GET") return fresh ? undefined : { json: {} };
@@ -207,6 +214,8 @@ describe("cloudrun deploy", () => {
       secrets: {},
     });
 
+    // Only the API that is off is enabled, so a key without Service Usage Admin works once the APIs are on.
+    expect(f.find("POST", ":batchEnable")[0]!.body).toEqual({ serviceIds: ["run.googleapis.com"] });
     const repo = f.find("POST", "repositories?repositoryId=freeweave")[0]!;
     expect(repo.url).toContain("/projects/trudy-prod/locations/us-west1/");
     expect(repo.body).toMatchObject({ format: "DOCKER", cleanupPolicyDryRun: false });
@@ -265,6 +274,7 @@ describe("cloudrun deploy", () => {
     expect(f.find("PATCH", "cloudscheduler").map((c) => c.url)).toEqual([`https://cloudscheduler.googleapis.com/v1/${prefix}1`]);
     expect(f.find("DELETE", "cloudscheduler").map((c) => c.url)).toEqual([`https://cloudscheduler.googleapis.com/v1/${prefix}2`]);
     expect(f.find("POST", "repositories?repositoryId")).toHaveLength(0);
+    expect(f.find("POST", ":batchEnable")).toHaveLength(0);
   });
 
   it("uploads a gzipped tar of the build context without .git and .dockerignore'd paths", async () => {

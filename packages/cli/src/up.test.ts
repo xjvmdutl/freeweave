@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
+import { createStubAdapter, type AdapterMeta, type Layer, type PreflightReport, type ProviderAdapter } from "@freeweave/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BundleStore } from "./secretbundle.js";
 import { MemoryStore, type SecretStore } from "./secrets.js";
@@ -198,5 +198,53 @@ describe("up", () => {
     expect(code).toBe(1);
     expect(out.at(-1)).toMatch(/No token for edge/);
     expect(a.deployed).toEqual([]);
+  });
+
+  describe("permission preflight", () => {
+    const gap = (impact: "deploy" | "usage") => ({ permission: "edge.scripts.write", grant: "role/edge.admin", why: "upload the Worker", impact });
+    const withPreflight = (report: () => Promise<PreflightReport>) => {
+      const a = adapters();
+      const seen: string[][] = [];
+      a.list[1] = {
+        ...a.list[1]!,
+        preflight: async (cred, specs) => {
+          seen.push([cred.token, cred.accountId ?? "", ...specs.map((s) => s.layer)]);
+          return report();
+        },
+      };
+      return { a, seen };
+    };
+
+    it("refuses before creating anything when a deploy permission is missing, naming the role", async () => {
+      const { a, seen } = withPreflight(async () => ({ provider: "edge", gaps: [gap("deploy")], fix: ["grant role/edge.admin"], notes: [] }));
+      expect(await run(["--yes"], a)).toBe(1);
+      expect(a.deployed).toEqual([]);
+      expect(seen).toEqual([["t2", "a2", "backend"]]);
+      const text = out.join("\n");
+      expect(text).toMatch(/✗ edge: 1 permission missing\n\s+edge.scripts.write\s+grant role\/edge.admin\s+— upload the Worker/);
+      expect(text).toContain("    grant role/edge.admin");
+      expect(out.at(-1)).toMatch(/Nothing was deployed: the edge credential is missing the permissions above/);
+      expect(text).not.toContain("t2");
+    });
+
+    it("deploys when only usage reading is missing, or when the check itself fails", async () => {
+      const usage = withPreflight(async () => ({ provider: "edge", gaps: [gap("usage")], fix: [], notes: [] }));
+      expect(await run(["--yes"], usage.a)).toBe(0);
+      expect(out.join("\n")).toMatch(/usage only: deploys work/);
+      out = [];
+      const failing = withPreflight(async () => {
+        throw new Error("network down");
+      });
+      expect(await run(["--yes", "--force"], failing.a)).toBe(0);
+      expect(out.join("\n")).toContain("? edge: couldn't check permissions: network down");
+    });
+
+    it("stays quiet when nothing is missing, and doesn't check with --offline", async () => {
+      const { a, seen } = withPreflight(async () => ({ provider: "edge", gaps: [], fix: [], notes: [] }));
+      expect(await run(["--yes"], a)).toBe(0);
+      expect(out.join("\n")).not.toContain("Permissions");
+      expect(await run(["--yes", "--force", "--offline"], a)).toBe(0);
+      expect(seen).toHaveLength(1);
+    });
   });
 });

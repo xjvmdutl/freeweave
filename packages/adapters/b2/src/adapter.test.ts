@@ -175,3 +175,12 @@ describe("B2 adapter", () => {
     await expect(createB2Adapter({ fetch: f.fetch }).destroy({ resourceId: "bkt1/004key", layer: "storage" }, cred)).resolves.toBeUndefined();
   });
 });
+
+describe("b2 setup", () => {
+  it("asks for an all-bucket read and write key, which has the capabilities verify checks", () => {
+    const steps = createB2Adapter().setup!({}).steps.join("\n");
+    expect(steps).toContain("Bucket(s): All");
+    expect(steps).toContain("Read and Write");
+    for (const c of REQUIRED_CAPABILITIES) expect(steps).toContain(c);
+  });
+});
