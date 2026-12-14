@@ -28,6 +28,12 @@ export default adapter;
 
 - `meta.quotas`: set `layers` for quotas one layer uses, `scope: "resource"` for per-resource caps, `period` for
   resets, and `perComponent` for quotas a component takes just by existing.
+- `meta.freeTier` (optional): what the free plan does to a running component, from the provider's docs. Set
+  `idleStopMinutes` if it scales to zero (with `wakeSeconds` when the provider publishes a wake time, and
+  `appStartOnWake` when the app's own start is part of it), `cpuOnlyDuringRequests` if CPU is throttled between
+  requests, `pausedAfterIdleDays` if it pauses after long idle, and `instance` (vCPU, GiB, `billed: "requests"` or
+  `"uptime"`, and the quota keys its running time counts against) so `plan` can price scheduled wake-ups and
+  `watch` shows those quotas. Quote the sentences you relied on in a comment.
 - `meta.tos`: read the terms and link the clauses in a comment. Until a maintainer reviews them, keep
   `reviewedAt: null`; the CLI then treats the adapter as non-commercial with manual moves only.
 - `verify` must return the provider's real account id: the one-account guard depends on it.
@@ -41,6 +47,12 @@ export default adapter;
   `impact` (`"deploy"` stops `up`, `"usage"` is a warning), plus `fix` commands for the user to run. Derive both from
   one table of the permissions your calls use, as `packages/adapters/cloudrun/src/permissions.ts` does, so the setup
   never grants more than the code needs.
+- `meta.spend` is for a provider that can bill the account (a payment method required or possibly on file, usage
+  past the free tier charged): `{ canCharge: true, guard, manualSteps }`. `up` then refuses to deploy there until the
+  guard is in place ([Spend guards](./spend-guards.md)). Implement the optional `spendGuard(cred)` (read-only:
+  `present`, `missing` or `unknown`, with details and steps) when the provider has an API that shows the guard, and
+  `setupSpendGuard(cred, log)` when it has a documented API to create it. Without them the guard counts as unknown and
+  the user follows `manualSteps`. Leave `meta.spend` out for a plan that can't charge.
 - `domain(resource, hostname, cred)` is optional, for `domain:` in stack.yaml: attach the hostname if it isn't yet and
   return `{ hostname, status: "active" | "pending", records, detail }`, where `records` are the DNS records the user
   must add (empty when the provider manages DNS). It must be idempotent: `up` calls it again to wait for the

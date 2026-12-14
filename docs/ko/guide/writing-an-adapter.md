@@ -28,6 +28,11 @@ export default adapter;
 
 - `meta.quotas`: 한 레이어만 쓰는 쿼터는 `layers`, 리소스별 상한은 `scope: "resource"`, 초기화 주기는 `period`, 존재만으로
   쓰는 쿼터는 `perComponent`.
+- `meta.freeTier`(선택): 무료 플랜이 실행 중인 컴포넌트에 주는 영향을 서비스 문서에서 옮겨 적습니다. 0개로 축소되면
+  `idleStopMinutes`(서비스가 깨어나는 시간을 밝히면 `wakeSeconds`, 앱 자체 시작 시간이 포함되면 `appStartOnWake`), 요청
+  사이에 CPU가 제한되면 `cpuOnlyDuringRequests`, 오래 안 쓰면 일시 정지되면 `pausedAfterIdleDays`, 그리고 `instance`(vCPU,
+  GiB, `billed: "requests"` 또는 `"uptime"`, 실행 시간이 들어가는 쿼터 키)를 적으면 `plan`이 스케줄 호출 비용을 계산하고
+  `watch`가 그 쿼터를 보여 줍니다. 근거 문장은 주석으로 인용하세요.
 - `meta.tos`: 약관을 읽고 근거 조항을 주석으로 링크하세요. 메인테이너가 검토하기 전까지 `reviewedAt: null`로 두면 CLI가
   비상업용·수동 이전 전용으로 취급합니다.
 - `verify`는 서비스의 실제 계정 id를 돌려줘야 합니다. 계정 1개 규칙이 여기에 기댑니다.
@@ -40,6 +45,11 @@ export default adapter;
   할 수 있는지 읽기 전용으로 확인합니다. 빠진 권한마다 줘야 할 정확한 역할이나 범위와 `impact`(`"deploy"`면 `up`이 멈추고
   `"usage"`면 경고), 사용자가 실행할 `fix` 명령을 돌려주세요. 둘 다 `packages/adapters/cloudrun/src/permissions.ts`처럼
   호출이 쓰는 권한 표 하나에서 뽑으면, 설정이 코드에 필요한 것보다 더 주지 않습니다.
+- `meta.spend`는 계정에 과금할 수 있는 서비스(결제 수단이 필수거나 등록돼 있을 수 있고, 무료 등급을 넘으면 청구)를 위한
+  것입니다: `{ canCharge: true, guard, manualSteps }`. 그러면 `up`은 장치가 생기기 전까지 그 서비스에 배포하지 않습니다
+  ([과금 방지 장치](./spend-guards.md)). 서비스에 장치를 보여 주는 API가 있으면 선택 메서드 `spendGuard(cred)`(읽기 전용:
+  `present`, `missing`, `unknown`과 설명·단계)를, 만드는 API가 문서화돼 있으면 `setupSpendGuard(cred, log)`를 구현하세요. 없으면
+  장치는 unknown으로 보고 사용자가 `manualSteps`를 따릅니다. 과금할 수 없는 플랜이면 `meta.spend`를 빼세요.
 - `domain(resource, hostname, cred)`은 선택이며 stack.yaml의 `domain:`에 쓰입니다: 아직 연결되지 않았으면 호스트 이름을
   연결하고 `{ hostname, status: "active" | "pending", records, detail }`을 돌려주세요. `records`는 사용자가 추가해야 할 DNS
   레코드입니다(서비스가 DNS를 직접 관리하면 빈 배열). `up`이 인증서를 기다리며 다시 부르므로 여러 번 불러도 같아야 합니다.

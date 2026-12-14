@@ -56,6 +56,15 @@ export function adapterShapeProblems(a: unknown): string[] {
   ) {
     problems.push("meta.quotas must be a list of { key, unit, period: day|month|none, limit }");
   }
+  if (
+    m.freeTier !== undefined &&
+    (!Array.isArray(m.freeTier) ||
+      m.freeTier.some(
+        (b) => !b || typeof b !== "object" || (b.instance !== undefined && (typeof b.instance?.vcpu !== "number" || typeof b.instance.memoryGiB !== "number" || !b.instance.quotaKeys)),
+      ))
+  ) {
+    problems.push("meta.freeTier must be a list of { layers?, idleStopMinutes?, cpuOnlyDuringRequests?, instance?: { vcpu, memoryGiB, billed, quotaKeys } }");
+  }
   const tos = m.tos;
   if (!tos || typeof tos.url !== "string" || typeof tos.commercialAllowed !== "boolean" || typeof tos.intentClause !== "boolean") {
     problems.push("meta.tos needs url, commercialAllowed and intentClause");

@@ -117,12 +117,14 @@
     "read": [
       "Browser (`roles/browser`): the project's billing account",
       "Monitoring Viewer (`roles/monitoring.viewer`): CPU, memory, requests and egress this month",
-      "Cloud Build Editor, Artifact Registry Administrator, Cloud Scheduler Admin (already granted for deploys): build minutes, image storage, jobs"
+      "Cloud Build Editor, Artifact Registry Administrator, Cloud Scheduler Admin (already granted for deploys): build minutes, image storage, jobs",
+      "Billing Account Viewer (`roles/billing.viewer`) on the billing account and Pub/Sub Viewer: the spend guard (`guard`, `up`, `doctor`)"
     ],
     "deploy": [
       "Project roles: Browser, Service Usage Consumer (`serviceusage.services.use`), Cloud Run Admin, Cloud Build Editor, Logs Writer (builds run as the deployer and log to Cloud Logging only), Artifact Registry Administrator, Storage Admin, Cloud Scheduler Admin",
       "Service Account User on `freeweave-runtime` (the service runs as it; it has no roles) and on the deployer itself (Cloud Build runs as it), not on the whole project",
       "Only until the setup script has run: Service Usage Admin, to enable APIs that are off, and Service Account Creator, to create `freeweave-runtime`. The script does both, so the deployer needs neither",
+      "For `guard setup cloudrun`: Billing Account Costs Manager on the billing account and Pub/Sub Admin (the budget and the `freeweave-billing` topic); with Cloudflare registered, also Project IAM Admin, Service Account Admin, Service Account Key Admin and Service Account User, for the kill switch's own account `freeweave-guard`. The setup script doesn't grant these: run the guard setup once with an owner's credentials, or grant them for it",
       "APIs: `gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com cloudresourcemanager.googleapis.com iamcredentials.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com`"
     ],
     "outputs": {
@@ -140,7 +142,7 @@
         "The service: at most 1 instance, 0 when idle, CPU only during requests (request-based billing), 1 vCPU and 1 GiB, up to 80 concurrent requests, no startup CPU boost, public (`roles/run.invoker` for `allUsers`), running as `freeweave-runtime`, a service account with no roles. The app must listen on port 8080 (`PORT`). 180,000 free vCPU-seconds is about 50 hours of busy instance time a month; a cold start (10–20 s for a JVM) counts too.",
         "Artifact Registry keeps one image per service: the old ones are deleted after each deploy, and a cleanup policy does the same daily. An image over 450 MB is deleted and the deploy refused, since 0.5 GiB is free; use a JRE base image and a multi-stage build.",
         "`schedules:` become Cloud Scheduler jobs that call the service (`method` POST by default, `timeZone` default UTC, no retries). Cloud Scheduler gives each billing account 3 free jobs, paused ones included: more than 3, or more than are left in the project's region, is refused before anything is built. Header values are passed as given (use `${env.NAME}` for a token) and never printed. A call every 5 minutes is about 8,600 requests a month and keeps the instance warm (Cloud Run keeps an idle instance up to 15 minutes), so it costs only the time each call takes.",
-        "`status` reads Cloud Monitoring, Cloud Build and Artifact Registry for the key's project only; other projects on the same billing account share the free tier, so it is marked estimated. Set a budget alert on the billing account: Google bills anything past the free tier, and FreeWeave can't cap it.",
+        "`status` reads Cloud Monitoring, Cloud Build and Artifact Registry for the key's project only; other projects on the same billing account share the free tier, so it is marked estimated. Google bills anything past the free tier, so `up` wants a [spend guard](/guide/spend-guards) first: `freeweave guard setup cloudrun` creates a budget and its Pub/Sub topic, and you subscribe a billing kill switch to it. Billing data lags by hours, so it limits a bill rather than promising 0.",
         "WebSockets keep an instance busy (and billed) for as long as they are open; put realtime features elsewhere (for example a Cloudflare Durable Object)."
       ],
       "ko": [
@@ -149,7 +151,7 @@
         "서비스 설정: 인스턴스 최대 1개, 유휴 시 0개, 요청 처리 중에만 CPU(요청 기반 결제), 1 vCPU·1 GiB, 동시 요청 80개, 시작 CPU 부스트 없음, 공개(`allUsers`에 `roles/run.invoker`), 권한 없는 서비스 계정 `freeweave-runtime`으로 실행. 앱은 8080 포트(`PORT`)에서 listen해야 합니다. 무료 vCPU 180,000초는 한 달에 인스턴스가 바쁜 시간 약 50시간이고, 콜드 스타트(JVM은 10–20초)도 포함됩니다.",
         "Artifact Registry에는 서비스마다 이미지 하나만 남깁니다: 배포가 끝나면 이전 이미지를 지우고, cleanup 정책이 매일 한 번 더 정리합니다. 0.5 GiB까지 무료이므로 450 MB가 넘는 이미지는 지우고 배포를 거부합니다. JRE 베이스 이미지와 멀티 스테이지 빌드를 쓰세요.",
         "`schedules:`는 서비스를 호출하는 Cloud Scheduler 작업이 됩니다(`method` 기본 POST, `timeZone` 기본 UTC, 재시도 없음). Cloud Scheduler는 결제 계정마다 작업 3개(일시정지 포함)가 무료라서, 3개를 넘거나 프로젝트의 해당 리전에 남은 수보다 많으면 빌드 전에 거부합니다. 헤더 값은 그대로 전달되고(토큰은 `${env.NAME}`로) 출력되지 않습니다. 5분마다 호출하면 한 달에 약 8,600번이고, Cloud Run이 유휴 인스턴스를 최대 15분 유지하므로 인스턴스가 계속 따뜻해 호출 시간만큼만 듭니다.",
-        "`status`는 키의 프로젝트만 대상으로 Cloud Monitoring·Cloud Build·Artifact Registry를 읽습니다. 같은 결제 계정의 다른 프로젝트도 무료 등급을 나눠 쓰므로 추정으로 표시합니다. 결제 계정에 예산 알림을 꼭 설정하세요: 무료 등급을 넘은 사용량은 Google이 청구하고 FreeWeave가 막을 수는 없습니다.",
+        "`status`는 키의 프로젝트만 대상으로 Cloud Monitoring·Cloud Build·Artifact Registry를 읽습니다. 같은 결제 계정의 다른 프로젝트도 무료 등급을 나눠 쓰므로 추정으로 표시합니다. 무료 등급을 넘은 사용량은 Google이 청구하므로 `up`은 먼저 [과금 방지 장치](/ko/guide/spend-guards)를 요구합니다: `freeweave guard setup cloudrun`이 예산과 Pub/Sub 토픽을 만들고, 거기에 결제를 끊는 킬 스위치를 직접 구독시킵니다. 결제 데이터가 몇 시간 늦게 오므로 0을 약속하지는 못하고 청구를 줄입니다.",
         "WebSocket은 열려 있는 동안 인스턴스를 바쁜 상태(과금)로 만듭니다. 실시간 기능은 다른 곳(예: Cloudflare Durable Object)에 두세요."
       ]
     }
@@ -305,13 +307,13 @@
         "A `storage` component becomes a private bucket and an application key that can only list, read, write and delete files in it. Use it with any S3 client: `S3_ENDPOINT: ${files.endpoint}`, `S3_REGION: ${files.region}`, `S3_BUCKET: ${files.bucket}`, `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`.",
         "Bucket names are global across B2, so the name gets a random suffix (`shop-files-1a2b3c4d`). The data region is the one chosen when the account was created; `regionHint` can't change it.",
         "`down` deletes the bucket, then its key. B2 only deletes empty buckets (old file versions count), so empty it first, e.g. `b2 rm --recursive --versions b2://<bucket>`; until then the key is kept.",
-        "The first 10 GB stored are free, and egress up to three times what you store. Accounts without a payment method have daily transaction caps that Backblaze doesn't publish (Caps & Alerts in the console shows them). There is no usage API, so `status` can't show B2 usage; the planner uses `expectedSizeGB`. If you add a card, set the caps in Caps & Alerts to $0 so nothing is billed."
+        "The first 10 GB stored are free, and egress up to three times what you store. Accounts without a payment method have daily transaction caps that Backblaze doesn't publish (Caps & Alerts in the console shows them). There is no usage API, so `status` can't show B2 usage; the planner uses `expectedSizeGB`. If you add a card, set the caps in Caps & Alerts to $0 so nothing is billed. There is no API for those caps, so `up` asks you to set them and record it with `freeweave guard confirm b2` ([spend guards](/guide/spend-guards))."
       ],
       "ko": [
         "`storage` 컴포넌트는 비공개 버킷과, 그 버킷의 파일만 나열·읽기·쓰기·삭제할 수 있는 애플리케이션 키가 됩니다. S3 클라이언트에 `S3_ENDPOINT: ${files.endpoint}`, `S3_REGION: ${files.region}`, `S3_BUCKET: ${files.bucket}`, `AWS_ACCESS_KEY_ID: ${files.accessKeyId}`, `AWS_SECRET_ACCESS_KEY: ${files.secretAccessKey}`를 주면 됩니다.",
         "버킷 이름은 B2 전체에서 겹치면 안 되므로 뒤에 무작위 접미사가 붙습니다(`shop-files-1a2b3c4d`). 데이터 리전은 계정을 만들 때 고른 리전이고 `regionHint`로 바꿀 수 없습니다.",
         "`down`은 버킷을 지운 뒤 키를 지웁니다. B2는 빈 버킷만 지우므로(이전 파일 버전도 셈) 먼저 비우세요. 예: `b2 rm --recursive --versions b2://<bucket>`. 그때까지 키는 남겨 둡니다.",
-        "저장 10 GB까지 무료이고, 이그레스는 저장량의 3배까지 무료입니다. 결제 수단이 없는 계정에는 Backblaze가 공개하지 않은 일일 트랜잭션 한도가 있습니다(콘솔의 Caps & Alerts에서 확인). 사용량 API가 없어 `status`는 B2 사용량을 보여 주지 못하고, 계획은 `expectedSizeGB`를 씁니다. 카드를 등록했다면 Caps & Alerts에서 한도를 $0로 두어 과금되지 않게 하세요."
+        "저장 10 GB까지 무료이고, 이그레스는 저장량의 3배까지 무료입니다. 결제 수단이 없는 계정에는 Backblaze가 공개하지 않은 일일 트랜잭션 한도가 있습니다(콘솔의 Caps & Alerts에서 확인). 사용량 API가 없어 `status`는 B2 사용량을 보여 주지 못하고, 계획은 `expectedSizeGB`를 씁니다. 카드를 등록했다면 Caps & Alerts에서 한도를 $0로 두어 과금되지 않게 하세요. 이 한도에는 API가 없으므로 `up`은 직접 설정하고 `freeweave guard confirm b2`로 기록하라고 요구합니다([과금 방지 장치](/ko/guide/spend-guards))."
       ]
     }
   },

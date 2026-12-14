@@ -44,6 +44,8 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-07",
   },
   usageApi: "official",
+  // Free clusters with no connections for 30 days are paused (free-shared-limitations, above).
+  freeTier: [{ layers: ["database"], pausedAfterIdleDays: 30 }],
   sources: {
     limits: ["https://www.mongodb.com/pricing", "https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/"],
     terms: ["https://www.mongodb.com/legal/terms-and-conditions/cloud", "https://www.mongodb.com/legal/acceptable-use-policy"],

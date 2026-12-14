@@ -31,6 +31,13 @@ const T = {
     periods: { day: "daily", month: "monthly", none: "—" },
     scopes: { account: "account", resource: "per resource" },
     perComponent: (n) => ` · each new component takes ${n}`,
+    behaviour: "Free-plan behaviour",
+    idle: (m, w) => `Stops after about ${m} min without traffic; the next request or connection waits${w === undefined ? "" : ` about ${w} s`} for it to wake`,
+    appStart: ", the app's own start time included",
+    cpu: "CPU only while a request is served: startup work and background threads are throttled in between",
+    paused: (d) => `Paused after ${d} days without use, until someone resumes it`,
+    instance: (i) => `An instance is ${i.vcpu} vCPU / ${i.memoryGiB} GiB, billed ${i.billed === "requests" ? "only while starting or serving" : "while running, idle time included"}`,
+    behaviourOut: "`plan` turns these into warnings: see [plan](/guide/commands#plan).",
     terms: "Terms", termsUrl: "Terms", commercial: "Commercial use on the free plan", intent: "Clause against working around limits",
     intentYes: "yes — never moved automatically", reviewed: "Last reviewed", verified: "Limits verified",
     token: "Token", read: "To read usage (`status`, `plan --live`, `watch`)", deploy: "To deploy (`up`, `down`, `relocate`)",
@@ -47,6 +54,13 @@ const T = {
     periods: { day: "매일", month: "매월", none: "—" },
     scopes: { account: "계정 전체", resource: "리소스별" },
     perComponent: (n) => ` · 새 컴포넌트마다 ${n}씩`,
+    behaviour: "무료 플랜 동작",
+    idle: (m, w) => `트래픽 없이 약 ${m}분이 지나면 멈추고, 다음 요청이나 연결은 깨어날 때까지${w === undefined ? "" : ` 약 ${w}초`} 기다림`,
+    appStart: "(앱 자체 시작 시간 포함)",
+    cpu: "요청을 처리하는 동안에만 CPU 할당: 시작 작업과 백그라운드 스레드는 그 사이 제한됨",
+    paused: (d) => `${d}일 동안 쓰지 않으면 누군가 다시 켤 때까지 일시 정지`,
+    instance: (i) => `인스턴스는 ${i.vcpu} vCPU / ${i.memoryGiB} GiB, ${i.billed === "requests" ? "시작·요청 처리 중에만" : "유휴 시간을 포함해 실행 중 내내"} 과금`,
+    behaviourOut: "`plan`이 이를 경고로 보여 줍니다: [plan](/ko/guide/commands#plan) 참고.",
     terms: "약관", termsUrl: "약관", commercial: "무료 플랜 상업적 이용", intent: "한도 우회 금지 조항",
     intentYes: "있음 — 자동 이전 안 함", reviewed: "마지막 검토", verified: "한도 확인",
     token: "토큰", read: "사용량 읽기 (`status`, `plan --live`, `watch`)", deploy: "배포 (`up`, `down`, `relocate`)",
@@ -68,7 +82,19 @@ function page(a, lang) {
     const layers = q.layers ? ` (${q.layers.join(", ")})` : "";
     out.push(`| \`${q.key}\`${layers} | ${fmt(q.limit)} ${q.unit} | ${t.periods[q.period]} | ${t.scopes[q.scope ?? "account"]}${q.perComponent ? t.perComponent(q.perComponent) : ""} |`);
   }
-  out.push("", `${t.verified}: ${m.limitsVerified ? t.checked : t.unchecked}`, "", `## ${t.terms}`, "",
+  out.push("", `${t.verified}: ${m.limitsVerified ? t.checked : t.unchecked}`);
+  if (m.freeTier?.length) {
+    out.push("", `## ${t.behaviour}`, "");
+    for (const b of m.freeTier) {
+      const on = b.layers ? ` (${b.layers.join(", ")})` : "";
+      if (b.idleStopMinutes !== undefined) out.push(`- ${t.idle(b.idleStopMinutes, b.wakeSeconds)}${b.appStartOnWake ? t.appStart : ""}${on}`);
+      if (b.cpuOnlyDuringRequests) out.push(`- ${t.cpu}${on}`);
+      if (b.pausedAfterIdleDays !== undefined) out.push(`- ${t.paused(b.pausedAfterIdleDays)}${on}`);
+      if (b.instance) out.push(`- ${t.instance(b.instance)}${on}`);
+    }
+    out.push("", t.behaviourOut);
+  }
+  out.push("", `## ${t.terms}`, "",
     `- ${t.termsUrl}: <${m.tos.url}>`,
     `- ${t.commercial}: **${m.tos.commercialAllowed ? t.yes : t.no}**`,
     `- ${t.intent}: ${m.tos.intentClause ? t.intentYes : t.unchecked}`,

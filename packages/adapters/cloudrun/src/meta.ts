@@ -31,6 +31,13 @@ import type { AdapterMeta } from "@freeweave/core";
  * hour a day (30 h = 108,000 vCPU-s and GiB-s, `perComponent`), so a second Cloud Run backend on the same billing
  * account doesn't fit. An image is planned at 300 MB of the 512 MiB Artifact Registry allowance.
  *
+ * Free-tier behaviour (`freeTier`, #127), from the same pricing page and Cloud Run's autoscaling docs: with
+ * request-based billing "Cloud Run only charges for the CPU and memory allocated to an instance when" it is starting,
+ * shutting down or processing at least one request, and CPU is only allocated during requests, so startup work and
+ * background threads are throttled in between. With min 0 an instance stops after up to about 15 minutes idle, and
+ * the next request waits for a cold start, the app's own start time included. A Cloud Scheduler call is a request:
+ * it bills its own duration, plus the start when it finds the instance stopped.
+ *
  * Terms reviewed 2026-12-12 (Google Cloud Platform Terms of Service, https://cloud.google.com/terms, last modified
  * 2026-03-24; Service Specific Terms, https://cloud.google.com/terms/service-terms, 2026-04-02):
  * - No clause limits the Free Tier to non-commercial or non-production use. The Service Specific Terms restrict
@@ -43,7 +50,11 @@ import type { AdapterMeta } from "@freeweave/core";
  *   is linked to, not on the project: several projects on one billing account share one free tier and are one
  *   account here; a project on a second billing account is refused.
  * - The Free Trial terms (https://cloud.google.com/terms/free-trial) are a separate $300 credit; FreeWeave
- *   never relies on it.
+ *   never relies on it. *
+ * Spend guard: a billing account is required, so anything past the free tier is billed. `up` wants a budget on the
+ * billing account that publishes to Pub/Sub, with a kill switch subscribed that unlinks billing at 100%
+ * (https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications). Billing data lags by hours,
+ * so this caps the damage; it can't promise exactly 0.
  */
 export const meta: AdapterMeta = {
   id: "cloudrun",
@@ -69,6 +80,23 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-12",
   },
   usageApi: "estimated",
+  freeTier: [
+    {
+      layers: ["backend"],
+      idleStopMinutes: 15,
+      appStartOnWake: true,
+      cpuOnlyDuringRequests: true,
+      instance: { vcpu: 1, memoryGiB: 1, billed: "requests", quotaKeys: { vcpuSeconds: "vcpuSeconds", gibSeconds: "gibSeconds" } },
+    },
+  ],
+  spend: {
+    canCharge: true,
+    guard: "budget + billing kill switch",
+    manualSteps: [
+      "Billing → Budgets & alerts → Create budget: all projects, amount 1 in your currency, alerts from 1%, and \"Connect a Pub/Sub topic to this budget\".",
+      "Subscribe a kill switch to that topic that unlinks billing at 100%: https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications",
+    ],
+  },
   sources: {
     limits: [
       "https://cloud.google.com/run/pricing",

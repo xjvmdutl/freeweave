@@ -43,6 +43,41 @@ export interface TosMeta {
 
 export type UsageApi = "official" | "estimated" | "none";
 
+/**
+ * How a free plan changes the way a component runs, beyond its quotas: it stops when idle, its CPU is throttled
+ * between requests, each wake-up costs compute. Declarative facts from the provider's docs; `plan` turns them into
+ * warnings (`freeTierWarnings`), and `watch` shows the compute quotas named in `instance`.
+ */
+export interface FreeTierBehavior {
+  /** Layers this describes. Omit = every layer the adapter serves. */
+  layers?: Layer[];
+  /** Instances stop after about this many minutes without traffic; the next request waits for a cold start. */
+  idleStopMinutes?: number;
+  /** Seconds the provider says a wake takes, when it publishes a number (Render: up to a minute). */
+  wakeSeconds?: number;
+  /** The app's own start time is part of every cold start (a container or a process, not a serverless database). */
+  appStartOnWake?: boolean;
+  /**
+   * CPU is only allocated while a request is being served: startup work, background threads and in-process
+   * schedulers run throttled between requests.
+   */
+  cpuOnlyDuringRequests?: boolean;
+  /** Paused, not just stopped, after this many days without use; it stays down until someone resumes it. */
+  pausedAfterIdleDays?: number;
+  /** One instance as FreeWeave deploys it, and the quotas its running time counts against. */
+  instance?: {
+    vcpu: number;
+    memoryGiB: number;
+    /**
+     * "requests": billed only while starting or serving (Cloud Run, request-based billing).
+     * "uptime": billed while running, idle time included, until it stops (Render's instance hours).
+     */
+    billed: "requests" | "uptime";
+    /** Quota keys (in `quotas`) the running time counts against. */
+    quotaKeys: { vcpuSeconds?: string; gibSeconds?: string; instanceHours?: string };
+  };
+}
+
 export interface AdapterMeta {
   id: string;
   displayName: string;
@@ -73,8 +108,53 @@ export interface AdapterMeta {
   limitsVerified: boolean;
   tos: TosMeta;
   usageApi: UsageApi;
+  /** Side effects of the free plan on a running component (cold starts, throttled CPU), per layer. */
+  freeTier?: FreeTierBehavior[];
   /** Pages the limits and terms were read from; a monthly job reports when they change. */
   sources?: { limits: string[]; terms: string[] };
+  /**
+   * Whether the account can be billed, and the guard that keeps it from being billed. Omit for a plan that
+   * can't charge (no payment method, or usage past the limit is refused instead of billed).
+   */
+  spend?: SpendMeta;
+}
+
+/** A provider that can bill the account, and the guard `up` wants in place first (docs/guide/spend-guards.md). */
+export interface SpendMeta {
+  /**
+   * true: a payment method is required or may be on file, and usage past the free tier is billed. `up` refuses
+   * to deploy to such a provider until its spend guard is in place (or the user says otherwise, by name).
+   */
+  canCharge: boolean;
+  /** The guard in a few words, e.g. "budget + billing kill switch". */
+  guard: string;
+  /** Exact steps to set the guard up by hand, for a provider with no API to create or check it. */
+  manualSteps?: string[];
+}
+
+/**
+ * present: the guard is in place. missing: the provider says it isn't. unknown: it couldn't be checked
+ * (no permission, no API), so only the user can say.
+ */
+export type SpendGuardState = "present" | "missing" | "unknown";
+
+/** What the CLI can lend `setupSpendGuard` beyond the provider's own API. */
+export interface SpendGuardExtras {
+  /**
+   * Deploy a kill switch somewhere outside the guarded provider (FreeWeave: a Worker on the registered Cloudflare
+   * account) and return its https URL. Keys of `env` in `secretKeys` are secrets: never log them.
+   */
+  deployKillSwitch?(env: Record<string, string>, secretKeys: string[]): Promise<string>;
+}
+
+export interface SpendGuardStatus {
+  status: SpendGuardState;
+  /** What was found, one line each. Never secrets. */
+  details: string[];
+  /** Spend risks that don't make the guard missing, e.g. a service scaled past the free shape. */
+  warnings?: string[];
+  /** When not present: exact steps to put it in place, one per line. */
+  steps?: string[];
 }
 
 export interface AccountIdentity {
@@ -266,6 +346,16 @@ export interface ProviderAdapter {
    * when it can't check at all (network, refused token). Optional.
    */
   preflight?(cred: Credential, components: readonly ComponentSpec[]): Promise<PreflightReport>;
+  /**
+   * Is the spend guard (`meta.spend`) in place on the account? Read-only; never creates anything. Optional:
+   * without it, the guard counts as unknown and the CLI prints `meta.spend.manualSteps`.
+   */
+  spendGuard?(cred: Credential): Promise<SpendGuardStatus>;
+  /**
+   * Create what the provider's documented API allows of the guard, leave what exists as it is, then return
+   * its status (with steps for whatever is left to do by hand). Only `freeweave guard setup` calls it.
+   */
+  setupSpendGuard?(cred: Credential, log: (message: string) => void, extras?: SpendGuardExtras): Promise<SpendGuardStatus>;
   /**
    * Attach `hostname` to a resource deploy() created, if it isn't yet, and say where it stands: the DNS records
    * the user must add and whether the certificate is issued. Idempotent: `up` calls it again to poll until the

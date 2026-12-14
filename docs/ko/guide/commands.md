@@ -12,16 +12,19 @@
 | `secrets list` / `secrets rm <NAME>` | 이름, 값의 출처, 쓰는 컴포넌트 (값은 안 보여 줌) / 하나 삭제 |
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
-| `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌. `--live`는 키 권한도 확인 |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유, 무료 플랜이 동작에 주는 영향(콜드 스타트, CPU 제한, 스케줄 호출 비용). 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌. `--live`는 키 권한도 확인 |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `guard [provider …]` | 과금할 수 있는 서비스마다 [과금 방지 장치](./spend-guards.md)가 있는지. 하나라도 없으면 1로 끝남 |
+| `guard setup <provider> [--yes]` | 서비스 API로 만들 수 있는 장치를 만들고(Cloud Run: 예산 + Pub/Sub 토픽, Cloudflare를 등록했으면 킬 스위치까지) 나머지 단계를 출력 |
+| `guard confirm <provider>` | FreeWeave가 확인할 수 없는 장치(B2 Caps & Alerts)를 직접 만들었다고 기록 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
 | `dashboard [--port 8081] [-f file]` | `stack.yaml`의 컴포넌트를 추가·연결·수정하고, 배치와 사용량을 보고, `up`을 실행하는 로컬 페이지(127.0.0.1 전용) |
-| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림 |
+| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림, 무료 한도 대비 컴퓨팅 시간(Cloud Run vCPU-s / GiB-s) 표시 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
 | `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
-| `doctor` | 오래된 약관 검토와 확인 안 된 한도 |
+| `doctor` | 오래된 약관 검토, 확인 안 된 한도, 없는 과금 방지 장치 |
 | `mcp` | Claude Code 등 MCP 클라이언트에 도구 제공 |
 
 ## keys add --setup
@@ -50,6 +53,28 @@ Cloud Scheduler 쓰기 권한은 `schedules`가 있는 백엔드가 있을 때�
 R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가져와서 코드가 이미 읽는 이름을 씁니다. 정적 배포로는 안 되는 것
 (`output: "export"`가 없는 Next.js)은 맨 위에 `NOTE`로 적습니다.
 
+## plan
+
+`plan`은 배치 표 아래에, 무료 플랜이 실행 중인 컴포넌트에 주는 영향을 컴포넌트마다 적습니다. 어댑터가 meta에 선언한 사실
+(`freeTier`)과 `stack.yaml`만으로 계산합니다. 아무것도 호출하지 않으므로 언제 돌려도 같은 답이 나옵니다.
+
+```text
+Free-tier side effects
+  api on cloudrun
+    ~ scales to zero: after about 15 min without requests it stops, and the next request waits for a cold start, the app's own start time included (~66 s, expectedStartSeconds).
+    ~ CPU is only allocated while a request is served: startup runners (CommandLineRunner, init scripts), background threads and in-process schedulers (@Scheduled, node-cron) crawl or stop between requests, so a readiness check that waits on them can stay down while liveness is up.
+    ~ schedules wake it about 8,760 times a month: ≈ 8,760 vCPU-s (4.9% of the 180,000 free) and 8,760 GiB-s (2.4% of the 360,000 free), before any real traffic; calls come within 15 min of each other, so it stays warm.
+  db on neon
+    ~ scales to zero: after about 5 min without connections it stops, and the next connection waits while it wakes, so keep connect timeouts and retries generous.
+  Assumed: a scheduled call runs 1 s (set schedules[].expectedSeconds); Google Cloud Run instance: 1 vCPU, 1 GiB, billed only while starting or serving; cron runs counted over a year in UTC, averaged to a month of 30.4 days.
+```
+
+지금은 Cloud Run(약 15분 유휴 후 종료, 요청 중에만 CPU), Render(15분 후 중지, 깨어나는 데 약 1분), Neon(5분 후 일시 중지),
+MongoDB Atlas(30일 동안 연결이 없으면 일시 정지)를 다룹니다. 스케줄 호출 비용은 `schedules`의 cron이 1년 동안 몇 번 도는지 세어,
+호출 한 번의 실행 시간과 인스턴스 크기를 곱한 값입니다. 직전 호출 뒤 유휴 시간보다 늦게 오는 호출은 앱 시작 시간까지 냅니다.
+스케줄의 `expectedSeconds`와 백엔드의 `expectedStartSeconds`로 실제 값을 줄 수 있고([stack.yaml](./stack-yaml.md)), 기본값에
+기댄 숫자는 모두 "Assumed"에 적습니다. 이 경고는 배치를 바꾸지 않습니다.
+
 ## up
 
 실시간 사용량으로 계획하고(`--offline`이 아니면), 만들거나 다시 배포할 것을 보여 주고, 토큰, 키 권한([사전 검사](#권한-사전-검사)),
@@ -72,6 +97,9 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 아직 대기 중인 도메인은 오류가 아닙니다. 나중에 `up`을 다시 실행하면 확인하며, 바뀌지 않은 것은 다시 배포하지 않습니다.
 서비스가 도메인 연결을 거부하면 `up`은 1로 끝납니다.
 
+과금할 수 있는 서비스(Cloud Run, B2)에는 [과금 방지 장치](./spend-guards.md)가 있거나 `guard confirm`으로 확인하기 전까지 아무것도
+배포하지 않습니다. `--offline`에서도 확인합니다. `--allow-unguarded <provider>`를 주면 그래도 배포합니다.
+
 ## down
 
 의존하는 쪽부터 지웁니다. DB·버킷·큐·observability 스택은 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
@@ -91,6 +119,16 @@ R2 버킷은 비어 있어야 지워집니다.
 
 측정값은 `.freeweave/usage.jsonl`에 35일 동안 남깁니다. 쿼터가 `policy.warnAt`을 넘거나, 한도에 닿거나, 초기화 전에 바닥날 추세면
 알립니다. 같은 알림은 6시간 동안 다시 보내지 않습니다. `relocate`를 제안하지만 직접 옮기지는 않습니다.
+
+컴퓨팅 시간에 무료 한도가 있는 서비스는 측정할 때마다 `compute` 줄도 출력합니다. 이번 달 누적값과 이 속도면 월말에 얼마가
+될지를 보여 줍니다.
+
+```text
+  compute · Google Cloud Run: 54,000 / 180,000 vCPU-s (30%, on pace for 167,400 this month) · 54,000 / 360,000 GiB-s (15%, on pace for 167,400 this month) · estimated
+```
+
+Cloud Run 값은 Cloud Monitoring(과금되는 인스턴스 시간 × 1 vCPU, 1 GiB)에서 읽습니다. Monitoring은 키의 프로젝트만 세지만
+무료 한도는 결제 계정의 모든 프로젝트가 함께 쓰므로 `estimated`로 표시합니다.
 
 스택에 `up`으로 배포한 `observability` 컴포넌트가 있으면, 측정값을 OTLP 게이지로 거기에도 보냅니다. 그래서 무료 한도를 앱의
 지표와 함께 Grafana에서 보고 알림도 걸 수 있습니다: `freeweave_quota_used`, `freeweave_quota_limit`,
