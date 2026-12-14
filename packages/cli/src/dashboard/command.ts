@@ -102,6 +102,10 @@ export async function dashboardCommand(args: string[], deps: DashboardCommandDep
     error(`--port must be a port number (got "${values.port}")`);
     return 1;
   }
+  if (deps.store.ephemeral) {
+    error("The dashboard edits this machine's keychain, so it doesn't run from FREEWEAVE_SECRETS. Unset it, or run `freeweave secrets import` first.");
+    return 1;
+  }
   if (!existsSync(resolve(deps.cwd, values.file!))) {
     error(`${values.file} not found. Run \`freeweave init\` first, or point at one with -f.`);
     return 1;

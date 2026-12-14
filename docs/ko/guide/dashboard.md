@@ -7,7 +7,7 @@ freeweave dashboard --port 9000 -f infra/stack.yaml
 
 `freeweave graph`는 그림을 만듭니다. `freeweave dashboard`는 내 컴퓨터에서 페이지를 띄워, 그 페이지에서 스택을
 바꿀 수 있게 합니다. 블록을 추가하고, 연결하고, 설정을 고치고, 각 블록이 어디로 가는지와 이유를 보고, 배포합니다.
-토큰은 CLI와 똑같이 키체인에 있는 것(`freeweave keys add`)을 씁니다.
+토큰은 CLI와 똑같이 키체인에 있는 것(`freeweave keys add`)을 씁니다. 그래서 `FREEWEAVE_SECRETS`로는 실행되지 않습니다.
 
 **기준은 여전히 `stack.yaml`입니다.** 페이지는 이 파일을 읽고 쓰기 때문에, 페이지에서 한 일과 CLI나 편집기에서 한 일은
 언제나 같습니다. 모든 수정은 쓰기 전에 `plan`·`up`과 같은 스키마 검사(모르는 필드, 잘못된 값, 없는 컴포넌트 참조,

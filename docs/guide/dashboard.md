@@ -7,7 +7,7 @@ freeweave dashboard --port 9000 -f infra/stack.yaml
 
 `freeweave graph` writes a picture. `freeweave dashboard` serves a page on your own machine where you can change the
 stack: add blocks, wire them, edit their settings, see where each one would go and why, and deploy. It uses the
-tokens already in your keychain (`freeweave keys add`), like the CLI does.
+tokens already in your keychain (`freeweave keys add`), like the CLI does, so it doesn't run from `FREEWEAVE_SECRETS`.
 
 **`stack.yaml` stays the source of truth.** The page reads it and writes it, so what you do in the page and what you
 do in the CLI or an editor are always the same thing. Every edit goes through the same schema check as `plan` and

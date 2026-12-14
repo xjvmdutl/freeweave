@@ -286,7 +286,7 @@ async function main(argv: string[]): Promise<number> {
       return graphCommand(rest, { adapters, store: await store(), cwd });
 
     case "dashboard":
-      return dashboardCommand(rest, { adapters, store: new KeychainStore(), cwd });
+      return dashboardCommand(rest, { adapters, store: await store(), cwd });
 
     case "mesh":
       return meshCommand(rest, { store: await store(), cwd });

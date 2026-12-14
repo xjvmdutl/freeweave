@@ -9,7 +9,7 @@ import { secretKey } from "../up.js";
 import { userSecretKey } from "../userenv.js";
 import { createDashboard, sameToken, type Dashboard, type DashboardResponse, type DeployEvent } from "./api.js";
 import { PROVIDER_OUTPUTS } from "./catalog.js";
-import { dashboardServer, listen } from "./command.js";
+import { dashboardCommand, dashboardServer, listen } from "./command.js";
 
 const PORT = 8081;
 const TOKEN = "test-token-0123456789";
@@ -419,5 +419,15 @@ describe("output catalogue", () => {
     const extras = JSON.parse(readFileSync(new URL("../../../../docs/scripts/adapter-extras.json", import.meta.url), "utf8")) as Record<string, { outputs?: unknown }>;
     const documented = Object.fromEntries(Object.entries(extras).filter(([, x]) => x.outputs).map(([id, x]) => [id, x.outputs]));
     expect(PROVIDER_OUTPUTS).toEqual(documented);
+  });
+});
+
+describe("dashboardCommand", () => {
+  it("refuses to run from FREEWEAVE_SECRETS, whose changes wouldn't be kept", async () => {
+    const store = Object.assign(new MemoryStore(), { ephemeral: true });
+    const errors: string[] = [];
+    const code = await dashboardCommand([], { adapters: [], store, cwd: mkdtempSync(join(tmpdir(), "fw-dash-")), error: (m: string) => errors.push(m) });
+    expect(code).toBe(1);
+    expect(errors.join("\n")).toContain("FREEWEAVE_SECRETS");
   });
 });
