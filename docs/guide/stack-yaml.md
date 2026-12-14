@@ -52,8 +52,8 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 
 | Layer | Fields |
 | --- | --- |
-| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `durableObjects` (Cloudflare Durable Object classes the Worker exports, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
+| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `domain` (a custom domain, see below), `framework` (informational) |
+| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `durableObjects` (Cloudflare Durable Object classes the Worker exports, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below), `domain` (a custom domain, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
 | `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
@@ -158,6 +158,32 @@ chat:
   whole time a socket is open. FreeWeave doesn't read Durable Object usage from Cloudflare yet; set `expectedUsage`
   (`doRequests`, `doDurationGBs`, `doRowsRead`, `doRowsWritten`, `doStorageGB`) so `plan` counts it.
 
+## Scheduled jobs with `schedules`
+
+A backend that scales to zero stops its in-process timers (Spring's `@Scheduled`, node-cron): nothing runs while no
+request comes in. Move each job behind an HTTP endpoint and let the provider call it on a cron:
+
+```yaml
+api:
+  layer: backend
+  runtime: docker
+  path: ./backend
+  schedules:
+    - cron: "*/5 * * * *"              # five-field Unix cron
+      path: /internal/scheduled/tick
+      timeZone: Asia/Seoul             # default Etc/UTC
+      method: POST                     # default POST; or GET
+      headers:
+        X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+```
+
+- The endpoint is public like the rest of the backend: check a shared secret header, as above. Header values may use
+  `${env.NAME}` (passed as a secret, never printed), not other components' outputs.
+- Only providers with a scheduler take a backend with `schedules`; today that is
+  [Google Cloud Run](/adapters/cloudrun) (Cloud Scheduler: 3 free jobs per billing account, so at most 3 calls, and
+  `plan` counts them as `scheduledJobs`).
+- A call can arrive twice or not at all if the service is redeploying: make the job idempotent.
+
 ## Logs, metrics and traces with `observability`
 
 An `observability` component is an OTLP endpoint the other components send their telemetry to. Today only Grafana
@@ -206,8 +232,47 @@ The path is forwarded unchanged with the method, headers, body and cookies; the 
 comes back as is. Call the API with relative URLs (`fetch("/api/me")`), and the backend needs no CORS for the
 frontend. Cloudflare runs it in the frontend's Worker, Vercel as rewrites in a generated `vercel.json`, Netlify as rewrites in a generated `_redirects`.
 
-The backend then shouldn't reference `${web.url}` (that would be a cycle); write the frontend's URL as a literal if it
-still needs one, for links in emails, say.
+The backend then shouldn't reference `${web.url}` (that would be a cycle); give the frontend a `domain` and reference
+`${web.domainUrl}`, or write its URL as a literal, if it still needs one, for links in emails, say.
+
+## Custom domains
+
+`domain` puts a frontend or a backend on a hostname you own:
+
+```yaml
+web:
+  layer: frontend
+  dist: ./web/dist
+  domain: app.example.com
+  env:
+    API_BASE_URL: ${api.domainUrl}
+    SHARE_BASE_URL: ${web.domainUrl}
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  domain: api.example.com
+  env:
+    CORS_ORIGINS: ${web.domainUrl},http://localhost:5173
+```
+
+- After deploying the component, `up` attaches the domain at its provider, prints the DNS records to add at your DNS
+  host, and checks every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10).
+  If it isn't ready by then, add the records and run `up` again later: it checks the domain again and redeploys
+  nothing that hasn't changed.
+- The component gets a `domainUrl` output, `https://<domain>`. `url` stays the provider's own address (e.g.
+  `*.workers.dev`), which keeps working, so wire whichever you want the other components to use.
+- A frontend's `${web.domainUrl}` is known from stack.yaml, so it doesn't wait for the frontend to deploy. That is how
+  the frontend's origin is listed once: the frontend references the backend (`${api.domainUrl}`) and the backend lists
+  the frontend for CORS (`${web.domainUrl}`) without a dependency cycle. `${web.url}` would make one. A backend's
+  `domainUrl` is a normal output: what references it deploys after it.
+- Only providers that can attach a domain take a component with `domain`: Cloudflare (frontends and backends; the
+  domain's zone must be on the same Cloudflare account, and Cloudflare adds the DNS record itself), Vercel (frontends)
+  and Render (backends). The planner rejects the others with "no custom domains". A component with a domain is never
+  moved by `autoRelocate`, since its DNS records point at its provider. After a manual `relocate`, `up` attaches the
+  domain on the new provider and prints the new records.
+- Removing `domain` from stack.yaml doesn't detach it at the provider; do that in its dashboard. `down` deletes the
+  resource and, on Cloudflare, detaches its domains first.
 
 ## Your own secrets with `${env.NAME}`
 

@@ -8,6 +8,7 @@ import {
 } from "@freeweave/core";
 import { CloudflareApiError, CloudflareClient, type FetchLike } from "./api.js";
 import { deployD1, deployR2, deployWorker } from "./deploy.js";
+import { detachWorkerDomains, workerDomain } from "./domains.js";
 import { deployFrontend } from "./frontend.js";
 import { deleteHyperdrive, listHyperdrives } from "./hyperdrive.js";
 import { meta } from "./meta.js";
@@ -303,6 +304,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
               throw e;
             });
           }
+          await detachWorkerDomains(api, cred.accountId, resource.resourceId);
           // A Worker with Durable Objects can only be deleted with force, which deletes its classes and their data too.
           const hasClasses =
             resource.layer === "backend" &&
@@ -326,6 +328,13 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
         }
         throw e;
       }
+    },
+
+    /** A Workers Custom Domain on the Worker (frontend or backend); its zone must be on this account. */
+    async domain(resource, hostname, cred) {
+      if (!cred.accountId) throw new Error("domain() needs the account id from verify().");
+      if (resource.layer !== "frontend" && resource.layer !== "backend") throw new Error(`Cloudflare can't attach a domain to a ${resource.layer}`);
+      return workerDomain(client(cred), cred.accountId, resource.resourceId, hostname);
     },
 
     async exists(resource, cred) {

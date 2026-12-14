@@ -11,6 +11,34 @@
   The Workers Free limits (100,000 requests, 13,000 GB-s, 5M rows read and 100,000 written a day, 5 GB stored; an
   incoming WebSocket message counts as 1/20 of a request) are new quotas `doRequests`, `doDurationGBs`, `doRowsRead`,
   `doRowsWritten` and `doStorageGB`. Their usage isn't read from Cloudflare yet, so set `expectedUsage`.
+- Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
+  gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
+  one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's
+  free tier is priced, egress is free (1 GiB a month, North America only) and Cloud Storage is free. Old images are
+  deleted after each deploy to stay under Artifact Registry's free 0.5 GiB, and an image over 450 MB is refused. The
+  token is a service-account JSON key, exchanged for an access token with a signed JWT (no Google SDK); `verify`
+  returns the billing account, since the free tier is counted per billing account. `status` reads this month's
+  vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud
+  Scheduler jobs. Terms reviewed: commercial use allowed, a clause against avoiding fees or limits (§3.3(d)(iii)).
+- Backends take `schedules`: HTTP calls on a cron (`cron`, `path`, `method`, `timeZone`, `headers` with
+  `${env.NAME}`), for jobs that ran in-process and stop when the backend scales to zero. On Cloud Run they become
+  Cloud Scheduler jobs (3 free per billing account; more is refused before anything is built). The planner only
+  places a backend with `schedules` on a provider that declares a `scheduledJobs` quota, and counts them against it.
+- `freeweave secrets export / import` move a project's secrets between machines, and `FREEWEAVE_SECRETS` deploys from
+  CI with no laptop (#126). The bundle holds provider tokens (`--no-tokens` leaves them out), user secrets, deploy
+  outputs, the master key and `state.json`, encrypted with a passphrase (scrypt + AES-256-GCM). `export` never prints it
+  to a terminal. Without a keychain, `up` redeploys code but refuses to create a database, bucket or queue, and
+  `relocate` refuses. `secrets list` also shows deploy outputs, the master key, and which values would sign users out
+  if made anew. The guide has a GitHub Actions workflow.
+- Custom domains (#125). `domain: api.example.com` on a frontend or backend in `stack.yaml`: after deploying it, `up`
+  attaches the domain at the provider, prints the exact DNS records to add, and checks until the certificate is issued,
+  for up to `--domain-wait` minutes (default 10); a domain still pending is checked again by the next `up`, which
+  redeploys nothing unchanged. The component gets a `domainUrl` output (`https://<domain>`); `url` stays the provider's
+  address. A frontend's `${web.domainUrl}` is known from `stack.yaml`, so a backend can list it for CORS while the
+  frontend references the backend, without a dependency cycle: the frontend's origin is written once. Cloudflare
+  (Workers Custom Domains, frontends and backends, zone on the same account), Vercel (project domains, frontends) and
+  Render (backends) can attach domains; the planner keeps a component with a domain off other providers, and
+  `autoRelocate` never moves one. Adapters take part with the optional `domain()` and `meta.customDomains`.
 - `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
   the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
   code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and

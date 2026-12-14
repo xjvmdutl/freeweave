@@ -155,6 +155,75 @@ describe("apply", () => {
     expect(missing.results[0]!.detail).toMatch(/JWT_SECRET is not set/);
   });
 
+  it("resolves ${env.NAME} in schedule headers and passes the schedules to the adapter", async () => {
+    const edge = fakeAdapter("edge", ["backend"], ["backend"]);
+    edge.meta.quotas = [{ key: "scheduledJobs", unit: "jobs", period: "none", limit: 3 }];
+    const scheduled = stackSchema.parse({
+      project: "p",
+      usage: "personal",
+      components: {
+        api: {
+          layer: "backend",
+          runtime: "node-edge",
+          schedules: [{ cron: "*/5 * * * *", path: "/internal/tick", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "${env.SCHEDULER_SECRET}" } }],
+        },
+      },
+    });
+    const { placements } = plan({ stack: scheduled, adapters: [edge.meta], registered: new Set(["edge"]) });
+    const { ok } = await apply({
+      stack: scheduled,
+      placements,
+      adapters: [edge],
+      credentialFor: (p: string) => ({ provider: p, token: "t" }),
+      existing: {},
+      loadSecrets: async () => ({}),
+      onDeployed: async () => {},
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: () => {},
+      userEnv: { SCHEDULER_SECRET: "tok" },
+    });
+    expect(ok).toBe(true);
+    expect(edge.inputs[0]!.schedules).toEqual([
+      { cron: "*/5 * * * *", path: "/internal/tick", method: "POST", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "tok" } },
+    ]);
+  });
+
+  it("adds domainUrl to a component with a domain and wires a frontend's domain into the backend before it deploys", async () => {
+    const withDomains = stackSchema.parse({
+      project: "p",
+      usage: "personal",
+      components: {
+        web: { layer: "frontend", domain: "app.example.com", env: { API: "${api.domainUrl}" } },
+        api: { layer: "backend", runtime: "node-edge", domain: "api.example.com", env: { CORS_ORIGINS: "${web.domainUrl}" } },
+      },
+    });
+    const host = fakeAdapter("edge", ["frontend", "backend"], ["frontend", "backend"]);
+    host.meta.customDomains = ["frontend", "backend"];
+    const { placements } = plan({ stack: withDomains, adapters: [host.meta], registered: new Set(["edge"]) });
+    const saved: Record<string, ResourceRecord> = {};
+    const { ok, results } = await apply({
+      stack: withDomains,
+      placements,
+      adapters: [host],
+      credentialFor: (p) => ({ provider: p, token: "t", accountId: "acc" }),
+      existing: {},
+      loadSecrets: async () => ({}),
+      onDeployed: async (c, record) => {
+        saved[c] = record;
+      },
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: () => {},
+    });
+    expect(ok).toBe(true);
+    expect(results.map((r) => r.component)).toEqual(["api", "web"]);
+    expect(host.inputs.map((i) => i.env)).toEqual([{ CORS_ORIGINS: "https://app.example.com" }, { API: "https://api.example.com" }]);
+    expect(saved.api!.outputs).toEqual({ url: "https://p-api.example", domainUrl: "https://api.example.com" });
+  });
+
   it("in report mode, gives mesh keys only to a frontend whose proxy can sign; in enforce, to any so its adapter refuses", async () => {
     const meshProxyFor = async (provider: string, mode: "report" | "enforce") => {
       const meshed = stackSchema.parse({

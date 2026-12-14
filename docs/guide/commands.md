@@ -9,9 +9,10 @@
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
 | `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
+| `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | One passphrase-encrypted bundle of the project's tokens, secrets, outputs, master key and state, for another machine or CI (`FREEWEAVE_SECRETS`) |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | Create and wire everything; asks first |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]` | Create and wire everything; asks first |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
@@ -45,6 +46,11 @@ queue stops `up` before it touches anything, because a new one would be empty: r
 or accept the loss with `--recreate <component>`. Only a clear "not found", for the account the resource was deployed
 on, counts as deleted; a missing permission or a network error doesn't. `--recreate` refuses anything that still
 exists or that couldn't be checked.
+
+After deploying, `up` attaches each component's [`domain`](./stack-yaml.md#custom-domains), prints the DNS records to
+add, and checks again every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10;
+`0` checks once). A domain still pending isn't an error: run `up` again later to check it, which redeploys nothing
+unchanged. A domain the provider refuses makes `up` exit with 1.
 
 ## down
 

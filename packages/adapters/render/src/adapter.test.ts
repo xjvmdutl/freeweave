@@ -61,7 +61,7 @@ describe("render deploy", () => {
     ({
       project: "taro",
       component: "api",
-      spec: { layer: "backend", runtime: "docker", repo: "https://github.com/me/app", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], env: {}, ...spec },
+      spec: { layer: "backend", runtime: "docker", repo: "https://github.com/me/app", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], schedules: [], env: {}, ...spec },
       resourceName: "taro-api",
       env: { JWT_SECRET: "s", DATABASE_URL: "postgres://u:p@h/db" },
       secretEnvKeys: ["DATABASE_URL"],
@@ -245,7 +245,7 @@ describe("nodeCommands", () => {
     ({
       project: "taro",
       component: "api",
-      spec: { layer: "backend", runtime: "node", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], env: {}, ...spec },
+      spec: { layer: "backend", runtime: "node", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], schedules: [], env: {}, ...spec },
       resourceName: "taro-api",
       env: {},
       secretEnvKeys: [],
@@ -322,6 +322,50 @@ describe("render exists", () => {
     expect(await render.exists!({ resourceId: "srv-gone", layer: "backend" }, cred)).toBe(false);
     await expect(render.exists!({ resourceId: "srv-denied", layer: "backend" }, cred)).rejects.toThrow(/401/);
     expect(calls).toEqual(["GET /services/srv-1", "GET /services/srv-gone", "GET /services/srv-denied"]);
+  });
+});
+
+describe("render custom domains", () => {
+  const service = { resourceId: "srv-1", layer: "backend" as const, outputs: { url: "https://p-api.onrender.com" } };
+  const ONE = "/services/srv-1/custom-domains/api.example.com";
+
+  it("adds the domain, asks Render to verify it, and asks for a CNAME to the service", async () => {
+    const { fetch, calls, bodies } = fake((method, url) => {
+      if (method === "POST" && url.endsWith("/services/srv-1/custom-domains")) {
+        return { status: 201, json: [{ id: "cdm-1", name: "api.example.com", domainType: "subdomain", verificationStatus: "unverified" }] };
+      }
+      if (method === "POST" && url.endsWith("/verify")) return { status: 400, json: { message: "DNS record not found" } };
+      return undefined;
+    });
+    const status = await createRenderAdapter({ fetch }).domain!(service, "api.example.com", cred);
+    expect(status).toEqual({
+      hostname: "api.example.com",
+      status: "pending",
+      records: [{ type: "CNAME", name: "api.example.com", value: "p-api.onrender.com" }],
+      detail: "waiting for DNS to point at p-api.onrender.com",
+    });
+    expect(calls).toEqual([`GET ${ONE}`, "POST /services/srv-1/custom-domains", `POST ${ONE}/verify`]);
+    expect(bodies[0]).toEqual({ name: "api.example.com" });
+  });
+
+  it("is active once verified, and gives an apex an A record", async () => {
+    let verified = false;
+    const { fetch } = fake((method, url) => {
+      if (method === "GET" && url.endsWith("/custom-domains/example.com")) {
+        return { json: { id: "cdm-2", name: "example.com", domainType: "apex", verificationStatus: verified ? "verified" : "unverified" } };
+      }
+      if (method === "POST" && url.endsWith("/verify")) return (verified = true), { status: 202, json: undefined };
+      return undefined;
+    });
+    const status = await createRenderAdapter({ fetch }).domain!(service, "example.com", cred);
+    expect(status).toMatchObject({ status: "active", records: [{ type: "A", name: "example.com", value: "216.24.57.1" }] });
+  });
+
+  it("explains a domain another service holds, without the key", async () => {
+    const { fetch } = fake((method) => (method === "POST" ? { status: 409, json: { message: "custom domain already exists" } } : undefined));
+    const err = await createRenderAdapter({ fetch }).domain!(service, "api.example.com", cred).catch((e: Error) => e);
+    expect(String(err)).toMatch(/already a custom domain on Render; remove it from the other service first/);
+    expect(String(err)).not.toMatch(/rnd_secret/);
   });
 });
 

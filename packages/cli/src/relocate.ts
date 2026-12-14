@@ -281,6 +281,9 @@ const fail = (error: (s: string) => void, message: string) => {
  */
 async function makeIO(stack: Stack, file: string, state: State, run: RelocationRun, deps: RelocateDeps): Promise<RunIO | { problem: string }> {
   const env = deps.env ?? process.env;
+  if (deps.store.ephemeral) {
+    return { problem: "Refusing to relocate from FREEWEAVE_SECRETS: there is no keychain here for the new copy's secrets. Run it on your machine." };
+  }
   const providers = new Set([run.from, run.to, ...run.redeploy.map((c) => state.resources[c]?.provider).filter((p): p is string => !!p)]);
   const creds = new Map<string, Credential>();
   for (const provider of providers) {

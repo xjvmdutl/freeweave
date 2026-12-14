@@ -9,9 +9,10 @@
 | `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
 | `secrets set <NAME> [--stdin]` | `${env.NAME}` 값을 OS 키체인에 저장 (보이지 않는 입력이나 stdin, 인자로는 절대 안 받음) |
 | `secrets list` / `secrets rm <NAME>` | 이름, 값의 출처, 쓰는 컴포넌트 (값은 안 보여 줌) / 하나 삭제 |
+| `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌 |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]` | 만들고 연결. 먼저 물어봄 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
@@ -43,6 +44,11 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 멈춥니다. 서비스에서 복구할 수 있으면 복구하고, 데이터를 잃어도 되면 `--recreate <component>`로 새로 만드세요. 배포했던
 계정에서 "없음"이라고 분명히 답할 때만 지워진 것으로 봅니다. 권한 부족이나 네트워크 오류는 지워진 것으로 보지 않습니다.
 `--recreate`는 아직 있거나 확인할 수 없는 리소스에는 동작하지 않습니다.
+
+배포가 끝나면 `up`은 컴포넌트의 [`domain`](./stack-yaml.md#커스텀-도메인)을 연결하고, 추가할 DNS 레코드를 출력한 뒤,
+인증서가 발급될 때까지 15초마다 다시 확인합니다. 최대 `--domain-wait`분(기본 10, `0`이면 한 번만 확인)까지 기다립니다.
+아직 대기 중인 도메인은 오류가 아닙니다. 나중에 `up`을 다시 실행하면 확인하며, 바뀌지 않은 것은 다시 배포하지 않습니다.
+서비스가 도메인 연결을 거부하면 `up`은 1로 끝납니다.
 
 ## down
 
