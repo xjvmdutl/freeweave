@@ -16,6 +16,7 @@
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
+| `dashboard [--port 8081] [-f file]` | `stack.yaml`의 컴포넌트를 추가·연결·수정하고, 배치와 사용량을 보고, `up`을 실행하는 로컬 페이지(127.0.0.1 전용) |
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
 | `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
@@ -57,6 +58,13 @@ R2 버킷은 비어 있어야 지워집니다.
 
 서비스에서 이미 지워진 리소스 때문에 `down`이 멈추지 않습니다. 삭제가 실패하면 서비스에 물어보고, 배포했던 계정에서
 "없음"이라고 답하면 기록만 지웁니다(지금은 Cloudflare, Neon, Render). 그 밖의 실패에서는 여전히 멈춥니다.
+
+## dashboard
+
+`127.0.0.1`에 페이지를 띄우고(`--port`가 없으면 8081) 실행할 때마다 바뀌는 무작위 토큰이 든 주소를 출력합니다. 페이지는
+`stack.yaml`을 읽고 쓰며(모든 수정은 `plan`·`up`과 같은 스키마로 검사하고 파일의 주석은 그대로 둠), 배치와 실시간 사용량을
+보여 주고, 페이지에서 확인하면 `up --yes`를 실행하며 로그를 실시간으로 보여 줍니다. 페이지에 넣은 시크릿 값은 키체인에만
+저장됩니다. [대시보드](./dashboard.md)를 보세요.
 
 ## watch
 

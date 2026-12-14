@@ -30,6 +30,22 @@
   to a terminal. Without a keychain, `up` redeploys code but refuses to create a database, bucket or queue, and
   `relocate` refuses. `secrets list` also shows deploy outputs, the master key, and which values would sign users out
   if made anew. The guide has a GitHub Actions workflow.
+- `freeweave dashboard [--port 8081] [-f stack.yaml]`: a local page to change the stack, not only look at it (#128,
+  first part). It draws the stack like `graph` and lets you add a database, storage, queue, observability, backend or
+  frontend block; wire one block to another by dragging (an env reference such as `${db.url}`, a frontend's proxy
+  path, or a backend's `consumes`); edit a block's settings and env and the stack's `usage` and `regionHint`; remove a
+  block from `stack.yaml` (deployed resources stay, and the page shows the `down` command); see the same placement as
+  `plan` with each component's reasons; see live usage per provider against the free tier, refreshed every 3 minutes,
+  with quotas over `policy.warnAt` in red; and run `up --yes` after confirming in the page, its log streamed in.
+  `stack.yaml` stays the source of truth: every edit goes through the core schema and the wiring check before it is
+  written, and the file is edited as a YAML document, so its comments stay (`editStackYaml` in `@freeweave/core`).
+  Secret values typed into the page go to the keychain by the same path as `secrets set` and are never sent back.
+  Security: it listens on 127.0.0.1 only; every request needs a random per-run token, compared in constant time; a
+  `Host` other than `127.0.0.1`/`localhost` on its port is refused (DNS rebinding), writes need the page's own
+  `Origin`, cross-site requests are refused, the API takes JSON only with no CORS, and the page has a strict CSP with no
+  external scripts. Not in this part: spend status, free-tier warnings, health per block and the setup to-do list
+  (they build on #123, #124 and #127), per-block redeploy, relocate and delete of deployed resources (use `up --force`,
+  `relocate` and `down`), and Docker image or cron blocks, which `stack.yaml` doesn't have yet.
 - Custom domains (#125). `domain: api.example.com` on a frontend or backend in `stack.yaml`: after deploying it, `up`
   attaches the domain at the provider, prints the exact DNS records to add, and checks until the certificate is issued,
   for up to `--domain-wait` minutes (default 10); a domain still pending is checked again by the next `up`, which

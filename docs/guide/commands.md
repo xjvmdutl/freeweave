@@ -16,6 +16,7 @@
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
+| `dashboard [--port 8081] [-f file]` | A local page (127.0.0.1 only) to add, wire and edit components in `stack.yaml`, see placement and usage, and run `up` |
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; push the usage to the stack's observability component |
 | `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |
 | `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
@@ -60,6 +61,13 @@ Dependents go first. Deleting a database, bucket, queue or observability stack n
 A resource that was already deleted at the provider no longer stops `down`: when the delete fails, `down` asks the
 provider, and if it answers "not found" for the account the resource was deployed on, only the record is removed
 (Cloudflare, Neon and Render so far). Any other failure still stops it.
+
+## dashboard
+
+Serves a page on `127.0.0.1` (port 8081 unless `--port`) and prints its address, with a random token that changes
+every run. The page reads and writes `stack.yaml`, every edit checked by the same schema as `plan` and `up`, with the
+file's comments kept; shows the plan and live usage; and runs `up --yes` after you confirm in the page, with its log
+streamed in. Secret values typed into it go to the keychain only. See [Dashboard](./dashboard.md).
 
 ## watch
 
