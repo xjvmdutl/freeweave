@@ -26,7 +26,7 @@ the page reloads it instead of overwriting it.
   carries it, and `KEY: ${target.output}` is added to the block's `env`. A frontend can instead proxy a path to a
   backend (`proxy: { /api: ${api.url} }`), and a backend can consume a queue (`consumes: [jobs]`). A frontend can't
   take a secret output: its env is public. Click a wire to remove it.
-- **Edit**: a block's settings (the fields stack.yaml has for its layer, and `pin`), its env, and the stack's `usage`
+- **Edit**: a block's settings (the fields stack.yaml has for its layer, `domain` and `pin`), its env, and the stack's `usage`
   and `regionHint`.
 - **Secrets**: a value typed into a block's secret field goes to the OS keychain, as `freeweave secrets set` does, and
   the block gets `NAME: ${env.NAME}`. It is never shown again; the Secrets tab lists names and where each value comes
@@ -35,6 +35,11 @@ the page reloads it instead of overwriting it.
   `freeweave down <component>` command that deletes it (deleting data still needs the project name typed).
 - **Placement**: the same plan as `freeweave plan` (your registered providers, or every provider as a preview when
   none is), with each component's score and why the other providers were not picked.
+- **Checks**: what stands between the stack and a deploy that stays free, read from the providers and refreshed with
+  usage: each placed provider's [spend guard](./spend-guards.md), the credential's missing permissions with the
+  role to grant, what the free plan does to each component (cold starts, CPU only during requests, what scheduled
+  wake-ups cost), and a **to-do** list built from them (register a provider, set up a guard, grant a permission, set
+  an `${env.NAME}` that has no value). The count of to-dos shows on the tab. **Deploy** runs the same checks.
 - **Usage**: free-tier usage per provider, as `freeweave status` reads it, refreshed every 3 minutes. Quotas at
   `policy.warnAt` (80% by default) or above are red, and their count shows on the tab.
 - **Deploy**: after you confirm in the page, runs `freeweave up --yes` in the dashboard's process and streams its log
@@ -58,7 +63,7 @@ Don't share the address while the dashboard runs. Ctrl+C stops it.
 
 ## Not yet
 
-This is the first part of [#128](https://github.com/xjvmdutl/freeweave/issues/128). Still to come: spend status, free-tier
-warnings and setup to-dos (they build on spend guards, provider setup and free-tier warnings, #123, #124 and #127),
-health per block, and per-block redeploy, relocate and delete of deployed resources (use `freeweave up --force`,
-`freeweave relocate` and `freeweave down` for now).
+Spend guards, permissions, free-tier warnings and the to-do list are in (the Checks tab). Still to come from
+[#128](https://github.com/xjvmdutl/freeweave/issues/128): blocks for a prebuilt Docker image and for scheduled calls
+(`schedules` is edited in stack.yaml for now), health per block, and per-block redeploy, relocate and delete of
+deployed resources (use `freeweave up --force`, `freeweave relocate` and `freeweave down` for now).

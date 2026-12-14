@@ -124,12 +124,12 @@ const TOKEN = new URLSearchParams(location.search).get("token") || "";
 const ICON = ${embed(LAYER_ICON)};
 const TIER = ${embed(TIER)};
 const HEPT = ${embed(heptagon(30))};
-const TABS = [["block", "Block"], ["add", "Add"], ["plan", "Placement"], ["usage", "Usage"], ["deploy", "Deploy"], ["secrets", "Secrets"]];
+const TABS = [["block", "Block"], ["add", "Add"], ["plan", "Placement"], ["checks", "Checks"], ["usage", "Usage"], ["deploy", "Deploy"], ["secrets", "Secrets"]];
 ${WIRES_JS}
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const REF = (c, o) => "$" + "{" + c + "." + o + "}";
-let V = null, selected = null, tab = "block", planCache = null, usageCache = null, deployLog = [], deployState = { running: false, exitCode: null };
+let V = null, selected = null, tab = "block", planCache = null, usageCache = null, checksCache = null, deployLog = [], deployState = { running: false, exitCode: null };
 
 async function api(method, path, body) {
   const headers = { "X-FreeWeave-Token": TOKEN };
@@ -327,13 +327,13 @@ async function openDeploy() {
 function renderTabs() {
   const warn = usageCache && usageCache.providers ? usageCache.providers.reduce((n, p) => n + p.usages.filter((u) => u.warn).length, 0) : 0;
   $("#tabs").innerHTML = TABS.map((t) => '<button data-tab="' + t[0] + '"' + (t[0] === tab ? ' class="on"' : "") + ">" + t[1]
-    + (t[0] === "usage" && warn ? '<span class="count">' + warn + "</span>" : "") + (t[0] === "deploy" && deployState.running ? " …" : "") + "</button>").join("");
+    + (t[0] === "usage" && warn ? '<span class="count">' + warn + "</span>" : "") + (t[0] === "checks" && checksCache && checksCache.todo && checksCache.todo.length ? '<span class="count">' + checksCache.todo.length + "</span>" : "") + (t[0] === "deploy" && deployState.running ? " …" : "") + "</button>").join("");
 }
 $("#tabs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-tab]"); if (!b) return; tab = b.getAttribute("data-tab"); renderTabs(); renderPanel(); });
 function renderPanel() {
   const p = $("#panel");
   if (!V.topology && tab !== "deploy") { p.innerHTML = '<div class="note bad">' + esc(V.error || "No stack.") + "</div>"; return; }
-  ({ block: panelBlock, add: panelAdd, plan: panelPlan, usage: panelUsage, deploy: panelDeploy, secrets: panelSecrets })[tab](p);
+  ({ block: panelBlock, add: panelAdd, plan: panelPlan, checks: panelChecks, usage: panelUsage, deploy: panelDeploy, secrets: panelSecrets })[tab](p);
 }
 function fieldInput(f, value, prefix) {
   const name = (prefix || "") + f.name;
@@ -467,6 +467,37 @@ function panelUsage(p) {
     + u.problems.map((w) => '<div class="note">' + esc(w) + "</div>").join("");
   $("#urefresh").addEventListener("click", () => { usageCache = null; panelUsage(p); fetchUsage(true); });
 }
+async function fetchChecks(refresh) {
+  try { checksCache = await api("GET", "/api/checks" + (refresh ? "?refresh=1" : "")); } catch (e) { checksCache = { error: e.message, todo: [], guards: [], permissions: [], freeTier: { warnings: [], assumptions: [] } }; }
+  renderTabs();
+  if (tab === "checks") renderPanel();
+}
+function cmd(c) { return c ? ' <code>' + esc(c) + "</code>" : ""; }
+function panelChecks(p) {
+  if (!checksCache) { p.innerHTML = "<h3>Checks</h3><div class=\\"help\\">Asking the providers…</div>"; fetchChecks(false); return; }
+  const c = checksCache;
+  const mark = (ok) => (ok ? "✓ " : "✗ ");
+  p.innerHTML = "<h3>Checks <button id=\\"crefresh\\">Refresh</button></h3><div class=\\"help\\">What stands between this stack and a deploy that stays free" + (c.takenAt ? ", checked at " + esc(c.takenAt) : "") + ". <b>Deploy</b> runs the same checks and stops on a missing spend guard or permission.</div>"
+    + (c.error ? '<div class="note bad">' + esc(c.error) + "</div>" : "")
+    + "<h4>To do</h4>" + (c.todo.length ? c.todo.map((t) => '<div class="note bad">' + esc(t.text) + cmd(t.command) + "</div>").join("") : '<div class="note">Nothing left to set up.</div>')
+    + "<h4>Spend guards</h4>"
+    + (c.guards.length || (c.unregisteredBilling || []).length ? "" : '<div class="note">No provider in this plan can bill you.</div>')
+    + c.guards.map((g) => '<div class="note' + (g.blocks ? " bad" : "") + '"><b>' + mark(!g.blocks) + esc(g.provider) + "</b>: " + esc(g.guard) + " — " + (g.status === "present" ? "in place" : g.status === "missing" ? "missing" : g.confirmedAt ? "confirmed by you " + esc(g.confirmedAt.slice(0, 10)) : "can't check")
+      + g.details.map((d) => "<br>" + esc(d)).join("") + g.warnings.map((w) => '<br><span class="pill">!</span> ' + esc(w)).join("")
+      + (g.steps.length ? "<ol>" + g.steps.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>" : "") + "</div>").join("")
+    + (c.unregisteredBilling || []).map((id) => '<div class="note warn">' + esc(id) + " can bill you: register it, then <code>freeweave guard setup " + esc(id) + "</code></div>").join("")
+    + (c.guards.length ? '<div class="help">' + esc(c.lagNote) + "</div>" : "")
+    + "<h4>Permissions</h4>"
+    + (c.permissions.length ? c.permissions.map((x) => '<div class="note' + (x.blocks ? " bad" : x.gaps.length || x.error ? " warn" : "") + '"><b>' + mark(!x.blocks && !x.error) + esc(x.provider) + "</b>: "
+      + (x.error ? "couldn't check: " + esc(x.error) : x.gaps.length ? x.gaps.length + " missing" : "every permission FreeWeave uses")
+      + x.gaps.map((g) => "<br><code>" + esc(g.permission) + "</code> → grant " + esc(g.grant) + " (" + esc(g.why) + (g.impact === "usage" ? ", usage only" : "") + ")").join("")
+      + (x.fix.length ? "<br>To fix, review then run:" + x.fix.map((f) => "<br><code>" + esc(f) + "</code>").join("") : "")
+      + x.notes.map((n) => "<br>note: " + esc(n)).join("") + "</div>").join("") : '<div class="note">No registered provider here has a permission check.</div>')
+    + "<h4>Free-tier behaviour</h4>"
+    + (c.freeTier.warnings.length ? c.freeTier.warnings.map((w) => '<div class="note warn"><b>' + esc(w.component) + "</b> on " + esc(w.provider) + ": " + esc(w.message) + "</div>").join("")
+      + '<div class="help">Assumes ' + c.freeTier.assumptions.map(esc).join("; ") + "</div>" : '<div class="note">Nothing the free plans do to these components needs a warning.</div>');
+  $("#crefresh").addEventListener("click", () => { checksCache = null; panelChecks(p); fetchChecks(true); });
+}
 function panelDeploy(p) {
   const s = deployState;
   p.innerHTML = "<h3>Deploy</h3><div class=\\"help\\">" + (s.running ? "Running <code>freeweave up --yes</code>…" : s.exitCode === null ? "No deploy in this session yet. <b>Deploy…</b> runs <code>freeweave up</code> after you confirm." : s.exitCode === 0 ? "Last deploy finished." : "Last deploy stopped with errors (exit " + s.exitCode + "): see the log.") + "</div>"
@@ -502,9 +533,10 @@ function listen() {
     deployState = { running: false, exitCode: code };
     toast(code === 0 ? "Deploy finished." : "Deploy stopped with errors: see the Deploy tab.", code !== 0);
     load();
+    fetchChecks(true);
   });
 }
-load().then(() => { listen(); fetchUsage(false); });
+load().then(() => { listen(); fetchUsage(false); fetchChecks(false); });
 setInterval(() => fetchUsage(false), 180000);
 </script>
 </body>

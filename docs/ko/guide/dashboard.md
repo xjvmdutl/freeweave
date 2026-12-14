@@ -33,6 +33,10 @@ freeweave dashboard --port 9000 -f infra/stack.yaml
   `freeweave down <component>` 명령을 보여 줍니다(데이터 삭제는 여전히 프로젝트 이름을 입력해야 함).
 - **배치**: `freeweave plan`과 같은 계획(등록한 서비스 중에서, 하나도 없으면 모든 서비스를 대상으로 미리 보기). 컴포넌트마다
   점수와, 다른 서비스가 뽑히지 않은 이유를 보여 줍니다.
+- **검사**: 스택이 무료로 배포되기까지 남은 것. 서비스에 물어 읽고 사용량과 함께 새로 고칩니다: 배치된 서비스마다
+  [과금 방지 장치](./spend-guards.md), 키에 빠진 권한과 줘야 할 역할, 무료 플랜이 컴포넌트마다 주는 영향(콜드 스타트, 요청
+  중에만 CPU, 스케줄 호출 비용), 그리고 이것들로 만든 **할 일** 목록(서비스 등록, 장치 만들기, 권한 주기, 값이 없는
+  `${env.NAME}` 설정). 할 일 개수는 탭에 표시합니다. **배포**도 같은 검사를 합니다.
 - **사용량**: `freeweave status`처럼 읽은 서비스별 무료 한도 사용량. 3분마다 새로 읽고, `policy.warnAt`(기본 80%)
   이상인 한도는 빨간색으로, 그 개수는 탭에 표시합니다.
 - **배포**: 페이지에서 확인하면 대시보드 프로세스 안에서 `freeweave up --yes`를 실행하고 로그를 페이지로 실시간
@@ -56,6 +60,6 @@ freeweave dashboard --port 9000 -f infra/stack.yaml
 
 ## 아직 안 되는 것
 
-[#128](https://github.com/xjvmdutl/freeweave/issues/128)의 첫 단계입니다. 남은 것: 지출 상태, 무료 한도 경고, 설정 할 일
-목록(지출 가드·서비스 설정·무료 한도 경고인 #123, #124, #127 위에 만듦), 블록별 상태 확인, 배포된 리소스의 블록별
-재배포·이전·삭제(지금은 `freeweave up --force`, `freeweave relocate`, `freeweave down`을 쓰세요).
+과금 방지 장치, 권한, 무료 한도 경고, 할 일 목록은 들어갔습니다(검사 탭). [#128](https://github.com/xjvmdutl/freeweave/issues/128)에서
+남은 것: 미리 빌드한 Docker 이미지 블록과 스케줄 호출 블록(`schedules`는 지금 stack.yaml에서 고치세요), 블록별 상태 확인,
+배포된 리소스의 블록별 재배포·이전·삭제(지금은 `freeweave up --force`, `freeweave relocate`, `freeweave down`을 쓰세요).

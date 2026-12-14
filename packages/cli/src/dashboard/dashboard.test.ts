@@ -9,6 +9,7 @@ import { secretKey } from "../up.js";
 import { userSecretKey } from "../userenv.js";
 import { createDashboard, sameToken, type Dashboard, type DashboardResponse, type DeployEvent } from "./api.js";
 import { PROVIDER_OUTPUTS } from "./catalog.js";
+import { renderDashboardPage } from "./page.js";
 import { dashboardCommand, dashboardServer, listen } from "./command.js";
 
 const PORT = 8081;
@@ -233,6 +234,35 @@ describe("dashboard API", () => {
       expect((await call("GET", "/api/plan")).json().usingLive).toBe(true);
     });
 
+    it("checks spend guards, permissions and free-tier behaviour, and lists what is left to set up", async () => {
+      writeFileSync(join(cwd, "stack.yaml"), STACK.replace("STRIPE_KEY: " + LITERAL_KEY, "API_KEY: ${env.NEEDED_KEY}"));
+      let guardCalls = 0;
+      const pg = a.list[0]!;
+      pg.meta.spend = { canCharge: true, guard: "budget + kill switch" };
+      pg.spendGuard = async () => (guardCalls++, { status: "missing", details: ["no budget covers the project"], steps: ["freeweave guard setup pg"] });
+      pg.setupSpendGuard = async () => ({ status: "present", details: [] });
+      a.list[1]!.preflight = async () => ({
+        provider: "edge",
+        gaps: [{ permission: "workers.scripts.write", grant: "Workers Scripts: Edit", why: "deploy the API", impact: "deploy" }],
+        fix: ["add Workers Scripts: Edit to the token"],
+        notes: [],
+      });
+      a.list[1]!.meta.freeTier = [{ layers: ["backend"], idleStopMinutes: 15, appStartOnWake: true }];
+      const c = (await call("GET", "/api/checks")).json();
+      expect(c.guards).toEqual([
+        expect.objectContaining({ provider: "pg", status: "missing", blocks: true, details: ["no budget covers the project"], steps: ["freeweave guard setup pg"] }),
+      ]);
+      expect(c.lagNote).toMatch(/can't promise exactly 0/);
+      expect(c.permissions).toEqual([expect.objectContaining({ provider: "edge", blocks: true, gaps: [expect.objectContaining({ permission: "workers.scripts.write" })] })]);
+      expect(c.freeTier.warnings).toContainEqual(expect.objectContaining({ component: "api", provider: "edge", kind: "cold-start" }));
+      expect(c.todo.map((t: { command: string | null }) => t.command)).toEqual(["freeweave guard setup pg", "add Workers Scripts: Edit to the token", "freeweave secrets set NEEDED_KEY"]);
+      // Cached like usage; refresh asks again.
+      await call("GET", "/api/checks");
+      expect(guardCalls).toBe(1);
+      await call("GET", "/api/checks?refresh=1");
+      expect(guardCalls).toBe(2);
+    });
+
     it("says when stack.yaml is broken instead of failing", async () => {
       writeFileSync(join(cwd, "stack.yaml"), "project: demo\nusage: personal\ncomponents: {}\n");
       const v = (await call("GET", "/api/stack")).json();
@@ -411,6 +441,15 @@ describe("dashboard server", () => {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
     }
+  });
+});
+
+describe("dashboard page", () => {
+  it("has a script that parses, with every tab's panel defined", () => {
+    const html = renderDashboardPage("nonce123");
+    const script = html.slice(html.indexOf(">", html.indexOf("<script")) + 1, html.lastIndexOf("</script>"));
+    expect(() => new Function(script)).not.toThrow();
+    for (const fn of ["panelBlock", "panelAdd", "panelPlan", "panelChecks", "panelUsage", "panelDeploy", "panelSecrets"]) expect(script).toContain(`function ${fn}(`);
   });
 });
 

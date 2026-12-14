@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dashboard: a **Checks** tab (#128, part 2). It reads, from the providers, each placed provider's spend guard, the
+  credential's missing permissions with the role to grant, and what the free plan does to each component, and turns
+  them into a to-do list (register a provider, set up a guard, grant a permission, set an `${env.NAME}` with no value);
+  the count shows on the tab and refreshes after a deploy. Blocks can set `domain`, and a backend
+  `expectedStartSeconds`. No response carries a secret: every line goes through the same scrubber as the deploy log.
 - Spend guards (#123). A provider that can bill the account (`meta.spend.canCharge`: Cloud Run, B2) gets nothing from
   `up` until its guard is in place, checked even `--offline`; `--allow-unguarded <provider>` deploys there anyway, and
   the MCP `freeweave_up` tool can't. Cloud Run's guard is a budget on the billing account that publishes to Pub/Sub,
