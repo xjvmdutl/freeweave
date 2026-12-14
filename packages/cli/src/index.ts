@@ -15,6 +15,7 @@ import { storeFromEnv } from "./secretbundle.js";
 import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
+import { renderPreflight, runPreflight } from "./preflight.js";
 import { graphCommand } from "./graph/command.js";
 import { dashboardCommand } from "./dashboard/command.js";
 import { downCommand } from "./down.js";
@@ -35,6 +36,9 @@ Usage:
   freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
                                           Verify a token and store it in the OS keychain
                                           (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
+  freeweave keys add <provider> --setup [--project <id>] [--keyless]
+                                          Print how to make that token with the right permissions
+                                          (Cloud Run: one gcloud script; printed, never run)
   freeweave keys remove <provider>        Forget a provider's token and account
   freeweave keys list                     Show registered providers
   freeweave secrets set <NAME> [--stdin]  Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
@@ -46,6 +50,7 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
+                                          (--live also checks each key's permissions and names the role to grant)
   freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
@@ -229,6 +234,12 @@ async function main(argv: string[]): Promise<number> {
       if (preview) console.log("Preview: no accounts registered, so every provider is considered. `freeweave keys add <provider>` to plan with yours.");
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true, freeTierWarnings(stack, result.placements, metas)));
+      if (values.live) {
+        // Can each registered credential do what `up` will ask of it? Read-only calls, before anything exists.
+        const specs = new Map(Object.keys(state.accounts).map((p) => [p, result.placements.filter((x) => x.provider === p).map((x) => stack.components[x.component]!)]));
+        const checks = renderPreflight(await runPreflight(specs, state, adapters, await store()));
+        if (checks.length) console.log(`\nPermissions\n${checks.join("\n")}`);
+      }
       // Providers that can bill you: their guard status live with --live, what they need otherwise.
       const used = [...new Set(result.placements.map((p) => p.provider))];
       const checked = values.live ? used.filter((p) => state.accounts[p]) : [];

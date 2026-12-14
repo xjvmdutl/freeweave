@@ -176,6 +176,15 @@ describe("B2 adapter", () => {
   });
 });
 
+describe("b2 setup", () => {
+  it("asks for an all-bucket read and write key, which has the capabilities verify checks", () => {
+    const steps = createB2Adapter().setup!({}).steps.join("\n");
+    expect(steps).toContain("Bucket(s): All");
+    expect(steps).toContain("Read and Write");
+    for (const c of REQUIRED_CAPABILITIES) expect(steps).toContain(c);
+  });
+});
+
 describe("b2 spend guard", () => {
   it("can bill a card on file; Caps & Alerts has no API, so the guard is left to the user with exact steps", () => {
     const adapter = createB2Adapter();

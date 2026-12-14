@@ -220,6 +220,14 @@ export function createTidbAdapter(options: TidbAdapterOptions = {}): ProviderAda
     meta,
     implemented: { verify: true, quota: true, deploy: ["database"] },
 
+    setup: () => ({
+      steps: [
+        "Open https://tidbcloud.com → your organization → Organization Settings → API Keys → Create API Key.",
+        "Role: Organization Owner, or Project Owner of the default project (FreeWeave creates and deletes Starter clusters there). A read-only role is enough for `status` only.",
+        "The private key is shown once: `freeweave keys add tidb`, then paste PUBLIC_KEY:PRIVATE_KEY.",
+      ],
+    }),
+
     /** The key's projects; the organization they belong to is the account. */
     async verify(cred: Credential): Promise<AccountIdentity> {
       const data = await call<{ projects?: Project[] }>(cred, "GET", `${TIDB_IAM_API}/projects?pageSize=100`);

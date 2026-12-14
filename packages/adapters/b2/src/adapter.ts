@@ -122,6 +122,15 @@ export function createB2Adapter(options: B2AdapterOptions = {}): ProviderAdapter
     meta,
     implemented: { verify: true, quota: false, deploy: ["storage"] },
 
+    setup: () => ({
+      steps: [
+        "Open https://secure.backblaze.com/app_keys.htm → Add a New Application Key.",
+        "Name it freeweave. Allow access to Bucket(s): All (a key for one bucket can't create buckets). Type of access: Read and Write. Leave the file name prefix and the duration empty.",
+        `That key has ${REQUIRED_CAPABILITIES.join(", ")}: each storage component gets its own bucket and a key that can only use that bucket. \`keys add\` checks them.`,
+        "keyID and applicationKey are shown once: `freeweave keys add b2`, then paste KEY_ID:APPLICATION_KEY.",
+      ],
+    }),
+
     async verify(cred: Credential): Promise<AccountIdentity> {
       const { auth } = await session(cred);
       checkCapabilities(auth);

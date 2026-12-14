@@ -40,6 +40,13 @@ export default adapter;
 - Put passwords and connection strings in `secrets`, never in `outputs`.
 - `exists(resource, cred)` is optional: is a deployed resource still there? Return `false` only when the provider
   says it isn't (a 404) and throw on anything else, because `up` deploys code again when it gets `false`.
+- `setup(options)` is optional: how to make the token, for `keys add <id> --setup`. Return `{ steps, script? }`;
+  it must not touch the network. Without it the CLI points to the adapter's page.
+- `preflight(cred, components)` is optional: a read-only check, before `up` creates anything, that the key may do what
+  deploying `components` and reading usage take. Return each gap with the exact role or scope to grant and its
+  `impact` (`"deploy"` stops `up`, `"usage"` is a warning), plus `fix` commands for the user to run. Derive both from
+  one table of the permissions your calls use, as `packages/adapters/cloudrun/src/permissions.ts` does, so the setup
+  never grants more than the code needs.
 - `meta.spend` is for a provider that can bill the account (a payment method required or possibly on file, usage
   past the free tier charged): `{ canCharge: true, guard, manualSteps }`. `up` then refuses to deploy there until the
   guard is in place ([Spend guards](./spend-guards.md)). Implement the optional `spendGuard(cred)` (read-only:

@@ -2,7 +2,18 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { apply, internalBackends, parseStack, plan, previewActions, STATEFUL, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
+import {
+  apply,
+  internalBackends,
+  parseStack,
+  plan,
+  previewActions,
+  STATEFUL,
+  type ComponentSpec,
+  type Credential,
+  type Outputs,
+  type ProviderAdapter,
+} from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { literalSecrets, resolveUserEnv } from "./userenv.js";
 import { describeMesh, loadMesh, masterKeyName, meshIssues, reportMeshIssues } from "./mesh.js";
@@ -14,6 +25,7 @@ import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { deployedMap, loadState, projectMismatch, saveState } from "./state.js";
 import { collectSnapshots } from "./status.js";
+import { blocksDeploy, renderPreflight, runPreflight } from "./preflight.js";
 import { blocks, checkSpendGuards, LAG_NOTE, renderSpendGuards } from "./spendguard.js";
 
 export interface UpDeps {
@@ -190,6 +202,20 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       return 1;
     }
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
+  }
+
+  // A missing role found now costs nothing; found by the deploy, it leaves a stack half made.
+  if (!values.offline) {
+    const specs = new Map<string, ComponentSpec[]>();
+    for (const a of work) specs.set(a.provider!, [...(specs.get(a.provider!) ?? []), stack.components[a.component]!]);
+    const outcomes = await runPreflight(specs, state, deps.adapters, deps.store, env);
+    const lines = renderPreflight(outcomes.filter((o) => o.error || o.report!.gaps.length || o.report!.notes.length));
+    if (lines.length) log(`\nPermissions\n${lines.join("\n")}`);
+    const blocked = outcomes.filter(blocksDeploy).map((o) => o.provider);
+    if (blocked.length) {
+      error(`Nothing was deployed: the ${blocked.join(" and ")} credential is missing the permissions above. Grant them, then run \`freeweave up\` again.`);
+      return 1;
+    }
   }
 
   // A provider that can bill the account gets nothing until its spend guard is in place. Checked even --offline:

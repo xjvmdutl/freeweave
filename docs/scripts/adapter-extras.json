@@ -111,19 +111,21 @@
   },
   "cloudrun": {
     "token": {
-      "en": "A service-account JSON key, given whole: `freeweave keys add cloudrun --token-stdin < key.json` (IAM & Admin → Service Accounts → Keys → Add key → JSON). FreeWeave exchanges it for a one-hour access token itself (a signed JWT, no Google SDK). The account is the billing account linked to the key's project, because the free tier is counted per billing account: another project on the same billing account is the same account, a project on a second billing account is refused.",
-      "ko": "서비스 계정 JSON 키 파일 전체: `freeweave keys add cloudrun --token-stdin < key.json` (IAM 및 관리자 → 서비스 계정 → 키 → 키 추가 → JSON). FreeWeave가 직접 1시간짜리 액세스 토큰으로 바꿉니다(서명한 JWT, Google SDK 없음). 계정은 키의 프로젝트에 연결된 결제 계정입니다. 무료 등급이 결제 계정 단위로 계산되기 때문입니다: 같은 결제 계정의 다른 프로젝트는 같은 계정이고, 두 번째 결제 계정의 프로젝트는 거부됩니다."
+      "en": "`freeweave keys add cloudrun --setup --project <id>` prints one gcloud script that enables the APIs, creates `freeweave-deployer` with the roles below, and makes its JSON key: `freeweave keys add cloudrun --token-stdin < key.json`. Where the organization blocks keys (or with `--keyless`) it sets up impersonation instead: give FreeWeave the file `gcloud auth application-default login --impersonate-service-account` writes, or in CI a Workload Identity Federation config ([without a key](/guide/getting-started#google-cloud-run-without-a-key)). FreeWeave exchanges any of them for a one-hour access token itself (no Google SDK). The account is the billing account linked to the deployer's project, because the free tier is counted per billing account: another project on the same billing account is the same account, a project on a second billing account is refused. `freeweave plan --live` checks the roles and names any that are missing.",
+      "ko": "`freeweave keys add cloudrun --setup --project <id>`가 gcloud 스크립트 하나를 출력합니다. API를 켜고, 아래 역할을 가진 `freeweave-deployer`를 만들고, JSON 키를 만듭니다: `freeweave keys add cloudrun --token-stdin < key.json`. 조직이 키를 막았거나 `--keyless`면 대신 가장(impersonation)을 설정합니다. `gcloud auth application-default login --impersonate-service-account`가 쓰는 파일이나, CI에서는 Workload Identity Federation 설정을 FreeWeave에 넘기세요([키 없이](/ko/guide/getting-started#키-없이-google-cloud-run-쓰기)). 어느 쪽이든 FreeWeave가 직접 1시간짜리 액세스 토큰으로 바꿉니다(Google SDK 없음). 계정은 deployer 프로젝트에 연결된 결제 계정입니다. 무료 등급이 결제 계정 단위로 계산되기 때문입니다: 같은 결제 계정의 다른 프로젝트는 같은 계정이고, 두 번째 결제 계정의 프로젝트는 거부됩니다. `freeweave plan --live`가 역할을 확인하고 빠진 것을 알려 줍니다."
     },
     "read": [
       "Browser (`roles/browser`): the project's billing account",
       "Monitoring Viewer (`roles/monitoring.viewer`): CPU, memory, requests and egress this month",
-      "Cloud Build Viewer, Artifact Registry Reader, Cloud Scheduler Viewer: build minutes, image storage, jobs",
+      "Cloud Build Editor, Artifact Registry Administrator, Cloud Scheduler Admin (already granted for deploys): build minutes, image storage, jobs",
       "Billing Account Viewer (`roles/billing.viewer`) on the billing account and Pub/Sub Viewer: the spend guard (`guard`, `up`, `doctor`)"
     ],
     "deploy": [
-      "Service Usage Admin (enables the APIs), Cloud Run Admin, Cloud Build Editor, Artifact Registry Administrator, Storage Admin, Cloud Scheduler Admin, Service Account Admin (creates `freeweave-runtime`, a service account with no roles that the service runs as), Service Account User, Logs Writer (builds run as the key's own account and log to Cloud Logging only)",
-      "For `guard setup cloudrun`: Billing Account Costs Manager on the billing account and Pub/Sub Admin (creates the budget and the `freeweave-billing` topic)",
-      "Or enable the APIs once yourself: `gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com billingbudgets.googleapis.com pubsub.googleapis.com`"
+      "Project roles: Browser, Service Usage Consumer (`serviceusage.services.use`), Cloud Run Admin, Cloud Build Editor, Logs Writer (builds run as the deployer and log to Cloud Logging only), Artifact Registry Administrator, Storage Admin, Cloud Scheduler Admin",
+      "Service Account User on `freeweave-runtime` (the service runs as it; it has no roles) and on the deployer itself (Cloud Build runs as it), not on the whole project",
+      "Only until the setup script has run: Service Usage Admin, to enable APIs that are off, and Service Account Creator, to create `freeweave-runtime`. The script does both, so the deployer needs neither",
+      "For `guard setup cloudrun`: Billing Account Costs Manager on the billing account and Pub/Sub Admin (the budget and the `freeweave-billing` topic); with Cloudflare registered, also Project IAM Admin, Service Account Admin, Service Account Key Admin and Service Account User, for the kill switch's own account `freeweave-guard`. The setup script doesn't grant these: run the guard setup once with an owner's credentials, or grant them for it",
+      "APIs: `gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com cloudresourcemanager.googleapis.com iamcredentials.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com`"
     ],
     "outputs": {
       "backend": [

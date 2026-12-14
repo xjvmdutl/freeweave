@@ -29,12 +29,51 @@ Each key is verified against the provider, then stored in the OS keychain (macOS
 Linux Secret Service). FreeWeave refuses a second account on the same provider. Which token to create, and which
 permissions it needs, is on each [adapter page](/adapters/). In CI, set `FREEWEAVE_<PROVIDER>_TOKEN` instead.
 
+Not sure which token, or which scopes? Ask first:
+
+```bash
+freeweave keys add cloudflare --setup   # the console page and the exact permissions to tick
+freeweave keys add cloudrun --setup --project my-project > setup.sh   # one gcloud script
+```
+
+`--setup` only prints. For Cloudflare, Backblaze B2 and TiDB Cloud it lists the page, the scopes or role, and what to
+paste. For Google Cloud Run it prints one script to review and run in Cloud Shell (or anywhere `gcloud` is signed in as
+a project Owner). The script:
+
+1. enables the APIs FreeWeave calls (free);
+2. creates `freeweave-deployer`, the account FreeWeave uses, and `freeweave-runtime`, a service account with no roles
+   that the service runs as;
+3. grants the deployer nine project roles, derived from the adapter's own API calls: Browser, Service Usage Consumer,
+   Cloud Run Admin, Cloud Build Editor, Logs Writer, Artifact Registry Administrator, Storage Admin, Cloud Scheduler
+   Admin and Monitoring Viewer. Service Account User goes on the two accounts only, not on the project, where it would
+   let the key act as every service account, the default Compute one included. There is no Service Usage Admin or
+   Service Account Admin: the script enables the APIs and creates the runtime account itself;
+4. makes a JSON key and tells you the `keys add` command. If the organization blocks keys
+   (`iam.disableServiceAccountKeyCreation`), it makes none and sets up [impersonation](#google-cloud-run-without-a-key)
+   instead. It never lifts the policy. `--keyless` does that on purpose.
+
 ## 3. See the plan
 
 ```bash
 freeweave status          # live usage per provider
 freeweave plan --live -v  # where each component would go, and why
 ```
+
+`plan --live` also asks each provider what your key may do (Google Cloud's testIamPermissions, read-only) and lists
+every missing permission with the exact role to grant and the command that grants it:
+
+```text
+Permissions
+✗ cloudrun: 2 permissions missing
+    serviceusage.services.use   grant roles/serviceusage.serviceUsageConsumer  — call the project's APIs as the deployer
+    monitoring.timeSeries.list  grant roles/monitoring.viewer  — read CPU, memory, requests and egress this month (usage only)
+  To fix (review, then run them yourself):
+    gcloud projects add-iam-policy-binding my-project --member serviceAccount:freeweave-deployer@my-project.iam.gserviceaccount.com --role roles/serviceusage.serviceUsageConsumer --condition None
+    …
+```
+
+`up` runs the same check before it creates anything, and stops when a permission a deploy needs is missing. A
+permission that only `status` uses is a warning. Cloud Run has the check today; other adapters can add it.
 
 ## 4. Deploy
 
@@ -65,3 +104,57 @@ npx freeweave init --accept-tos
 npx freeweave keys add cloudflare
 npx freeweave up
 ```
+
+## Google Cloud Run without a key
+
+Many organizations block service-account keys (`constraints/iam.disableServiceAccountKeyCreation`). FreeWeave
+doesn't need one: it can act as the deployer through impersonation, so nothing long-lived leaves Google and the policy
+stays on.
+
+**On your machine.** Let your own account mint the deployer's tokens (the setup script does this when it can't make a
+key, or with `--keyless`), then hand FreeWeave the file `gcloud` writes:
+
+```bash
+gcloud iam service-accounts add-iam-policy-binding freeweave-deployer@my-project.iam.gserviceaccount.com \
+  --member user:you@example.com --role roles/iam.serviceAccountTokenCreator
+gcloud auth application-default login --impersonate-service-account freeweave-deployer@my-project.iam.gserviceaccount.com
+freeweave keys add cloudrun --token-stdin < ~/.config/gcloud/application_default_credentials.json
+```
+
+That file holds your gcloud login's refresh token, not a key; FreeWeave keeps it in the keychain like any token and
+exchanges it for a one-hour token of the deployer. Run `gcloud auth application-default login` again if your
+organization makes logins expire.
+
+**In CI (Workload Identity Federation).** GitHub Actions proves who it is with its own OIDC token; Google trusts it for
+one repository. Once:
+
+```bash
+gcloud iam workload-identity-pools create github --project my-project --location global
+gcloud iam workload-identity-pools providers create-oidc github --project my-project --location global \
+  --workload-identity-pool github --issuer-uri https://token.actions.githubusercontent.com \
+  --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
+  --attribute-condition "assertion.repository == 'you/app'"
+gcloud iam service-accounts add-iam-policy-binding freeweave-deployer@my-project.iam.gserviceaccount.com \
+  --project my-project --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/you/app"
+```
+
+Then, in the workflow, `google-github-actions/auth` writes a credential config (no secret in it) and FreeWeave reads it
+as the Cloud Run token:
+
+```yaml
+permissions: { contents: read, id-token: write }
+steps:
+  - uses: actions/checkout@v4
+  - uses: google-github-actions/auth@v2
+    with:
+      workload_identity_provider: projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github
+      service_account: freeweave-deployer@my-project.iam.gserviceaccount.com
+  - run: FREEWEAVE_CLOUDRUN_TOKEN="$(cat "$GOOGLE_APPLICATION_CREDENTIALS")" npx freeweave up --yes
+    env:
+      FREEWEAVE_SECRETS: ${{ secrets.FREEWEAVE_SECRETS }}
+      FREEWEAVE_SECRETS_PASSPHRASE: ${{ secrets.FREEWEAVE_SECRETS_PASSPHRASE }}
+```
+
+Export the bundle with `freeweave secrets export --no-tokens` so it carries no Cloud Run key ([Secrets](./secrets)).
+FreeWeave reads the OIDC token from a file or a URL; configs that get it from AWS or a program aren't supported.

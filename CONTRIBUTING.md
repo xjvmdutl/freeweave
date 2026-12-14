@@ -35,6 +35,9 @@ whose default export is the adapter. Users install it into their project and the
 6. `deploy(input, cred)` returns `{ resourceId, outputs, secrets }`. Put anything sensitive (passwords,
    connection strings) in `secrets` — it goes to the keychain, never to `state.json` or the terminal.
    List the layers you can deploy in `implemented.deploy`; the executor skips the rest.
+   Optionally `setup` (how to make the token, for `keys add <id> --setup`; no network) and `preflight` (a read-only
+   permission check `plan --live` and `up` run before anything is created, naming the exact role for each gap). Derive
+   both from one table of the permissions your calls use, like `packages/adapters/cloudrun/src/permissions.ts`.
 7. Test against a fake `fetch` (see any `*.test.ts` in `packages/adapters`) — CI never calls real APIs.
 8. Add `src/contract.test.ts` (copy one from another adapter). It runs only when `FREEWEAVE_<PROVIDER>_TOKEN`
    is set: locally with your own throwaway account, and nightly in the API contract workflow

@@ -1,5 +1,5 @@
 import { ProviderApiError, type FetchLike, type SpendGuardExtras, type SpendGuardStatus } from "@freeweave/core";
-import { isStatus, type GoogleClient, type ServiceAccountKey } from "./google.js";
+import { isStatus, type GoogleClient, type GoogleKey } from "./google.js";
 
 /**
  * The Cloud Run spend guard: a budget on the billing account that publishes to a Pub/Sub topic, and a kill switch
@@ -74,7 +74,7 @@ export interface SpendGuardDeps {
   /** Regions FreeWeave deploys to, whose services are checked for the free shape. */
   regions: readonly string[];
   /** Enable APIs on the key's project and wait for it. */
-  enableApis(key: ServiceAccountKey, services: readonly string[]): Promise<void>;
+  enableApis(key: GoogleKey, services: readonly string[]): Promise<void>;
   /** For the kill switch's /health. */
   fetch?: FetchLike;
 }
@@ -94,14 +94,14 @@ function amountOf(b: Budget): string {
 }
 
 export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDeps) {
-  const killSwitchSteps = (key: ServiceAccountKey, topic: string) => [
+  const killSwitchSteps = (key: GoogleKey, topic: string) => [
     `Deploy a kill switch subscribed to ${topic} that unlinks billing from ${key.project_id} when the cost passes the budget: follow ${KILL_SWITCH_GUIDE} (a Cloud Run function, or any HTTPS endpoint behind a push subscription).`,
     `Let it unlink billing: gcloud projects add-iam-policy-binding ${key.project_id} --member serviceAccount:<the kill switch's service account> --role roles/billing.projectManager`,
     "Check it: freeweave guard cloudrun",
   ];
 
   /** What to do when the key can't read or write budgets. */
-  function accessSteps(key: ServiceAccountKey, billing: string, e: unknown): string[] {
+  function accessSteps(key: GoogleKey, billing: string, e: unknown): string[] {
     const steps = disabled(e)
       ? [`Enable the APIs: gcloud services enable ${GUARD_APIS.join(" ")} --project ${key.project_id}`]
       : [
@@ -115,7 +115,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
     ];
   }
 
-  async function listBudgets(key: ServiceAccountKey, billing: string): Promise<Budget[]> {
+  async function listBudgets(key: GoogleKey, billing: string): Promise<Budget[]> {
     const budgets: Budget[] = [];
     let page = "";
     do {
@@ -127,7 +127,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
     return budgets;
   }
 
-  async function subscriptionCount(key: ServiceAccountKey, topic: string): Promise<number> {
+  async function subscriptionCount(key: GoogleKey, topic: string): Promise<number> {
     let count = 0;
     let page = "";
     do {
@@ -140,14 +140,14 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
   }
 
   /** The billing account linked to the project, or null when billing is unlinked. */
-  async function billingOf(key: ServiceAccountKey): Promise<string | null> {
+  async function billingOf(key: GoogleKey): Promise<string | null> {
     const info = await g.get<{ billingAccountName?: string; billingEnabled?: boolean }>(key, `${BILLING}/projects/${key.project_id}/billingInfo`);
     const billing = info.billingAccountName?.replace(/^billingAccounts\//, "");
     return billing && info.billingEnabled !== false ? billing : null;
   }
 
   /** Budgets that count this project's cost: no project filter (the whole billing account), or one naming it. */
-  async function covering(key: ServiceAccountKey, budgets: Budget[]): Promise<Budget[]> {
+  async function covering(key: GoogleKey, budgets: Budget[]): Promise<Budget[]> {
     let number: string | undefined;
     if (budgets.some((b) => b.budgetFilter?.projects?.length)) {
       // The API returns projects by number; the key's project is known by id.
@@ -163,7 +163,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
   }
 
   /** FreeWeave's services must stay at min 0, max 1, CPU only during requests: anything else bills past the free tier. */
-  async function scalingWarnings(key: ServiceAccountKey): Promise<{ details: string[]; warnings: string[] }> {
+  async function scalingWarnings(key: GoogleKey): Promise<{ details: string[]; warnings: string[] }> {
     const ok: string[] = [];
     const warnings: string[] = [];
     try {
@@ -193,7 +193,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
   }
 
   /** FreeWeave's push subscription on this topic, if there is one. */
-  async function ourKillSwitch(key: ServiceAccountKey, topic: string): Promise<{ endpoint: string } | null> {
+  async function ourKillSwitch(key: GoogleKey, topic: string): Promise<{ endpoint: string } | null> {
     const project = topic.split("/")[1];
     const sub = await g
       .get<{ topic?: string; pushConfig?: { pushEndpoint?: string } }>(key, `${PUBSUB}/projects/${project}/subscriptions/${KILL_SWITCH_SUBSCRIPTION}`)
@@ -209,7 +209,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
   }
 
   /** Add `member` to `role`, read-modify-write. */
-  async function grant(key: ServiceAccountKey, resource: string, role: string, member: string, getMethod: "GET" | "POST" = "POST"): Promise<void> {
+  async function grant(key: GoogleKey, resource: string, role: string, member: string, getMethod: "GET" | "POST" = "POST"): Promise<void> {
     const policy = getMethod === "GET" ? await g.get<IamPolicy>(key, `${resource}:getIamPolicy`) : await g.post<IamPolicy>(key, `${resource}:getIamPolicy`, {});
     const bindings = [...(policy.bindings ?? [])];
     const b = bindings.find((x) => x.role === role);
@@ -224,7 +224,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
    * Pub/Sub may sign pushes as it), a fresh key for it, the kill switch deployed with that key, and the push
    * subscription. Older keys are deleted once the kill switch runs with the new one.
    */
-  async function installKillSwitch(key: ServiceAccountKey, topic: string, deploy: NonNullable<SpendGuardExtras["deployKillSwitch"]>, log: (m: string) => void): Promise<void> {
+  async function installKillSwitch(key: GoogleKey, topic: string, deploy: NonNullable<SpendGuardExtras["deployKillSwitch"]>, log: (m: string) => void): Promise<void> {
     const step = async <T>(what: string, needs: string, run: () => Promise<T>): Promise<T> => {
       try {
         return await run();
@@ -287,7 +287,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
   }
 
   /** The budget and kill switch, without the scaling check. */
-  async function guard(key: ServiceAccountKey): Promise<SpendGuardStatus> {
+  async function guard(key: GoogleKey): Promise<SpendGuardStatus> {
     let billing: string | null;
     try {
       billing = await billingOf(key);
@@ -355,14 +355,14 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
     };
   }
 
-  async function status(key: ServiceAccountKey): Promise<SpendGuardStatus> {
+  async function status(key: GoogleKey): Promise<SpendGuardStatus> {
     const result = await guard(key);
     const scaling = await scalingWarnings(key);
     return { ...result, details: [...result.details, ...scaling.details], warnings: [...(result.warnings ?? []), ...scaling.warnings] };
   }
 
   /** Enable the APIs, create the topic and the budget (unless a budget already notifies a topic), then check. */
-  async function setup(key: ServiceAccountKey, log: (m: string) => void, extras: SpendGuardExtras = {}): Promise<SpendGuardStatus> {
+  async function setup(key: GoogleKey, log: (m: string) => void, extras: SpendGuardExtras = {}): Promise<SpendGuardStatus> {
     const billing = await billingOf(key);
     if (!billing) throw new Error(`${key.project_id} has no billing account linked, so nothing can be charged and there is nothing to guard.`);
     await enableApis(key, GUARD_APIS);
@@ -418,7 +418,7 @@ export function createSpendGuard({ g, regions, enableApis, fetch }: SpendGuardDe
    * Install FreeWeave's kill switch on `topic` when a deployer is lent and nothing else listens there, or when
    * FreeWeave's own is already there (to repair it). A subscriber someone else made is left alone.
    */
-  async function killSwitchFor(key: ServiceAccountKey, topic: string, extras: SpendGuardExtras, log: (m: string) => void): Promise<void> {
+  async function killSwitchFor(key: GoogleKey, topic: string, extras: SpendGuardExtras, log: (m: string) => void): Promise<void> {
     if (!extras.deployKillSwitch) {
       log("no kill switch deployed: register Cloudflare (`freeweave keys add cloudflare`) and run setup again, or deploy one yourself");
       return;

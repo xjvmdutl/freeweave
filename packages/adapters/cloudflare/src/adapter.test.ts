@@ -192,3 +192,14 @@ describe("exists", () => {
     await expect(createCloudflareAdapter({ fetch: denied.fetch }).exists!({ resourceId: "p-web", layer: "frontend" }, { ...cred, accountId: "acc1" })).rejects.toThrow(/10000/);
   });
 });
+
+describe("cloudflare setup", () => {
+  it("lists every token permission the adapter uses, on one account", () => {
+    const steps = createCloudflareAdapter().setup!({}).steps.join("\n");
+    for (const p of ["Account Settings: Read", "Account Analytics: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit"]) {
+      expect(steps).toContain(p);
+    }
+    expect(steps).toMatch(/not All accounts/);
+    expect(steps).toContain("https://dash.cloudflare.com/profile/api-tokens");
+  });
+});

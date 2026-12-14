@@ -4,14 +4,17 @@ import {
   type AccountIdentity,
   type Credential,
   type DeployInput,
+  type PermissionGap,
+  type PreflightReport,
   type FetchLike,
   type ProviderAdapter,
   type QuotaSnapshot,
   type QuotaUsage,
   type ScheduledCall,
 } from "@freeweave/core";
-import { googleClient, isStatus, parseKey, type ServiceAccountKey } from "./google.js";
+import { googleClient, isStatus, parseKey, type GoogleKey } from "./google.js";
 import { meta } from "./meta.js";
+import { APIS, grantCommand, PERMISSIONS, roleFor, RUNTIME_SA, runtimeEmail, SERVICES, setupGuide, type PermissionNeed } from "./permissions.js";
 import { buildContext, tarGz } from "./source.js";
 import { createSpendGuard } from "./spendguard.js";
 
@@ -25,6 +28,7 @@ const BILLING = "https://cloudbilling.googleapis.com/v1";
 const USAGE = "https://serviceusage.googleapis.com/v1";
 const IAM = "https://iam.googleapis.com/v1";
 const MONITORING = "https://monitoring.googleapis.com/v3";
+const RESOURCE_MANAGER = "https://cloudresourcemanager.googleapis.com/v1";
 
 /** Free regions: Tier 1 Cloud Run prices, North American egress, Cloud Storage's free tier (see meta.ts). */
 export const FREE_REGIONS = ["us-west1", "us-central1", "us-east1"] as const;
@@ -37,19 +41,8 @@ const MEMORY_GIB = 1;
 /** Largest image FreeWeave keeps: 0.5 GiB is free, and an update holds the old and new images for a few minutes. */
 export const MAX_IMAGE_BYTES = 450 * 1024 * 1024;
 const REPO = "freeweave";
-const RUNTIME_SA = "freeweave-runtime";
 
-/** APIs the deploy uses; enabling them is free. */
-export const SERVICES = [
-  "run.googleapis.com",
-  "cloudbuild.googleapis.com",
-  "artifactregistry.googleapis.com",
-  "storage.googleapis.com",
-  "cloudscheduler.googleapis.com",
-  "iam.googleapis.com",
-  "logging.googleapis.com",
-  "monitoring.googleapis.com",
-];
+export { SERVICES };
 
 const BUILD_FAILED = new Set(["FAILURE", "INTERNAL_ERROR", "TIMEOUT", "CANCELLED", "EXPIRED"]);
 
@@ -93,6 +86,8 @@ export interface CloudRunAdapterOptions {
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for a Cloud Build build. JVM images take a few minutes on e2-standard-2. */
   buildTimeoutMs?: number;
+  /** Reads a Workload Identity Federation token file (tests). */
+  readFile?: (path: string) => Promise<Uint8Array>;
 }
 
 /** A deployed service, from its resource id `projects/<p>/locations/<r>/services/<name>`. */
@@ -114,18 +109,21 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
   const now = options.now ?? (() => new Date());
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const buildTimeout = options.buildTimeoutMs ?? 20 * 60_000;
-  const g = googleClient({ fetch: options.fetch, now });
+  const g = googleClient({ fetch: options.fetch, now, readFile: options.readFile });
 
   /** Explain the errors a fresh project hits, instead of Google's raw message. */
-  function explain(e: unknown, key: ServiceAccountKey, what: string): never {
+  function explain(e: unknown, key: GoogleKey, what: string): never {
     if (e instanceof ProviderApiError) {
       if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(e.detail)) {
-        throw new Error(
-          `${e.message}. Enable the APIs once: gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com ${SERVICES.join(" ")} --project ${key.project_id}`,
-        );
+        throw new Error(`${e.message}. Enable the APIs once: gcloud services enable ${APIS.join(" ")} --project ${key.project_id}`);
       }
       if (e.status === 403) {
-        throw new Error(`${e.message}. ${key.client_email} may not ${what}; the roles it needs are listed at https://freeweave.dev/adapters/cloudrun.`);
+        // Google names the missing permission; say which role grants it, and where.
+        const need = roleFor(e.detail);
+        const grant = need ? `: ${grantCommand(key.project_id, `serviceAccount:${key.client_email}`, need.role, need.on)}` : "";
+        throw new Error(
+          `${e.message}. ${key.client_email} may not ${what}${grant}. \`freeweave plan --live\` lists every missing role; \`freeweave keys add cloudrun --setup\` prints a script that grants them all.`,
+        );
       }
     }
     throw e;
@@ -149,7 +147,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return { provider: meta.id, accountId: billing, label: `${key.project_id} (${key.client_email})` };
   }
 
-  async function waitOperation(key: ServiceAccountKey, base: string, op: Operation, what: string): Promise<Operation> {
+  async function waitOperation(key: GoogleKey, base: string, op: Operation, what: string): Promise<Operation> {
     const started = now().getTime();
     while (!op.done) {
       if (now().getTime() - started > 10 * 60_000) throw new Error(`${what} still running after 10 min (${op.name}).`);
@@ -160,16 +158,110 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return op;
   }
 
-  async function enableApis(key: ServiceAccountKey, services: readonly string[] = SERVICES): Promise<void> {
+  /** The APIs in `ids` that are not enabled on the key's project. */
+  async function disabledApis(key: GoogleKey, ids: readonly string[]): Promise<string[]> {
+    const q = new URLSearchParams();
+    for (const id of ids) q.append("names", `projects/${key.project_id}/services/${id}`);
+    const r = await g.get<{ services?: { name: string; state?: string }[] }>(key, `${USAGE}/projects/${key.project_id}/services:batchGet?${q}`);
+    const on = new Set((r.services ?? []).filter((s) => s.state === "ENABLED").map((s) => s.name.slice(s.name.lastIndexOf("/") + 1)));
+    return ids.filter((id) => !on.has(id));
+  }
+
+  /** Enable only the APIs that are off, so a key without Service Usage Admin works once they are on. */
+  async function enableApis(key: GoogleKey, services: readonly string[] = SERVICES): Promise<void> {
     try {
-      const op = await g.post<Operation>(key, `${USAGE}/projects/${key.project_id}/services:batchEnable`, { serviceIds: services });
+      const off = await disabledApis(key, services);
+      if (!off.length) return;
+      const op = await g.post<Operation>(key, `${USAGE}/projects/${key.project_id}/services:batchEnable`, { serviceIds: off });
       await waitOperation(key, USAGE, op, "Enabling the Google Cloud APIs");
     } catch (e) {
-      explain(e, key, "enable APIs (Service Usage Admin)");
+      explain(e, key, "enable APIs (Service Usage Admin, or enable them yourself)");
     }
   }
 
-  async function ensureRepository(key: ServiceAccountKey, region: string): Promise<void> {
+  /**
+   * testIamPermissions on the project and on the two service accounts (it needs no permission itself), and the
+   * API states. A permission granted on the project also counts for the service accounts.
+   */
+  async function preflight(cred: Credential, components: readonly DeployInput["spec"][]): Promise<PreflightReport> {
+    const key = parseKey(cred.token);
+    const project = key.project_id;
+    const member = `serviceAccount:${key.client_email}`;
+    const notes: string[] = [];
+    const fix: string[] = [];
+    const schedules = components.some((c) => c.layer === "backend" && (c.schedules?.length ?? 0) > 0);
+    const needs = PERMISSIONS.filter((p) => !(p.permission.startsWith("cloudscheduler.jobs.") && p.permission !== "cloudscheduler.jobs.list" && !schedules));
+
+    let off: string[] = [];
+    try {
+      off = await disabledApis(key, APIS);
+    } catch (e) {
+      if (!(e instanceof ProviderApiError)) throw e;
+      notes.push(`Couldn't read which APIs are enabled (${e.detail || e.status}).`);
+    }
+    if (off.length) fix.push(`gcloud services enable ${off.join(" ")} --project ${project}`);
+    const disabled = new Set(off);
+    if (disabled.has("cloudresourcemanager.googleapis.com")) {
+      notes.push("Permissions can't be checked until cloudresourcemanager.googleapis.com is enabled: run the fix, then check again.");
+      return { provider: meta.id, gaps: [], fix, notes };
+    }
+
+    const test = async (url: string, permissions: string[]): Promise<Set<string> | "missing"> => {
+      try {
+        const r = await g.post<{ permissions?: string[] }>(key, url, { permissions });
+        return new Set(r.permissions ?? []);
+      } catch (e) {
+        if (isStatus(e, 404)) return "missing";
+        throw e;
+      }
+    };
+    const unique = (on: PermissionNeed["on"]) => [...new Set(needs.filter((p) => (p.on ?? "project") === on || on === "project").map((p) => p.permission))];
+    const onProject = await test(`${RESOURCE_MANAGER}/projects/${project}:testIamPermissions`, unique("project"));
+    if (onProject === "missing") throw new Error(`Project ${project} not found, or the key can't see it.`);
+    const sa = async (email: string, on: "runtime" | "self") => {
+      try {
+        return await test(`${IAM}/projects/${project}/serviceAccounts/${email}:testIamPermissions`, unique(on));
+      } catch (e) {
+        if (!isStatus(e, 403)) throw e;
+        return new Set<string>();
+      }
+    };
+    const iamOff = disabled.has("iam.googleapis.com");
+    if (iamOff) notes.push("Service-account grants are checked on the project only until iam.googleapis.com is enabled.");
+    const onRuntime = iamOff ? new Set<string>() : await sa(runtimeEmail(project), "runtime");
+    const onSelf = iamOff ? new Set<string>() : await sa(key.client_email, "self");
+    const runtimeMissing = onRuntime === "missing";
+
+    const gaps: PermissionGap[] = [];
+    const has = (p: PermissionNeed) => {
+      if (onProject.has(p.permission)) return true;
+      const own = p.on === "runtime" ? onRuntime : p.on === "self" ? onSelf : undefined;
+      return own instanceof Set && own.has(p.permission);
+    };
+    for (const p of needs) {
+      if (p.when === "apis-off" && !off.some((id) => SERVICES.includes(id))) continue;
+      if (p.when === "no-runtime" && !runtimeMissing) continue;
+      if (has(p)) continue;
+      const on = p.on ?? "project";
+      gaps.push({ permission: p.permission, grant: on === "project" ? p.role : `${p.role} on ${on === "runtime" ? runtimeEmail(project) : key.client_email}`, why: p.why, impact: p.impact });
+    }
+
+    // Least privilege: enabling the APIs and creating the runtime account yourself beats granting the admin roles.
+    const roles = new Map<string, PermissionNeed["on"]>();
+    for (const p of needs) {
+      if (!gaps.some((g) => g.permission === p.permission && g.why === p.why)) continue;
+      if (p.when === "apis-off") continue; // `gcloud services enable` above
+      if (p.when === "no-runtime") {
+        fix.push(`gcloud iam service-accounts create ${RUNTIME_SA} --project ${project} --display-name "FreeWeave Cloud Run runtime (no roles)"`);
+        continue;
+      }
+      roles.set(`${p.on ?? "project"} ${p.role}`, p.on ?? "project");
+    }
+    for (const [k, on] of roles) fix.push(grantCommand(project, member, k.slice(k.indexOf(" ") + 1), on));
+    return { provider: meta.id, gaps, fix, notes };
+  }
+
+  async function ensureRepository(key: GoogleKey, region: string): Promise<void> {
     const parent = `projects/${key.project_id}/locations/${region}`;
     try {
       await g.get(key, `${AR}/${parent}/repositories/${REPO}`);
@@ -191,7 +283,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
   }
 
   /** A bucket for build sources in a free Cloud Storage region; objects are deleted after the build, and after a day at most. */
-  async function ensureBucket(key: ServiceAccountKey, region: string): Promise<string> {
+  async function ensureBucket(key: GoogleKey, region: string): Promise<string> {
     const bucket = `${key.project_id}-freeweave-src`;
     try {
       await g.get(key, `${STORAGE}/b/${bucket}`);
@@ -213,8 +305,8 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
   }
 
   /** The service runs as its own account with no roles, not as the deploy key. */
-  async function ensureRuntimeAccount(key: ServiceAccountKey): Promise<string> {
-    const email = `${RUNTIME_SA}@${key.project_id}.iam.gserviceaccount.com`;
+  async function ensureRuntimeAccount(key: GoogleKey): Promise<string> {
+    const email = runtimeEmail(key.project_id);
     try {
       await g.get(key, `${IAM}/projects/${key.project_id}/serviceAccounts/${email}`);
       return email;
@@ -232,7 +324,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return email;
   }
 
-  async function runBuild(key: ServiceAccountKey, input: DeployInput, bucket: string, object: string, image: string, dockerfile: string): Promise<string> {
+  async function runBuild(key: GoogleKey, input: DeployInput, bucket: string, object: string, image: string, dockerfile: string): Promise<string> {
     const op = await g.post<Operation>(key, `${BUILD}/projects/${key.project_id}/builds`, {
       source: { storageSource: { bucket, object } },
       steps: [{ name: "gcr.io/cloud-builders/docker", args: ["build", "--tag", image, "--file", dockerfile, "."] }],
@@ -265,12 +357,12 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     }
   }
 
-  function packageUrl(key: ServiceAccountKey, region: string, name: string): string {
+  function packageUrl(key: GoogleKey, region: string, name: string): string {
     return `${AR}/projects/${key.project_id}/locations/${region}/repositories/${REPO}/packages/${encodeURIComponent(name)}`;
   }
 
   /** Delete every version of the image except `keep`, so Artifact Registry holds one image per service. */
-  async function deleteOldImages(key: ServiceAccountKey, region: string, name: string, keep: string, input: DeployInput): Promise<void> {
+  async function deleteOldImages(key: GoogleKey, region: string, name: string, keep: string, input: DeployInput): Promise<void> {
     const { versions = [] } = await g.get<{ versions?: { name: string }[] }>(key, `${packageUrl(key, region, name)}/versions?pageSize=100`);
     let deleted = 0;
     for (const v of versions) {
@@ -286,13 +378,13 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     if (deleted) input.log(`deleted ${deleted} old image${deleted === 1 ? "" : "s"} from Artifact Registry`);
   }
 
-  async function imageSize(key: ServiceAccountKey, region: string, name: string, digest: string): Promise<number | undefined> {
+  async function imageSize(key: GoogleKey, region: string, name: string, digest: string): Promise<number | undefined> {
     const url = `${AR}/projects/${key.project_id}/locations/${region}/repositories/${REPO}/dockerImages/${encodeURIComponent(`${name}@${digest}`)}`;
     const img = await g.get<{ imageSizeBytes?: string }>(key, url);
     return img.imageSizeBytes === undefined ? undefined : Number(img.imageSizeBytes);
   }
 
-  async function allowPublic(key: ServiceAccountKey, serviceName: string): Promise<void> {
+  async function allowPublic(key: GoogleKey, serviceName: string): Promise<void> {
     const policy = await g.get<IamPolicy>(key, `${RUN}/${serviceName}:getIamPolicy`);
     const bindings = policy.bindings ?? [];
     if (bindings.some((b) => b.role === "roles/run.invoker" && b.members.includes("allUsers"))) return;
@@ -311,11 +403,11 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     }
   }
 
-  function jobsParent(key: ServiceAccountKey, region: string): string {
+  function jobsParent(key: GoogleKey, region: string): string {
     return `projects/${key.project_id}/locations/${region}`;
   }
 
-  async function listJobs(key: ServiceAccountKey, region: string): Promise<Job[]> {
+  async function listJobs(key: GoogleKey, region: string): Promise<Job[]> {
     const jobs: Job[] = [];
     let page = "";
     do {
@@ -327,10 +419,10 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return jobs;
   }
 
-  const jobPrefix = (key: ServiceAccountKey, region: string, resourceName: string) => `${jobsParent(key, region)}/jobs/${resourceName}--`;
+  const jobPrefix = (key: GoogleKey, region: string, resourceName: string) => `${jobsParent(key, region)}/jobs/${resourceName}--`;
 
   /** Refuse before building anything when the schedules wouldn't fit the free jobs. */
-  async function checkSchedules(key: ServiceAccountKey, region: string, input: DeployInput, calls: readonly ScheduledCall[]): Promise<Job[]> {
+  async function checkSchedules(key: GoogleKey, region: string, input: DeployInput, calls: readonly ScheduledCall[]): Promise<Job[]> {
     if (calls.length > FREE_JOBS) {
       throw new Error(`${input.component} has ${calls.length} schedules; Cloud Scheduler gives each billing account ${FREE_JOBS} free jobs, so nothing was deployed. Combine them into fewer calls.`);
     }
@@ -351,7 +443,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return jobs.filter((j) => j.name.startsWith(prefix));
   }
 
-  async function syncSchedules(key: ServiceAccountKey, region: string, input: DeployInput, url: string, calls: readonly ScheduledCall[], existing: readonly Job[]): Promise<void> {
+  async function syncSchedules(key: GoogleKey, region: string, input: DeployInput, url: string, calls: readonly ScheduledCall[], existing: readonly Job[]): Promise<void> {
     const prefix = jobPrefix(key, region, input.resourceName);
     const have = new Set(existing.map((j) => j.name));
     for (const [i, call] of calls.entries()) {
@@ -375,7 +467,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     for (const j of existing) if (!wanted.has(j.name)) await g.del(key, `${SCHEDULER}/${j.name}`);
   }
 
-  async function deleteJobs(key: ServiceAccountKey, region: string, resourceName: string): Promise<void> {
+  async function deleteJobs(key: GoogleKey, region: string, resourceName: string): Promise<void> {
     const prefix = jobPrefix(key, region, resourceName);
     let jobs: Job[] = [];
     try {
@@ -613,6 +705,11 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
         if (!isStatus(e, 404)) throw e;
       }
     },
+
+    /** `keys add cloudrun --setup`: one gcloud script with exactly the roles in permissions.ts. */
+    setup: setupGuide,
+
+    preflight,
 
     /**
      * A budget covering the project whose Pub/Sub topic has a subscriber (the kill switch), and FreeWeave's services

@@ -167,10 +167,16 @@ describe("cloudrun spend guard", () => {
   });
 });
 
+/** batchGet's answer for a project where none of the APIs asked for is on yet, so setup enables them. */
+function offApis(url: string) {
+  return new URL(url).searchParams.getAll("names").map((name) => ({ name, state: "DISABLED" }));
+}
+
 describe("cloudrun spend guard setup", () => {
   function setupWorld(w: World) {
     const base = world(w);
     return fake((method, url, body) => {
+      if (method === "GET" && url.includes("/services:batchGet")) return { json: { services: offApis(url) } };
       if (method === "POST" && url.endsWith("/services:batchEnable")) return { json: { name: "operations/en1", done: true } };
       if (method === "PUT" && url === `https://pubsub.googleapis.com/v1/${TOPIC}`) return { json: { name: TOPIC } };
       if (method === "POST" && url === `https://billingbudgets.googleapis.com/v1/billingAccounts/${BILLING}/budgets`) {
@@ -235,6 +241,7 @@ describe("cloudrun kill switch install", () => {
     const subs: Record<string, { topic: string; pushConfig: { pushEndpoint: string } }> = w.ours ? { [SUB]: { topic: TOPIC, pushConfig: { pushEndpoint: URL_ } } } : {};
     const base = world(w);
     return fake((method, url, body) => {
+      if (method === "GET" && url.includes("/services:batchGet")) return { json: { services: offApis(url) } };
       if (method === "POST" && url.endsWith("/services:batchEnable")) return { json: { name: "operations/en1", done: true } };
       if (method === "PUT" && url === `https://pubsub.googleapis.com/v1/${TOPIC}`) return { json: { name: TOPIC } };
       if (method === "POST" && url === `https://billingbudgets.googleapis.com/v1/billingAccounts/${BILLING}/budgets`) {

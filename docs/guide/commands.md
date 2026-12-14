@@ -6,12 +6,13 @@
 | `detect [dir] [--write]` | Print a `stack.yaml` draft for a repository |
 | `adapters` | List adapters, where they come from, and their terms facts |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | Verify a token and store it in the keychain; `--keychain` registers one another project already saved |
+| `keys add <provider> --setup [--project <id>] [--keyless]` | Print how to make the token with the right permissions: the steps, and for Cloud Run one `gcloud` script. Prints only |
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
 | `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | One passphrase-encrypted bundle of the project's tokens, secrets, outputs, master key and state, for another machine or CI (`FREEWEAVE_SECRETS`) |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
-| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why, and what the free plan does to it (cold starts, throttled CPU, what scheduled wake-ups cost). With no account registered it previews against every provider |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why, and what the free plan does to it (cold starts, throttled CPU, what scheduled wake-ups cost). With no account registered it previews against every provider. `--live` also checks each key's permissions |
 | `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]` | Create and wire everything; asks first |
 | `guard [provider …]` | Is the [spend guard](./spend-guards.md) of each provider that can bill you in place? Exit 1 if one isn't |
 | `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic, and the kill switch when Cloudflare is registered), print the rest |
@@ -25,6 +26,26 @@
 | `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
 | `doctor` | Stale terms reviews, unverified limits and missing spend guards |
 | `mcp` | Serve the tools to Claude Code and other MCP clients |
+
+## keys add --setup
+
+Prints what to create at the provider and with which scopes, then the `keys add` command; it runs nothing and needs
+no `init`. Cloudflare, Backblaze B2 and TiDB Cloud get the console page, the permissions or role, and what to paste.
+Google Cloud Run gets one bash script (the steps are its comments, so `> setup.sh` saves it) that enables the APIs,
+creates `freeweave-deployer` and `freeweave-runtime`, grants the roles the adapter's calls need and nothing more, and
+makes a key, or, where the organization blocks keys or with `--keyless`, sets up impersonation
+([Google Cloud Run without a key](./getting-started#google-cloud-run-without-a-key)). `--project` fills in the project;
+without it the script uses `gcloud config get-value project`, or `PROJECT=<id>`. Other adapters point to their page.
+
+## Permission preflight
+
+`plan --live` and `up` (unless `--offline`) ask each provider, read-only, whether the registered key may do what the
+stack needs, before anything is created. Each missing permission is listed with the exact role to grant, and the
+commands that grant them all; FreeWeave never runs them. `up` stops when a deploy permission is missing and goes on
+when only usage reading is (`status` would miss part of it), or when the check itself can't run. Cloud Run checks with
+`testIamPermissions` on the project and on its two service accounts, plus which APIs are enabled; Cloud Scheduler's
+write permissions are asked only when a backend has `schedules`. The check lives in the CLI, so the planner stays
+offline and deterministic.
 
 ## detect
 
@@ -60,8 +81,8 @@ change the placement.
 
 ## up
 
-Plans with live usage (unless `--offline`), shows what it will create or redeploy, checks every token and the
-keychain, then asks. It stops at the first failure; everything deployed before it is recorded, so the next run
+Plans with live usage (unless `--offline`), shows what it will create or redeploy, checks every token, each key's
+permissions (see [preflight](#permission-preflight)) and the keychain, then asks. It stops at the first failure; everything deployed before it is recorded, so the next run
 continues. A component the plan would move elsewhere is never recreated: use `relocate`.
 
 Code that hasn't changed since the last `up` is not redeployed: the same spec, the same resolved env, the same
