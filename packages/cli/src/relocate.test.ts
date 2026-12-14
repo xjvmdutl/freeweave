@@ -5,6 +5,7 @@ import { createStubAdapter, type AdapterMeta, type DeployResult, type Layer, typ
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Exec } from "./pgcopy.js";
 import { relocateCommand, type RelocateDeps } from "./relocate.js";
+import { BundleStore } from "./secretbundle.js";
 import { MemoryStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { downCommand } from "./down.js";
@@ -172,6 +173,13 @@ describe("relocate", () => {
   });
 
   describe("apply", () => {
+    it("refuses to move from FREEWEAVE_SECRETS, where nothing would keep the new copy's secrets", async () => {
+      answers = ["y"];
+      expect(await run(["web", "--to", "vercel", "--apply"], { store: new BundleStore({}) })).not.toBe(0);
+      expect(out.join("\n")).toContain("Refusing to relocate from FREEWEAVE_SECRETS");
+      expect(w.calls.filter((c) => c.startsWith("deploy:"))).toEqual([]);
+    });
+
     it("moves a frontend, rewires the backend, keeps the original until --finish", async () => {
       answers = ["y"];
       expect(await run(["web", "--to", "vercel", "--apply"])).toBe(0);

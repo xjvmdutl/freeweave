@@ -1,20 +1,20 @@
 import { createInterface } from "node:readline";
 
 /** Ask for a secret without echoing it. */
-export function promptHidden(question: string): Promise<string> {
+export function promptHidden(question: string, output: NodeJS.WriteStream = process.stdout): Promise<string> {
   return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    const rl = createInterface({ input: process.stdin, output, terminal: true });
     const writer = rl as unknown as { _writeToOutput: (s: string) => void };
     let asked = false;
     writer._writeToOutput = (s: string) => {
       if (!asked) {
-        process.stdout.write(s);
+        output.write(s);
         asked = true;
       }
     };
     rl.question(question, (answer) => {
       rl.close();
-      process.stdout.write("\n");
+      output.write("\n");
       resolve(answer.trim());
     });
   });

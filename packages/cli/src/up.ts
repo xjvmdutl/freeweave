@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { apply, parseStack, plan, previewActions, STATEFUL, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
+import { apply, internalBackends, parseStack, plan, previewActions, STATEFUL, type Credential, type Outputs, type ProviderAdapter } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
 import { literalSecrets, resolveUserEnv } from "./userenv.js";
-import { describeMesh, loadMesh, meshIssues, reportMeshIssues } from "./mesh.js";
+import { describeMesh, loadMesh, masterKeyName, meshIssues, reportMeshIssues } from "./mesh.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import { listFilesUnder } from "./files.js";
 import { checkResources } from "./existence.js";
@@ -176,6 +176,22 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
   }
 
+  // Without a keychain (CI reading FREEWEAVE_SECRETS) a new secret would last only for this run.
+  if (deps.store.ephemeral) {
+    const stateful = work.filter((a) => a.kind === "create" && STATEFUL.has(a.layer)).map((a) => a.component);
+    if (stateful.length) {
+      error(
+        `Refusing to create ${stateful.join(", ")} from FREEWEAVE_SECRETS: there is no keychain here, so its password ` +
+          "would have nowhere safe to go. Create it once with `freeweave up` on your machine, then `freeweave secrets export` again.",
+      );
+      return 1;
+    }
+    if (internalBackends(stack).length > 0 && (await deps.store.get(masterKeyName(stack.project))) === null) {
+      error("Refusing to deploy: the stack has internal backends and FREEWEAVE_SECRETS has no master key. Export again from the machine that holds it.");
+      return 1;
+    }
+  }
+
   // Secret outputs (database passwords) must have a safe home before we create anything.
   try {
     const probe = `output:${stack.project}/__probe__`;
@@ -246,7 +262,13 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     log(`${mark} ${r.component}: ${r.status}${r.detail ? ` — ${r.detail}` : ""}`);
     for (const [k, v] of Object.entries(r.outputs ?? {})) log(`    ${k}: ${v}`);
   }
-  if (storedSecrets) log("\nSecret outputs (passwords, connection strings) are in the OS keychain, never in state.json.");
+  const unsaved = deps.store.ephemeral && "changed" in deps.store ? [...(deps.store.changed as Set<string>)] : [];
+  if (unsaved.length) {
+    log(
+      `\nChanged in this run but not saved anywhere (no keychain): ${unsaved.join(", ")}. ` +
+        "Run `freeweave up` on your machine and `freeweave secrets export` again so the next run has them.",
+    );
+  } else if (storedSecrets && !deps.store.ephemeral) log("\nSecret outputs (passwords, connection strings) are in the OS keychain, never in state.json.");
 
   // Prove the private wiring holds: a backend marked internal without the middleware is still open.
   if (mesh && !values.offline) {

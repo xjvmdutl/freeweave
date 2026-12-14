@@ -203,10 +203,12 @@ freeweave up        # 계획과 작업 목록을 보여 주고, 확인 후 배�
 ```bash
 freeweave secrets set STRIPE_KEY   # 화면에 안 보이게 입력(또는 --stdin), OS 키체인에 저장
 freeweave secrets list             # 이름, 값의 출처, 쓰는 컴포넌트. 값은 보여 주지 않음
+freeweave secrets export | gh secret set FREEWEAVE_SECRETS   # CI나 다른 컴퓨터용 암호화 묶음
 ```
 
 `stack.yaml`에서는 `STRIPE_KEY: ${env.STRIPE_KEY}`로 씁니다. `up`은 셸, 키체인, `stack.yaml` 옆의 `.env` 순서로 찾아 비밀값으로
-넘기고, `stack.yaml`에 비밀값을 그대로 적으면 경고합니다. [자세히](https://xjvmdutl.github.io/freeweave/ko/guide/secrets).
+넘기고, `stack.yaml`에 비밀값을 그대로 적으면 경고합니다. `secrets export` / `import`는 토큰, 비밀값, DB 비밀번호, 상태를
+모두 다른 컴퓨터로 옮기고, `FREEWEAVE_SECRETS`로 GitHub Actions에서 배포합니다. [자세히](https://xjvmdutl.github.io/freeweave/ko/guide/secrets).
 
 ## 실제 앱을 클라우드 3곳에
 
@@ -367,7 +369,6 @@ claude mcp add freeweave -- npx -y freeweave mcp
 
 - `watch`가 한도뿐 아니라 배포한 앱이 살아 있는지도 확인
 - Postgres용 `freeweave backup`
-- 상태와 비밀값을 다른 컴퓨터로 옮기기, CI에서 배포하기
 - 옮겨도 주소가 그대로인 커스텀 도메인
 - 개발·운영 환경 분리
 - 비공개 연결: Worker 자동 서명·검사, Python·Java 도우미, 키 교체

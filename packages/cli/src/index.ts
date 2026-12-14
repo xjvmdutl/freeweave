@@ -10,7 +10,8 @@ import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
 import { keysCommand } from "./keys.js";
 import { secretsCommand } from "./secretscmd.js";
-import { KeychainStore } from "./secrets.js";
+import { KeychainStore, type SecretStore } from "./secrets.js";
+import { storeFromEnv } from "./secretbundle.js";
 import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
@@ -36,6 +37,10 @@ Usage:
   freeweave keys list                     Show registered providers
   freeweave secrets set <NAME> [--stdin]  Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
   freeweave secrets list | rm <NAME>      Names, where each value comes from and who uses it; never values
+  freeweave secrets export [-o file] [--no-tokens]
+                                          One encrypted bundle (tokens, secrets, outputs, master key, state)
+                                          for another machine or CI (FREEWEAVE_SECRETS + _PASSPHRASE)
+  freeweave secrets import [file]         Put a bundle's values into this machine's keychain
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
@@ -112,6 +117,9 @@ async function main(argv: string[]): Promise<number> {
   const { adapters, origins, problems } = await loadAdapters(builtInAdapters, cwd);
   for (const p of problems) console.error(`note: ${p}`);
   const metas = adapters.map((a) => a.meta);
+  // The keychain, or in CI the bundle in FREEWEAVE_SECRETS. Opened once, and only by commands that need it.
+  let opened: Promise<SecretStore> | undefined;
+  const store = () => (opened ??= storeFromEnv(process.env, cwd, () => new KeychainStore()));
 
   switch (command) {
     case "init": {
@@ -160,10 +168,10 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "keys":
-      return keysCommand(rest, { adapters, store: new KeychainStore(), cwd });
+      return keysCommand(rest, { adapters, store: await store(), cwd });
 
     case "secrets":
-      return secretsCommand(rest, { store: new KeychainStore(), cwd });
+      return secretsCommand(rest, { store: await store(), cwd });
 
     case "status": {
       const { values } = parseArgs({ args: rest, options: { "warn-at": { type: "string", default: "0.8" } } });
@@ -172,9 +180,9 @@ async function main(argv: string[]): Promise<number> {
         console.error("No providers registered. Use `freeweave keys add <provider>`.");
         return 1;
       }
-      const { snapshots, problems } = await collectSnapshots(state, adapters, new KeychainStore());
+      const { snapshots, problems } = await collectSnapshots(state, adapters, await store());
       console.log(renderStatus(snapshots, problems, Number(values["warn-at"])));
-      const checks = await checkResources(state, adapters, new KeychainStore());
+      const checks = await checkResources(state, adapters, await store());
       if (checks.length) console.log(`\nDeployed resources\n${renderResources(checks)}`);
       return 0;
     }
@@ -200,7 +208,7 @@ async function main(argv: string[]): Promise<number> {
       if (preview) for (const m of metas) registered.add(m.id);
       let snapshots = {};
       if (values.live) {
-        const live = await collectSnapshots(state, adapters, new KeychainStore());
+        const live = await collectSnapshots(state, adapters, await store());
         snapshots = live.snapshots;
         for (const p of live.problems) console.log(`- ${p}`);
       }
@@ -243,7 +251,7 @@ async function main(argv: string[]): Promise<number> {
     case "up":
       return upCommand(rest, {
         adapters,
-        store: new KeychainStore(),
+        store: await store(),
         cwd,
         confirm: process.stdin.isTTY
           ? async (q) => {
@@ -258,7 +266,7 @@ async function main(argv: string[]): Promise<number> {
     case "down":
       return downCommand(rest, {
         adapters,
-        store: new KeychainStore(),
+        store: await store(),
         cwd,
         ask: process.stdin.isTTY
           ? async (q) => {
@@ -271,18 +279,18 @@ async function main(argv: string[]): Promise<number> {
       });
 
     case "graph":
-      return graphCommand(rest, { adapters, store: new KeychainStore(), cwd });
+      return graphCommand(rest, { adapters, store: await store(), cwd });
 
     case "mesh":
-      return meshCommand(rest, { store: new KeychainStore(), cwd });
+      return meshCommand(rest, { store: await store(), cwd });
 
     case "watch":
-      return watchCommand(rest, { adapters, store: new KeychainStore(), cwd });
+      return watchCommand(rest, { adapters, store: await store(), cwd });
 
     case "relocate":
       return relocateCommand(rest, {
         adapters,
-        store: new KeychainStore(),
+        store: await store(),
         cwd,
         ask: process.stdin.isTTY
           ? async (q) => {

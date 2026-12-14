@@ -9,6 +9,7 @@
 | `keys remove <provider>` / `keys list` | Forget a provider / list registered ones |
 | `secrets set <NAME> [--stdin]` | Keep a value for `${env.NAME}` in the OS keychain (hidden prompt or stdin, never an argument) |
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
+| `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | One passphrase-encrypted bundle of the project's tokens, secrets, outputs, master key and state, for another machine or CI (`FREEWEAVE_SECRETS`) |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
 | `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | Create and wire everything; asks first |

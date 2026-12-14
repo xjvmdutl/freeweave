@@ -1,8 +1,9 @@
 # Secrets
 
 ::: warning Partly built
-Phase 1 works: `secrets set / list / rm`, the keychain lookup for `${env.NAME}`, where each value came from in `up`,
-and the literal-secret warning. The rest of this page is the design; the phases at the end say what comes next.
+`secrets set / list / rm / export / import`, the keychain lookup for `${env.NAME}`, `FREEWEAVE_SECRETS` for CI,
+where each value came from in `up`, and the literal-secret warning work. The per-component "current value" check
+under [One list](#one-list) is still design; the phases at the end say what comes next.
 :::
 
 A stack's secrets are spread over four places today: provider tokens (keychain), deploy outputs such as database
@@ -70,19 +71,66 @@ the master key.
 
 ## CI and a second machine
 
-The keychain stays on one machine, but `up` may run in GitHub Actions or on a colleague's laptop. Today provider
-tokens can come from `FREEWEAVE_<PROVIDER>_TOKEN` there, but deploy outputs (a database password) can only be
-stored in a keychain, so CI can't create a database.
+The keychain stays on one machine, but `up` may run in GitHub Actions or on another laptop. `secrets export` writes one
+encrypted bundle with everything the project's keychain holds: provider tokens, user secrets, deploy outputs (database
+passwords), the master key, and `state.json` (which holds no secrets, but says what was deployed).
 
 ```bash
 freeweave secrets export | gh secret set FREEWEAVE_SECRETS   # piped, never shown
-freeweave secrets import < bundle                            # on another machine
+freeweave secrets export -o bundle.txt                       # a file only you can read
+freeweave secrets import bundle.txt                          # on the other machine
 ```
 
-`export` writes one bundle: the master key, user secrets and outputs for the project. Without a keychain, `up`
-reads `FREEWEAVE_SECRETS`. A secret created there, such as a new database's password, would have nowhere safe to
-go (printing it would put it in the job log), so without a keychain `up` refuses to create a stateful component.
-Create it once locally, export again, and CI redeploys code from then on.
+- **Encrypted with a passphrase.** You type it twice (hidden), or set `FREEWEAVE_SECRETS_PASSPHRASE`. At least 12
+  characters. scrypt (N = 2^17) derives the key and AES-256-GCM seals the bundle, so a wrong passphrase or a changed
+  bundle is refused, never half-read. The bundle is one line, so it fits in a GitHub secret.
+- **Never on the terminal.** `export` refuses to print the bundle when stdout is a terminal: pipe it or use `-o`.
+  `-o` writes the file readable only by you and won't overwrite one.
+- **`--no-tokens`** leaves provider tokens out, for a CI that gets them from `FREEWEAVE_<PROVIDER>_TOKEN` instead.
+- **`import`** puts the values into this machine's keychain. A directory with no state takes the bundle's
+  `state.json`; one that already deployed keeps its own. A provider token for a different account than the directory
+  already uses is skipped (one account per provider). A bundle for another project is refused.
+
+### Deploying from GitHub Actions
+
+With `FREEWEAVE_SECRETS` set, every command reads the bundle instead of the keychain, opened with
+`FREEWEAVE_SECRETS_PASSPHRASE`; a checkout with no `.freeweave/state.json` gets the bundle's. Nothing written during
+the run outlives it, so:
+
+- `up` redeploys code, but **refuses to create a database, bucket, queue or observability component**: its new
+  password would have nowhere safe to go (printing it would put it in the job log). Create it once on your machine,
+  then export again.
+- `up` refuses when the stack has internal backends and the bundle has no master key.
+- `relocate` refuses: the new copy's secrets would be lost.
+- If a run changes a secret anyway (a provider returns a new password on redeploy), `up` names it at the end: run
+  `up` on your machine and export again.
+
+```yaml
+# .github/workflows/deploy.yml
+on:
+  push: { branches: [main] }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: npx freeweave up --yes
+        env:
+          FREEWEAVE_SECRETS: ${{ secrets.FREEWEAVE_SECRETS }}
+          FREEWEAVE_SECRETS_PASSPHRASE: ${{ secrets.FREEWEAVE_SECRETS_PASSPHRASE }}
+```
+
+Each run starts from the exported `state.json`, so export again after `up` creates something locally.
+
+### Values that log users out
+
+`secrets list` has an **if regenerated** column. A name like `JWT_SECRET`, `SESSION_KEY` or `COOKIE_SECRET` reads
+"signs users out", and `ENCRYPTION_KEY` reads "data encrypted with it can't be read". It is a guess from the name,
+but those are the values to carry with `export` rather than make anew on a new machine. `list` also shows deploy
+outputs and the master key when this machine holds them.
 
 ## Rotating
 
@@ -101,4 +149,5 @@ disagree. Database passwords are rotated by the provider; `up` picks the new one
 | Phase | What |
 | --- | --- |
 | 1 (done) | Master key; `secrets set / list / rm` for user secrets; keychain lookup for `${env.NAME}`; source shown by `up`; literal-secret warning |
-| 2 | `export` / `import` and `FREEWEAVE_SECRETS` for CI; `list` with outputs, mesh keys and whether each component has the current value |
+| 2 (done) | `export` / `import` and `FREEWEAVE_SECRETS` for CI; `list` with outputs, the master key and what regenerating a value breaks |
+| 3 | `list` shows whether each component has the current value (HMAC fingerprints in `state.json`) |

@@ -9,6 +9,8 @@ export interface SecretStore {
   get(provider: string): Promise<string | null>;
   set(provider: string, token: string): Promise<void>;
   delete(provider: string): Promise<boolean>;
+  /** True when nothing written here outlives the run (CI reading `FREEWEAVE_SECRETS`). */
+  readonly ephemeral?: boolean;
 }
 
 export class KeychainUnavailableError extends Error {
