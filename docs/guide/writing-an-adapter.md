@@ -34,6 +34,12 @@ export default adapter;
 - Put passwords and connection strings in `secrets`, never in `outputs`.
 - `exists(resource, cred)` is optional: is a deployed resource still there? Return `false` only when the provider
   says it isn't (a 404) and throw on anything else, because `up` deploys code again when it gets `false`.
+- `meta.spend` is for a provider that can bill the account (a payment method required or possibly on file, usage
+  past the free tier charged): `{ canCharge: true, guard, manualSteps }`. `up` then refuses to deploy there until the
+  guard is in place ([Spend guards](./spend-guards.md)). Implement the optional `spendGuard(cred)` (read-only:
+  `present`, `missing` or `unknown`, with details and steps) when the provider has an API that shows the guard, and
+  `setupSpendGuard(cred, log)` when it has a documented API to create it. Without them the guard counts as unknown and
+  the user follows `manualSteps`. Leave `meta.spend` out for a plan that can't charge.
 - `domain(resource, hostname, cred)` is optional, for `domain:` in stack.yaml: attach the hostname if it isn't yet and
   return `{ hostname, status: "active" | "pending", records, detail }`, where `records` are the DNS records the user
   must add (empty when the provider manages DNS). It must be idempotent: `up` calls it again to wait for the

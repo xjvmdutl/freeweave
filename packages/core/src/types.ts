@@ -75,6 +75,49 @@ export interface AdapterMeta {
   usageApi: UsageApi;
   /** Pages the limits and terms were read from; a monthly job reports when they change. */
   sources?: { limits: string[]; terms: string[] };
+  /**
+   * Whether the account can be billed, and the guard that keeps it from being billed. Omit for a plan that
+   * can't charge (no payment method, or usage past the limit is refused instead of billed).
+   */
+  spend?: SpendMeta;
+}
+
+/** A provider that can bill the account, and the guard `up` wants in place first (docs/guide/spend-guards.md). */
+export interface SpendMeta {
+  /**
+   * true: a payment method is required or may be on file, and usage past the free tier is billed. `up` refuses
+   * to deploy to such a provider until its spend guard is in place (or the user says otherwise, by name).
+   */
+  canCharge: boolean;
+  /** The guard in a few words, e.g. "budget + billing kill switch". */
+  guard: string;
+  /** Exact steps to set the guard up by hand, for a provider with no API to create or check it. */
+  manualSteps?: string[];
+}
+
+/**
+ * present: the guard is in place. missing: the provider says it isn't. unknown: it couldn't be checked
+ * (no permission, no API), so only the user can say.
+ */
+export type SpendGuardState = "present" | "missing" | "unknown";
+
+/** What the CLI can lend `setupSpendGuard` beyond the provider's own API. */
+export interface SpendGuardExtras {
+  /**
+   * Deploy a kill switch somewhere outside the guarded provider (FreeWeave: a Worker on the registered Cloudflare
+   * account) and return its https URL. Keys of `env` in `secretKeys` are secrets: never log them.
+   */
+  deployKillSwitch?(env: Record<string, string>, secretKeys: string[]): Promise<string>;
+}
+
+export interface SpendGuardStatus {
+  status: SpendGuardState;
+  /** What was found, one line each. Never secrets. */
+  details: string[];
+  /** Spend risks that don't make the guard missing, e.g. a service scaled past the free shape. */
+  warnings?: string[];
+  /** When not present: exact steps to put it in place, one per line. */
+  steps?: string[];
 }
 
 export interface AccountIdentity {
@@ -217,6 +260,16 @@ export interface ProviderAdapter {
    * false. Optional: without it, `up` trusts its own record.
    */
   exists?(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<boolean>;
+  /**
+   * Is the spend guard (`meta.spend`) in place on the account? Read-only; never creates anything. Optional:
+   * without it, the guard counts as unknown and the CLI prints `meta.spend.manualSteps`.
+   */
+  spendGuard?(cred: Credential): Promise<SpendGuardStatus>;
+  /**
+   * Create what the provider's documented API allows of the guard, leave what exists as it is, then return
+   * its status (with steps for whatever is left to do by hand). Only `freeweave guard setup` calls it.
+   */
+  setupSpendGuard?(cred: Credential, log: (message: string) => void, extras?: SpendGuardExtras): Promise<SpendGuardStatus>;
   /**
    * Attach `hostname` to a resource deploy() created, if it isn't yet, and say where it stands: the DNS records
    * the user must add and whether the certificate is issued. Idempotent: `up` calls it again to poll until the

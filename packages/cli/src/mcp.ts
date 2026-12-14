@@ -95,7 +95,8 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
       description:
         "Creates databases, storage, queues and backends on the user's free-plan accounts and wires them together. " +
         "Without confirm it only shows what would be created or redeployed. Show that preview to the user and " +
-        "call again with confirm: true only after they approve it.",
+        "call again with confirm: true only after they approve it. It refuses a provider that can bill the user " +
+        "(Cloud Run, B2) until its spend guard is in place; only the user can override that, from the CLI.",
       inputSchema: {
         file,
         offline: z.boolean().optional().describe("Plan without reading live usage"),
@@ -137,10 +138,12 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
   server.registerTool(
     "freeweave_doctor",
     {
-      title: "Check terms reviews",
-      description: "Reports adapters whose terms review is missing or stale and limits that were never verified.",
+      title: "Check terms reviews and spend guards",
+      description:
+        "Reports adapters whose terms review is missing or stale, limits that were never verified, and registered " +
+        "providers that can bill the user without a spend guard in place (GCP budget + kill switch, B2 caps).",
       inputSchema: {},
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async () => {
       const r = await exec(["doctor"]);

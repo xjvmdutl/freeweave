@@ -31,7 +31,12 @@ import type { AdapterMeta } from "@freeweave/core";
  * - AUP: no sharing accounts and no use that "disproportionately consumes resources"; Part B §5:
  *   Backblaze may change or restrict a Service with reasonable notice, and suspend at once for a breach.
  *   Part A §13: the terms may change "without notice".
- * - Nothing restricts automated use of the B2 API, which is the documented way to manage buckets and keys.
+ * - Nothing restricts automated use of the B2 API, which is the documented way to manage buckets and keys. *
+ * Spend guard: an account with a card on file is billed past the free tier (storage past 10 GB, egress past
+ * three times the stored amount). The only cap is Caps & Alerts in the web console: the native API
+ * (https://www.backblaze.com/apidocs/introduction-to-the-b2-native-api) has no call that reads or sets caps, and
+ * b2_authorize_account doesn't say whether a card is on file. So FreeWeave can't check the guard: the user sets
+ * the caps by hand and records it with `freeweave guard confirm b2`.
  */
 export const meta: AdapterMeta = {
   id: "b2",
@@ -51,6 +56,15 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-08",
   },
   usageApi: "none",
+  spend: {
+    canCharge: true,
+    guard: "Caps & Alerts at $0",
+    manualSteps: [
+      "Sign in at https://secure.backblaze.com and open Caps & Alerts.",
+      "Set the daily caps for storage, download bandwidth, Class B transactions and Class C transactions to $0, and save.",
+      "Optionally add an e-mail or text alert for each cap.",
+    ],
+  },
   sources: {
     limits: [
       "https://www.backblaze.com/cloud-storage/pricing",

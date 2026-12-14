@@ -175,3 +175,13 @@ describe("B2 adapter", () => {
     await expect(createB2Adapter({ fetch: f.fetch }).destroy({ resourceId: "bkt1/004key", layer: "storage" }, cred)).resolves.toBeUndefined();
   });
 });
+
+describe("b2 spend guard", () => {
+  it("can bill a card on file; Caps & Alerts has no API, so the guard is left to the user with exact steps", () => {
+    const adapter = createB2Adapter();
+    expect(adapter.meta.spend).toMatchObject({ canCharge: true, guard: "Caps & Alerts at $0" });
+    expect(adapter.meta.spend!.manualSteps!.join("\n")).toMatch(/storage, download bandwidth, Class B transactions and Class C transactions to \$0/);
+    expect(adapter.spendGuard).toBeUndefined();
+    expect(adapter.setupSpendGuard).toBeUndefined();
+  });
+});

@@ -12,7 +12,10 @@
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌 |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `guard [provider …]` | 과금할 수 있는 서비스마다 [과금 방지 장치](./spend-guards.md)가 있는지. 하나라도 없으면 1로 끝남 |
+| `guard setup <provider> [--yes]` | 서비스 API로 만들 수 있는 장치를 만들고(Cloud Run: 예산 + Pub/Sub 토픽) 나머지 단계를 출력 |
+| `guard confirm <provider>` | FreeWeave가 확인할 수 없는 장치(B2 Caps & Alerts)를 직접 만들었다고 기록 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
@@ -20,7 +23,7 @@
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
 | `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
-| `doctor` | 오래된 약관 검토와 확인 안 된 한도 |
+| `doctor` | 오래된 약관 검토, 확인 안 된 한도, 없는 과금 방지 장치 |
 | `mcp` | Claude Code 등 MCP 클라이언트에 도구 제공 |
 
 ## detect
@@ -50,6 +53,9 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 인증서가 발급될 때까지 15초마다 다시 확인합니다. 최대 `--domain-wait`분(기본 10, `0`이면 한 번만 확인)까지 기다립니다.
 아직 대기 중인 도메인은 오류가 아닙니다. 나중에 `up`을 다시 실행하면 확인하며, 바뀌지 않은 것은 다시 배포하지 않습니다.
 서비스가 도메인 연결을 거부하면 `up`은 1로 끝납니다.
+
+과금할 수 있는 서비스(Cloud Run, B2)에는 [과금 방지 장치](./spend-guards.md)가 있거나 `guard confirm`으로 확인하기 전까지 아무것도
+배포하지 않습니다. `--offline`에서도 확인합니다. `--allow-unguarded <provider>`를 주면 그래도 배포합니다.
 
 ## down
 

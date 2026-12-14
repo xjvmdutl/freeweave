@@ -105,6 +105,7 @@ export function googleClient(options: GoogleOptions) {
     get: <T>(key: ServiceAccountKey, url: string) => request<T>(key, "GET", url),
     post: <T>(key: ServiceAccountKey, url: string, body: Body = {}) => request<T>(key, "POST", url, body),
     patch: <T>(key: ServiceAccountKey, url: string, body: Body) => request<T>(key, "PATCH", url, body),
+    put: <T>(key: ServiceAccountKey, url: string, body: Body) => request<T>(key, "PUT", url, body),
     del: <T>(key: ServiceAccountKey, url: string) => request<T>(key, "DELETE", url),
     upload: <T>(key: ServiceAccountKey, url: string, data: Uint8Array, contentType: string) => request<T>(key, "POST", url, data, { contentType }),
   };
