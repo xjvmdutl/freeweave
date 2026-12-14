@@ -9,6 +9,7 @@ import { describeMesh, loadMesh, masterKeyName, meshIssues, reportMeshIssues } f
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import { listFilesUnder } from "./files.js";
 import { checkResources } from "./existence.js";
+import { connectDomains } from "./domains.js";
 import { renderPlan, table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { deployedMap, loadState, projectMismatch, saveState } from "./state.js";
@@ -55,6 +56,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       force: { type: "boolean" },
       recreate: { type: "string", multiple: true },
       "allow-unguarded": { type: "string", multiple: true },
+      "domain-wait": { type: "string", default: "10" },
     },
   });
   const allowUnguarded = new Set(values["allow-unguarded"] ?? []);
@@ -63,6 +65,11 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       error(`--allow-unguarded ${p}: no such provider.`);
       return 1;
     }
+  }
+  const domainWait = Number(values["domain-wait"]);
+  if (!Number.isFinite(domainWait) || domainWait < 0) {
+    error(`--domain-wait takes minutes (0 or more), not ${values["domain-wait"]}`);
+    return 1;
   }
 
   const file = resolve(deps.cwd, values.file!);
@@ -310,5 +317,20 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       saveState(deps.cwd, state);
     }
   }
-  return ok ? 0 : 1;
+
+  // Custom domains: attach, print the DNS records to add, wait (bounded) for the certificate.
+  const domainsOk = await connectDomains(
+    stack,
+    state.resources,
+    results.filter((r) => r.status === "done").map((r) => r.component),
+    {
+      adapters: deps.adapters,
+      credentialFor: (p) => creds.get(p),
+      log,
+      error,
+      sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+      waitMs: domainWait * 60_000,
+    },
+  );
+  return ok && domainsOk ? 0 : 1;
 }

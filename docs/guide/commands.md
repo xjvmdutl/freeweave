@@ -12,13 +12,14 @@
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | One passphrase-encrypted bundle of the project's tokens, secrets, outputs, master key and state, for another machine or CI (`FREEWEAVE_SECRETS`) |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--allow-unguarded <provider>] [--yes]` | Create and wire everything; asks first |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]` | Create and wire everything; asks first |
 | `guard [provider …]` | Is the [spend guard](./spend-guards.md) of each provider that can bill you in place? Exit 1 if one isn't |
 | `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic), print the rest |
 | `guard confirm <provider>` | Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts) |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
+| `dashboard [--port 8081] [-f file]` | A local page (127.0.0.1 only) to add, wire and edit components in `stack.yaml`, see placement and usage, and run `up` |
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; push the usage to the stack's observability component |
 | `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |
 | `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
@@ -50,6 +51,11 @@ or accept the loss with `--recreate <component>`. Only a clear "not found", for 
 on, counts as deleted; a missing permission or a network error doesn't. `--recreate` refuses anything that still
 exists or that couldn't be checked.
 
+After deploying, `up` attaches each component's [`domain`](./stack-yaml.md#custom-domains), prints the DNS records to
+add, and checks again every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10;
+`0` checks once). A domain still pending isn't an error: run `up` again later to check it, which redeploys nothing
+unchanged. A domain the provider refuses makes `up` exit with 1.
+
 A provider that can bill you (Cloud Run, B2) gets nothing until its [spend guard](./spend-guards.md) is in place or
 you confirmed it with `guard confirm`; `up` checks this even with `--offline`. `--allow-unguarded <provider>` deploys
 there anyway.
@@ -62,6 +68,13 @@ Dependents go first. Deleting a database, bucket, queue or observability stack n
 A resource that was already deleted at the provider no longer stops `down`: when the delete fails, `down` asks the
 provider, and if it answers "not found" for the account the resource was deployed on, only the record is removed
 (Cloudflare, Neon and Render so far). Any other failure still stops it.
+
+## dashboard
+
+Serves a page on `127.0.0.1` (port 8081 unless `--port`) and prints its address, with a random token that changes
+every run. The page reads and writes `stack.yaml`, every edit checked by the same schema as `plan` and `up`, with the
+file's comments kept; shows the plan and live usage; and runs `up --yes` after you confirm in the page, with its log
+streamed in. Secret values typed into it go to the keychain only. See [Dashboard](./dashboard.md).
 
 ## watch
 

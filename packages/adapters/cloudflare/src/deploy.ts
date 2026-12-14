@@ -4,6 +4,7 @@ import { CloudflareApiError, type CloudflareClient } from "./api.js";
 import { enableWorkersDev, ensureWorkersSubdomain } from "./subdomain.js";
 import { deleteHyperdrive, hyperdriveName, listHyperdrives, parsePostgresUrl, upsertHyperdrive } from "./hyperdrive.js";
 import { syncConsumers } from "./queues.js";
+import { explainDurableObjectError, planDurableObjects } from "./durable-objects.js";
 
 /** Workers runtime date the uploaded module targets. Bump deliberately. */
 export const COMPATIBILITY_DATE = "2026-11-01";
@@ -30,7 +31,8 @@ type Binding =
   | { type: "r2_bucket"; name: string; bucket_name: string }
   | { type: "hyperdrive"; name: string; id: string }
   | { type: "queue"; name: string; queue_name: string }
-  | { type: "service"; name: string; service: string };
+  | { type: "service"; name: string; service: string }
+  | { type: "durable_object_namespace"; name: string; class_name: string };
 
 /** D1 database. D1 has no network URL: Workers reach it through a binding named after the component. */
 export async function deployD1(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
@@ -70,7 +72,8 @@ export async function deployR2(api: CloudflareClient, input: DeployInput, cred: 
  * secret-derived env becomes secret_text, and Cloudflare-hosted dependencies are
  * bound natively (D1 → d1, R2 → r2_bucket, a queue → queue, to send). An outside Postgres
  * (Neon, Supabase) goes through Hyperdrive unless spec.hyperdrive is false. The Worker is made
- * the consumer of the queues in spec.consumes. Re-running uploads a new version.
+ * the consumer of the queues in spec.consumes. Classes in spec.durableObjects are bound as Durable Object
+ * namespaces; new ones are created (SQLite-backed) by a migration sent with the upload. Re-running uploads a new version.
  */
 export async function deployWorker(api: CloudflareClient, input: DeployInput, cred: Credential): Promise<DeployResult> {
   if (input.spec.layer !== "backend") throw new Error("deployWorker only handles backends");
@@ -110,6 +113,14 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
     }
     return { id: dep.resourceId, component };
   });
+  // Durable Object classes it exports: bound by name, new ones created by a migration with the upload.
+  const durableObjects = await planDurableObjects(api, input, cred.accountId!);
+  for (const b of durableObjects.bindings) {
+    if (bindings.some((o) => o.name === b.name)) {
+      throw new Error(`Durable Object binding ${b.name} clashes with another binding or env variable of the same name.`);
+    }
+  }
+  bindings.push(...durableObjects.bindings);
   // Before creating anything: without a workers.dev subdomain nothing could call this Worker.
   const subdomain = await ensureWorkersSubdomain(api, cred.accountId!, input.log);
   const hyperdrives = input.spec.hyperdrive ? await bindHyperdrives(api, input, cred.accountId!, bindings) : null;
@@ -125,6 +136,7 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
           // node:* imports need the Node.js compatibility layer.
           ...(nodeBuiltins ? { compatibility_flags: ["nodejs_compat"] } : {}),
           bindings,
+          ...(durableObjects.migration ? { migrations: durableObjects.migration } : {}),
         }),
       ],
       { type: "application/json" },
@@ -133,8 +145,13 @@ export async function deployWorker(api: CloudflareClient, input: DeployInput, cr
   form.append(moduleName, new Blob([new Uint8Array(code)], { type: "application/javascript+module" }), moduleName);
 
   const accountPath = `/accounts/${cred.accountId}/workers`;
-  await api.put(`${accountPath}/scripts/${input.resourceName}`, form);
+  await api.put(`${accountPath}/scripts/${input.resourceName}`, form).catch((e: unknown) => {
+    throw explainDurableObjectError(e, input);
+  });
   input.log(`Worker ${input.resourceName} uploaded (${bindings.length} bindings)`);
+  if (durableObjects.migration) {
+    input.log(`Durable Objects created: ${durableObjects.migration.new_sqlite_classes.join(", ")} (SQLite, migration ${durableObjects.migration.new_tag})`);
+  }
   if (hyperdrives) await removeStaleHyperdrives(api, input, cred.accountId!, hyperdrives);
   // Also when it only sends: that detaches it from queues it stopped consuming. A Worker with no
   // queue in its stack at all is left alone, so tokens without Queues access keep working.

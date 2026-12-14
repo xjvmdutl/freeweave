@@ -40,6 +40,11 @@ export default adapter;
   `present`, `missing` or `unknown`, with details and steps) when the provider has an API that shows the guard, and
   `setupSpendGuard(cred, log)` when it has a documented API to create it. Without them the guard counts as unknown and
   the user follows `manualSteps`. Leave `meta.spend` out for a plan that can't charge.
+- `domain(resource, hostname, cred)` is optional, for `domain:` in stack.yaml: attach the hostname if it isn't yet and
+  return `{ hostname, status: "active" | "pending", records, detail }`, where `records` are the DNS records the user
+  must add (empty when the provider manages DNS). It must be idempotent: `up` calls it again to wait for the
+  certificate. List the layers it handles in `meta.customDomains`; the planner keeps components with a domain off
+  adapters without them.
 - Test against a fake `fetch`, and add a `contract.test.ts` that runs against the real API when
   `FREEWEAVE_<PROVIDER>_TOKEN` is set.
 

@@ -9,6 +9,7 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: t.gettingStarted, link: `${prefix}/guide/getting-started` },
       { text: t.stack, link: `${prefix}/guide/stack-yaml` },
       { text: t.commands, link: `${prefix}/guide/commands` },
+      { text: t.dashboard, link: `${prefix}/guide/dashboard` },
     ],
   },
   {
@@ -44,8 +45,8 @@ const guide = (prefix: string, t: Record<string, string>) => [
   },
 ];
 
-const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
-const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
+const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", dashboard: "Dashboard", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
+const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", dashboard: "대시보드", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
 
 export default defineConfig({
   title: "FreeWeave",
