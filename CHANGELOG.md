@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `freeweave secrets export / import` move a project's secrets between machines, and `FREEWEAVE_SECRETS` deploys from
+  CI with no laptop (#126). The bundle holds provider tokens (`--no-tokens` leaves them out), user secrets, deploy
+  outputs, the master key and `state.json`, encrypted with a passphrase (scrypt + AES-256-GCM). `export` never prints it
+  to a terminal. Without a keychain, `up` redeploys code but refuses to create a database, bucket or queue, and
+  `relocate` refuses. `secrets list` also shows deploy outputs, the master key, and which values would sign users out
+  if made anew. The guide has a GitHub Actions workflow.
 - `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
   the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
   code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and

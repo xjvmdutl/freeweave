@@ -257,11 +257,13 @@ B2 has no usage API, so `status` can't show its usage.
 ```bash
 freeweave secrets set STRIPE_KEY   # hidden prompt, or --stdin; kept in the OS keychain
 freeweave secrets list             # names, where each comes from and who uses it; never values
+freeweave secrets export | gh secret set FREEWEAVE_SECRETS   # encrypted bundle for CI or another machine
 ```
 
 Use one in `stack.yaml` as `STRIPE_KEY: ${env.STRIPE_KEY}`. `up` looks in the shell, then the keychain, then a `.env` next to
-`stack.yaml`, passes it on as a secret, and warns about a secret written straight into `stack.yaml`.
-[More](https://xjvmdutl.github.io/freeweave/guide/secrets).
+`stack.yaml`, passes it on as a secret, and warns about a secret written straight into `stack.yaml`. `secrets export` /
+`import` carry everything (tokens, secrets, database passwords, state) to another machine, and `FREEWEAVE_SECRETS` deploys
+from GitHub Actions. [More](https://xjvmdutl.github.io/freeweave/guide/secrets).
 
 ## A real app on three clouds
 
@@ -484,7 +486,6 @@ Next:
 
 - `watch` checks that the deployed app is up, not only its quotas
 - `freeweave backup` for Postgres
-- Move state and secrets to another machine, and deploy from CI
 - Custom domains, so a move keeps the address
 - Separate dev and prod environments
 - Private wiring: Workers sign and check on their own, Python and Java helpers, key rotation

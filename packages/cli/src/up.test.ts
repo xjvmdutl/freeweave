@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStubAdapter, type AdapterMeta, type Layer, type ProviderAdapter } from "@freeweave/core";
 import { beforeEach, describe, expect, it } from "vitest";
+import { BundleStore } from "./secretbundle.js";
 import { MemoryStore, type SecretStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { secretKey, upCommand } from "./up.js";
@@ -103,6 +104,24 @@ describe("up", () => {
     expect(text).toMatch(/MAIL\s+\.env/);
     expect(text).toContain("api.env.LEAKED_TOKEN is written in stack.yaml");
     expect(text).not.toContain("sk_test_kc");
+  });
+
+  it("from FREEWEAVE_SECRETS (no keychain), refuses to create a database but redeploys code", async () => {
+    const ci = new BundleStore({});
+    const a = adapters();
+    expect(await run(["--yes"], a, ci)).toBe(1);
+    expect(out.join("\n")).toContain("Refusing to create db from FREEWEAVE_SECRETS");
+    expect(a.deployed).toEqual([]);
+
+    // The database was created on the laptop and exported; CI redeploys the code with its password.
+    expect(await run(["--yes"])).toBe(0);
+    const bundled = new BundleStore({ [secretKey("demo", "db")]: (await store.get(secretKey("demo", "db")))! });
+    writeFileSync(join(cwd, "dist", "index.js"), "export default { fetch() {} }");
+    const b = adapters();
+    out = [];
+    expect(await run(["--yes"], b, bundled)).toBe(0);
+    expect(b.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+    expect(out.join("\n")).not.toContain("not saved anywhere");
   });
 
   it("records its project, and refuses another project in the same directory", async () => {

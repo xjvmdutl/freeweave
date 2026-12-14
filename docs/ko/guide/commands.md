@@ -9,6 +9,7 @@
 | `keys remove <provider>` / `keys list` | 서비스 삭제 / 등록 목록 |
 | `secrets set <NAME> [--stdin]` | `${env.NAME}` 값을 OS 키체인에 저장 (보이지 않는 입력이나 stdin, 인자로는 절대 안 받음) |
 | `secrets list` / `secrets rm <NAME>` | 이름, 값의 출처, 쓰는 컴포넌트 (값은 안 보여 줌) / 하나 삭제 |
+| `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌 |
 | `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | 만들고 연결. 먼저 물어봄 |
