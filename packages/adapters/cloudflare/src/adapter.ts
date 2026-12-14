@@ -12,6 +12,7 @@ import { detachWorkerDomains, workerDomain } from "./domains.js";
 import { deployFrontend } from "./frontend.js";
 import { deleteHyperdrive, listHyperdrives } from "./hyperdrive.js";
 import { meta } from "./meta.js";
+import { scriptNamespaces } from "./durable-objects.js";
 import { bindingName } from "./deploy.js";
 import { deployQueue, listQueues, removeConsumersOf } from "./queues.js";
 
@@ -304,7 +305,14 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
             });
           }
           await detachWorkerDomains(api, cred.accountId, resource.resourceId);
-          await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}`);
+          // A Worker with Durable Objects can only be deleted with force, which deletes its classes and their data too.
+          const hasClasses =
+            resource.layer === "backend" &&
+            (await scriptNamespaces(api, cred.accountId, resource.resourceId).catch((e: unknown) => {
+              if (e instanceof CloudflareApiError && (e.status === 401 || e.status === 403)) return [];
+              throw e;
+            })).length > 0;
+          await api.request("DELETE", `${base}/workers/scripts/${resource.resourceId}${hasClasses ? "?force=true" : ""}`);
           if (resource.layer === "backend") {
             // A token without Hyperdrive access could not have made any configs.
             const configs = await listHyperdrives(api, cred.accountId, resource.resourceId).catch((e: unknown) => {

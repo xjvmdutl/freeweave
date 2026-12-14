@@ -15,6 +15,8 @@ function fake(handler: (c: Call) => { status?: number; result?: unknown; errors?
       (call.method === "GET" && /\/hyperdrive\/configs\?/.test(url) && !handlesHyperdrive) || (call.method === "GET" && /\/queues\?/.test(url) && !handlesQueues)
         ? { result: [] }
         : handler(call);
+    // Durable Object namespaces: an empty list unless the handler answers with one.
+    if (call.method === "GET" && /\/durable_objects\/namespaces\?/.test(url) && !Array.isArray(r.result) && !r.status) r.result = [];
     const status = r.status ?? 200;
     return { ok: status < 400, status, json: async () => ({ success: status < 400, errors: r.errors ?? [], result: r.result }) };
   };
@@ -186,6 +188,7 @@ describe("cloudflare destroy", () => {
       "DELETE /accounts/acc1/d1/database/d1-uuid",
       "GET /accounts/acc1/queues?page=1&per_page=100",
       "GET /accounts/acc1/workers/domains?service=p-api",
+      "GET /accounts/acc1/workers/durable_objects/namespaces?page=1&per_page=1000",
       "DELETE /accounts/acc1/workers/scripts/p-api",
       "GET /accounts/acc1/hyperdrive/configs?page=1&per_page=50",
     ]);
@@ -401,6 +404,7 @@ describe("cloudflare queues", () => {
       "GET /accounts/acc1/queues?page=1&per_page=100",
       "DELETE /accounts/acc1/queues/q-jobs/consumers/c-1",
       "GET /accounts/acc1/workers/domains?service=p-api",
+      "GET /accounts/acc1/workers/durable_objects/namespaces?page=1&per_page=1000",
       "DELETE /accounts/acc1/workers/scripts/p-api",
       "DELETE /accounts/acc1/queues/q-jobs",
     ]);

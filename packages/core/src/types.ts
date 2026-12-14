@@ -61,6 +61,8 @@ export interface AdapterMeta {
    * to an HTTPS URL the producer names (Upstash QStash), so there is no `consumes` link.
    */
   queueDelivery?: "consumer" | "url";
+  /** Can a backend here host Durable Objects (`durableObjects` in stack.yaml)? Cloudflare only. */
+  durableObjects?: boolean;
   /**
    * Layers whose resources can take a custom domain (`domain:` in stack.yaml), through the adapter's
    * `domain()`. Omit = none: the planner won't place a component with a domain here.

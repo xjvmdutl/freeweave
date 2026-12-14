@@ -52,7 +52,7 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `domain`(커스텀 도메인, 아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고), `domain`(커스텀 도메인, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `durableObjects`(Worker가 export하는 Cloudflare Durable Object 클래스, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고), `domain`(커스텀 도메인, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
@@ -122,6 +122,35 @@ jobs:
 `${jobs.enqueueUrl}<받을 URL>`에 `Authorization: Bearer <token>`으로 POST합니다. 무료 플랜은 하루 1,000번 전달(재시도도
 셈), 큐 10개, 메시지당 1 MB까지입니다. `up` 전에 Upstash 콘솔에서 QStash를 한 번 열어 두세요. `token`은 큐 전용이 아니라
 계정의 QStash 토큰입니다.
+
+## `durableObjects`로 실시간·방별 상태 다루기
+
+Cloudflare의 Worker는 [Durable Object](https://developers.cloudflare.com/durable-objects/) 클래스를 export할 수
+있습니다. 채팅방·게임·문서 하나마다 객체 하나가 생기고, 각자 SQLite 저장소를 가지며, 그 방의 요청과 WebSocket은 모두
+그 객체로 갑니다. backend에 클래스를 적습니다:
+
+```yaml
+chat:
+  layer: backend
+  runtime: node-edge
+  main: ./chat-relay/src/index.ts   # export default { fetch } 와 export class ChatRoom extends DurableObject
+  durableObjects:
+    - binding: CHAT_ROOM            # env.CHAT_ROOM.idFromName(tripId) → 그 방의 객체
+      className: ChatRoom
+  expectedUsage:
+    doRequests: 20000               # 하루: 호출, WebSocket 연결, 받은 메시지 ÷ 20
+```
+
+- 클래스마다 `env.<binding>`으로 바인딩됩니다. 모듈은 default export 옆에 같은 이름으로 클래스를 export해야 합니다.
+- 첫 배포에서 클래스를 SQLite 기반으로 만듭니다(Workers Free 플랜은 이것만 허용). 이후 배포는 새 클래스만 추가합니다.
+  `durableObjects`에서 뺀 클래스는 지우지 않고 데이터도 남깁니다. 데이터가 더는 필요 없을 때까지 계속 export하세요.
+  `down`은 Worker를 지우면서 그 클래스와 저장된 데이터도 모두 지웁니다.
+- Cloudflare에서만 돌아가므로 backend는 Cloudflare에 배치되고, `relocate`·`watch`가 옮기지 않습니다.
+- 무료 플랜: 하루 요청 100,000건(받은 WebSocket 메시지는 1/20건, 보내는 메시지는 무료), 하루 duration 13,000 GB-s,
+  하루 행 읽기 500만·쓰기 10만, 저장 5 GB. [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
+  (`ctx.acceptWebSocket`)를 쓰세요. 소켓이 열려 있어도 한가한 방은 duration이 청구되지 않지만, `ws.accept()`는 소켓이
+  열려 있는 내내 청구됩니다. FreeWeave는 아직 Durable Object 사용량을 Cloudflare에서 읽지 않으니, `plan`이 셀 수 있게
+  `expectedUsage`(`doRequests`, `doDurationGBs`, `doRowsRead`, `doRowsWritten`, `doStorageGB`)를 적어 주세요.
 
 ## `schedules`로 예약 작업 돌리기
 

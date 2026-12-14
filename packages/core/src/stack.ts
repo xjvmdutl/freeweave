@@ -76,6 +76,20 @@ const componentSchema = z.discriminatedUnion("layer", [
      */
     consumes: z.array(z.string()).default([]),
     /**
+     * Durable Object classes the Worker exports (Cloudflare, SQLite-backed): each is bound as env.<binding>.
+     * A class is created on its first deploy and never deleted by `up`, only by `down`.
+     */
+    durableObjects: z
+      .array(
+        z.object({
+          binding: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "a JavaScript name such as CHAT_ROOM"),
+          className: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "the exported class name, such as ChatRoom"),
+        }),
+      )
+      .default([])
+      .refine((d) => new Set(d.map((o) => o.binding)).size === d.length, "each binding name only once")
+      .refine((d) => new Set(d.map((o) => o.className)).size === d.length, "each class only once"),
+    /**
      * internal: only components wired to this backend in stack.yaml may call it; every call is signed
      * and checked (see docs/guide/mesh.md). public (default): anyone may.
      */

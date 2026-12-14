@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Cloudflare: a backend can host Durable Objects. List the classes the Worker exports under `durableObjects`
+  (`- { binding: CHAT_ROOM, className: ChatRoom }`); each is bound as `env.CHAT_ROOM`. The first deploy creates them
+  SQLite-backed, the only kind the Workers Free plan allows, with a migration sent along with the upload; later deploys
+  migrate only classes that are new, from the script's current migration tag. `up` never deletes a class or its data;
+  `down` deletes the Worker with its classes. A backend with `durableObjects` is placed only on adapters that say they
+  can host them (`durableObjects: true` in `AdapterMeta`, Cloudflare today), and `relocate` and `watch` won't move it.
+  The Workers Free limits (100,000 requests, 13,000 GB-s, 5M rows read and 100,000 written a day, 5 GB stored; an
+  incoming WebSocket message counts as 1/20 of a request) are new quotas `doRequests`, `doDurationGBs`, `doRowsRead`,
+  `doRowsWritten` and `doStorageGB`. Their usage isn't read from Cloudflare yet, so set `expectedUsage`.
 - Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
   gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
   one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's
