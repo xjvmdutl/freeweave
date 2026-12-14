@@ -1,7 +1,7 @@
 import { autoRelocationAllowed, commercialCheck, pingPongCheck } from "./compliance.js";
 import { expectedUsageOf, type ComponentSpec, type Stack } from "./stack.js";
 import type { AdapterMeta, Layer, QuotaSnapshot, RelocationRecord } from "./types.js";
-import { dependencies, deployOrder } from "./wiring.js";
+import { dependencies, deployOrder, domainOf } from "./wiring.js";
 
 export interface ScoreBreakdown {
   headroom: number;
@@ -163,11 +163,12 @@ export function plan(input: PlanInput): PlanResult {
       alternatives: eligible.slice(1).map((e) => e.candidate),
       rejected,
       warnings,
-      // A queue consumer stays with its queue.
+      // A queue consumer stays with its queue; Durable Objects keep their data where they are; a custom domain's DNS records point at this provider.
       autoRelocatable:
         stack.policy.autoRelocate === "stateless" &&
         autoRelocationAllowed(best.meta, spec.layer) &&
-        !(spec.layer === "backend" && spec.consumes.length > 0),
+        !(spec.layer === "backend" && (spec.consumes.length > 0 || spec.durableObjects.length > 0)) &&
+        domainOf(spec) === undefined,
     });
   }
 
@@ -179,8 +180,16 @@ export function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string 
   if (spec.layer === "backend" && !(meta.runtimes ?? []).includes(spec.runtime)) {
     return `no ${spec.runtime} runtime`;
   }
+  if (spec.layer === "backend" && spec.durableObjects.length > 0 && !meta.durableObjects) return "no Durable Objects";
+  // A provider offers scheduled jobs by declaring a `scheduledJobs` quota.
+  if (spec.layer === "backend" && spec.schedules.length > 0 && !meta.quotas.some((q) => q.key === "scheduledJobs")) {
+    return "no scheduled jobs";
+  }
   if (spec.layer === "database" && !(meta.engines ?? []).includes(spec.engine)) {
     return `no ${spec.engine} engine`;
+  }
+  if (domainOf(spec) && !(meta.customDomains ?? []).includes(spec.layer)) {
+    return `no custom domains for a ${spec.layer}`;
   }
   return null;
 }

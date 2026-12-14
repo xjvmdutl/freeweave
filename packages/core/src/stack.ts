@@ -3,6 +3,20 @@ import { z } from "zod";
 
 const envSchema = z.record(z.string(), z.string()).default({});
 
+/**
+ * A custom domain you own, e.g. api.example.com: a hostname only (no https://, port, path or wildcard).
+ * `up` attaches it and prints the DNS records to add; the component gets a `domainUrl` output.
+ */
+const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
+    "a hostname such as app.example.com (no https://, path or trailing dot)",
+  )
+  .optional();
+
 const componentSchema = z.discriminatedUnion("layer", [
   z.object({
     layer: z.literal("frontend"),
@@ -26,6 +40,7 @@ const componentSchema = z.discriminatedUnion("layer", [
         z.string(),
       )
       .default({}),
+    domain: domainSchema,
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),
@@ -61,12 +76,45 @@ const componentSchema = z.discriminatedUnion("layer", [
      */
     consumes: z.array(z.string()).default([]),
     /**
+     * Durable Object classes the Worker exports (Cloudflare, SQLite-backed): each is bound as env.<binding>.
+     * A class is created on its first deploy and never deleted by `up`, only by `down`.
+     */
+    durableObjects: z
+      .array(
+        z.object({
+          binding: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "a JavaScript name such as CHAT_ROOM"),
+          className: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "the exported class name, such as ChatRoom"),
+        }),
+      )
+      .default([])
+      .refine((d) => new Set(d.map((o) => o.binding)).size === d.length, "each binding name only once")
+      .refine((d) => new Set(d.map((o) => o.className)).size === d.length, "each class only once"),
+    /**
      * internal: only components wired to this backend in stack.yaml may call it; every call is signed
      * and checked (see docs/guide/mesh.md). public (default): anyone may.
      */
     ingress: z.enum(["public", "internal"]).default("public"),
     /** With ingress: internal, paths still open to anyone: exact, or a prefix ending in "/*" (health checks, webhooks). */
     publicPaths: z.array(z.string().regex(/^\/[^?#]*$/, "a path such as /health or /webhooks/*")).default([]),
+    /**
+     * HTTP calls the provider makes on a schedule, for jobs that ran in-process (`@Scheduled`, node-cron) and
+     * stop running once the backend scales to zero. Only providers with a scheduler take them (on Cloud Run,
+     * Cloud Scheduler jobs). `headers` may use `${env.NAME}`, passed as a secret; not `${component.output}`.
+     */
+    schedules: z
+      .array(
+        z.object({
+          /** Unix cron, five fields: "*\/5 * * * *". */
+          cron: z.string().regex(/^\S+(\s+\S+){4}$/, "a five-field cron expression such as */5 * * * *"),
+          path: z.string().regex(/^\/[^#\s]*$/, "a path such as /internal/scheduled/tick"),
+          method: z.enum(["GET", "POST"]).default("POST"),
+          /** IANA time zone the cron is read in, e.g. Asia/Seoul. */
+          timeZone: z.string().default("Etc/UTC"),
+          headers: z.record(z.string(), z.string()).default({}),
+        }),
+      )
+      .default([]),
+    domain: domainSchema,
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),
@@ -117,9 +165,21 @@ export const stackSchema = z.object({
   project: z.string().min(1),
   usage: z.enum(["personal", "commercial"]),
   regionHint: z.string().optional(),
-  components: z.record(z.string(), componentSchema).refine((c) => Object.keys(c).length > 0, {
-    message: "at least one component is required",
-  }),
+  components: z
+    .record(z.string(), componentSchema)
+    .refine((c) => Object.keys(c).length > 0, {
+      message: "at least one component is required",
+    })
+    .superRefine((components, ctx) => {
+      const seen = new Map<string, string>();
+      for (const [name, spec] of Object.entries(components)) {
+        const domain = "domain" in spec ? spec.domain : undefined;
+        if (!domain) continue;
+        const other = seen.get(domain);
+        if (other) ctx.addIssue({ code: "custom", path: [name, "domain"], message: `${domain} is already the domain of ${other}` });
+        else seen.set(domain, name);
+      }
+    }),
   /** Private wiring between components (docs/guide/mesh.md). */
   mesh: z
     .object({
@@ -171,13 +231,16 @@ export const OPS_PER_MESSAGE = 3;
  * Expected quota consumption for a component, keyed by quota key.
  * Size hints map onto the conventional keys `storageMB` / `storageGB`, and a queue's
  * message count onto `queueOps` (write + read + delete per message under 64 KB) and `queueMessages`
- * (providers that bill per delivered message), and an observability
+ * (providers that bill per delivered message), a backend's `schedules` onto `scheduledJobs`, and an observability
  * component's volumes onto `logsGB` / `tracesGB` / `activeSeries`.
  */
 export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
   const usage: Record<string, number> = { ...(spec.expectedUsage ?? {}) };
   if (spec.layer === "database" && spec.expectedSizeMB > 0) {
     usage.storageMB = (usage.storageMB ?? 0) + spec.expectedSizeMB;
+  }
+  if (spec.layer === "backend" && spec.schedules.length > 0) {
+    usage.scheduledJobs = (usage.scheduledJobs ?? 0) + spec.schedules.length;
   }
   if (spec.layer === "storage" && spec.expectedSizeGB > 0) {
     usage.storageGB = (usage.storageGB ?? 0) + spec.expectedSizeGB;

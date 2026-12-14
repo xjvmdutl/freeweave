@@ -31,6 +31,11 @@ const QUOTA_LABEL: Record<string, string> = {
   r2ClassA: "R2 Class A ops / month",
   r2ClassB: "R2 Class B ops / month",
   queueOps: "Queue operations today",
+  doRequests: "Durable Object requests today",
+  doDurationGBs: "Durable Object duration today (GB-s)",
+  doRowsRead: "Durable Object rows read today",
+  doRowsWritten: "Durable Object rows written today",
+  doStorageGB: "Durable Object storage (GB)",
   queues: "Queues",
   queueMessages: "Queue deliveries today",
   stacks: "Grafana stacks",
@@ -47,6 +52,12 @@ const QUOTA_LABEL: Record<string, string> = {
   hyperdriveConfigs: "Hyperdrive configs",
   hyperdriveQueries: "Hyperdrive queries today",
   instanceHours: "Instance hours / month",
+  vcpuSeconds: "vCPU-seconds / month",
+  gibSeconds: "GiB-seconds / month",
+  requests: "Requests / month",
+  buildMinutes: "Build minutes / month",
+  artifactStorageMB: "Image storage (MiB)",
+  scheduledJobs: "Scheduled jobs",
 };
 
 type Risk = Alert["kind"];

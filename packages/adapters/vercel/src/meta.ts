@@ -22,6 +22,8 @@ export const meta: AdapterMeta = {
   layers: ["frontend", "backend"],
   runtimes: ["node", "node-edge"],
   regions: ["global-edge"],
+  // Project domains (https://vercel.com/docs/domains/working-with-domains/add-a-domain); only frontends deploy here.
+  customDomains: ["frontend"],
   quotas: [
     { key: "bandwidthGB", unit: "GB", period: "month", limit: 100 },
     { key: "functionInvocations", unit: "count", period: "month", limit: 1_000_000, layers: ["backend"] },

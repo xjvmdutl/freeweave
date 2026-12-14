@@ -51,8 +51,8 @@ policy:
 
 | 레이어 | 필드 |
 | --- | --- |
-| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `domain`(커스텀 도메인, 아래 참고), `framework`(참고용) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `durableObjects`(Worker가 export하는 Cloudflare Durable Object 클래스, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고), `domain`(커스텀 도메인, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
@@ -123,6 +123,60 @@ jobs:
 셈), 큐 10개, 메시지당 1 MB까지입니다. `up` 전에 Upstash 콘솔에서 QStash를 한 번 열어 두세요. `token`은 큐 전용이 아니라
 계정의 QStash 토큰입니다.
 
+## `durableObjects`로 실시간·방별 상태 다루기
+
+Cloudflare의 Worker는 [Durable Object](https://developers.cloudflare.com/durable-objects/) 클래스를 export할 수
+있습니다. 채팅방·게임·문서 하나마다 객체 하나가 생기고, 각자 SQLite 저장소를 가지며, 그 방의 요청과 WebSocket은 모두
+그 객체로 갑니다. backend에 클래스를 적습니다:
+
+```yaml
+chat:
+  layer: backend
+  runtime: node-edge
+  main: ./chat-relay/src/index.ts   # export default { fetch } 와 export class ChatRoom extends DurableObject
+  durableObjects:
+    - binding: CHAT_ROOM            # env.CHAT_ROOM.idFromName(tripId) → 그 방의 객체
+      className: ChatRoom
+  expectedUsage:
+    doRequests: 20000               # 하루: 호출, WebSocket 연결, 받은 메시지 ÷ 20
+```
+
+- 클래스마다 `env.<binding>`으로 바인딩됩니다. 모듈은 default export 옆에 같은 이름으로 클래스를 export해야 합니다.
+- 첫 배포에서 클래스를 SQLite 기반으로 만듭니다(Workers Free 플랜은 이것만 허용). 이후 배포는 새 클래스만 추가합니다.
+  `durableObjects`에서 뺀 클래스는 지우지 않고 데이터도 남깁니다. 데이터가 더는 필요 없을 때까지 계속 export하세요.
+  `down`은 Worker를 지우면서 그 클래스와 저장된 데이터도 모두 지웁니다.
+- Cloudflare에서만 돌아가므로 backend는 Cloudflare에 배치되고, `relocate`·`watch`가 옮기지 않습니다.
+- 무료 플랜: 하루 요청 100,000건(받은 WebSocket 메시지는 1/20건, 보내는 메시지는 무료), 하루 duration 13,000 GB-s,
+  하루 행 읽기 500만·쓰기 10만, 저장 5 GB. [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
+  (`ctx.acceptWebSocket`)를 쓰세요. 소켓이 열려 있어도 한가한 방은 duration이 청구되지 않지만, `ws.accept()`는 소켓이
+  열려 있는 내내 청구됩니다. FreeWeave는 아직 Durable Object 사용량을 Cloudflare에서 읽지 않으니, `plan`이 셀 수 있게
+  `expectedUsage`(`doRequests`, `doDurationGBs`, `doRowsRead`, `doRowsWritten`, `doStorageGB`)를 적어 주세요.
+
+## `schedules`로 예약 작업 돌리기
+
+0개로 축소되는 백엔드는 프로세스 안의 타이머(Spring `@Scheduled`, node-cron)가 멈춥니다: 요청이 없으면 아무것도 돌지
+않습니다. 작업마다 HTTP 엔드포인트를 두고, 서비스가 cron으로 부르게 하세요:
+
+```yaml
+api:
+  layer: backend
+  runtime: docker
+  path: ./backend
+  schedules:
+    - cron: "*/5 * * * *"              # 다섯 필드 Unix cron
+      path: /internal/scheduled/tick
+      timeZone: Asia/Seoul             # 기본 Etc/UTC
+      method: POST                     # 기본 POST, 또는 GET
+      headers:
+        X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+```
+
+- 엔드포인트도 백엔드의 다른 경로처럼 공개되어 있으니 위처럼 공유 비밀 헤더를 확인하세요. 헤더 값에는 `${env.NAME}`을
+  쓸 수 있고(secret으로 전달, 출력 안 함), 다른 컴포넌트의 출력은 쓸 수 없습니다.
+- `schedules`가 있는 백엔드는 스케줄러가 있는 서비스에만 배치됩니다. 지금은 [Google Cloud Run](/ko/adapters/cloudrun)
+  뿐입니다(Cloud Scheduler: 결제 계정당 무료 작업 3개, 그래서 호출은 최대 3개이고 `plan`은 `scheduledJobs`로 셉니다).
+- 재배포 중이면 호출이 두 번 오거나 빠질 수 있으니 작업을 멱등하게 만드세요.
+
 ## `observability`로 로그·메트릭·트레이스 모으기
 
 `observability` 컴포넌트는 다른 컴포넌트가 텔레메트리를 보내는 OTLP 엔드포인트입니다. 지금은 Grafana Cloud만 제공합니다
@@ -170,7 +224,45 @@ web:
 (`fetch("/api/me")`)로 부르면 되고, 백엔드에 프론트용 CORS 설정도 필요 없습니다. Cloudflare는 프론트의 Worker에서,
 Vercel은 자동으로 만든 `vercel.json`의 rewrites로, Netlify는 자동으로 만든 `_redirects`로 처리합니다.
 
-이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 직접 적어 주세요.
+이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 프론트에 `domain`을
+주고 `${web.domainUrl}`을 참조하거나, 주소를 직접 적어 주세요.
+
+## 커스텀 도메인
+
+`domain`을 쓰면 프론트엔드나 백엔드를 내 도메인으로 서비스합니다:
+
+```yaml
+web:
+  layer: frontend
+  dist: ./web/dist
+  domain: app.example.com
+  env:
+    API_BASE_URL: ${api.domainUrl}
+    SHARE_BASE_URL: ${web.domainUrl}
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  domain: api.example.com
+  env:
+    CORS_ORIGINS: ${web.domainUrl},http://localhost:5173
+```
+
+- 컴포넌트를 배포한 뒤 `up`은 서비스에 도메인을 연결하고, DNS 호스팅에 추가할 레코드를 출력한 다음, 인증서가 발급될 때까지
+  15초마다 다시 확인합니다. 최대 `--domain-wait`분(기본 10)까지 기다립니다. 그때까지 안 되면 레코드를 추가하고 나중에 `up`을
+  다시 실행하세요. 도메인을 다시 확인하고, 바뀌지 않은 것은 다시 배포하지 않습니다.
+- 컴포넌트에 `domainUrl` 출력(`https://<domain>`)이 생깁니다. `url`은 서비스가 준 원래 주소(예: `*.workers.dev`) 그대로이고
+  계속 동작하니, 다른 컴포넌트가 쓸 쪽을 골라 연결하세요.
+- 프론트엔드의 `${web.domainUrl}`은 stack.yaml만 보고 알 수 있어서 프론트 배포를 기다리지 않습니다. 그래서 프론트 주소를 한
+  곳에만 적을 수 있습니다: 프론트는 백엔드를(`${api.domainUrl}`), 백엔드는 CORS용으로 프론트를(`${web.domainUrl}`) 참조해도
+  순환 참조가 되지 않습니다. `${web.url}`이면 순환이 됩니다. 백엔드의 `domainUrl`은 보통 출력이라, 그걸 참조하는 쪽이
+  백엔드 다음에 배포됩니다.
+- 도메인을 연결할 수 있는 서비스에만 `domain`이 있는 컴포넌트를 둡니다: Cloudflare(프론트·백엔드. 도메인의 zone이 같은
+  Cloudflare 계정에 있어야 하고, DNS 레코드는 Cloudflare가 직접 추가), Vercel(프론트), Render(백엔드). 나머지는 planner가
+  "no custom domains"로 제외합니다. DNS 레코드가 그 서비스를 가리키므로 `autoRelocate`로는 옮기지 않습니다. 직접
+  `relocate`한 뒤에는 `up`이 새 서비스에 도메인을 연결하고 새 레코드를 출력합니다.
+- stack.yaml에서 `domain`을 지워도 서비스에서 연결이 풀리지는 않으니 대시보드에서 풀어 주세요. `down`은 리소스를 지우며,
+  Cloudflare에서는 그 전에 도메인 연결을 먼저 풉니다.
 
 ## `${env.NAME}`으로 내 비밀값 넘기기
 

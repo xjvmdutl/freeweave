@@ -5,7 +5,7 @@ const base = (spec: Record<string, unknown>, map: Record<string, string>) =>
   ({
     project: "taro",
     component: "api",
-    spec: { layer: "backend", runtime: "python", path: "./backend", bundle: true, hyperdrive: true, consumes: [], ingress: "public", publicPaths: [], env: {}, ...spec },
+    spec: { layer: "backend", runtime: "python", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], schedules: [], env: {}, ...spec },
     resourceName: "taro-api",
     env: {},
     secretEnvKeys: [],

@@ -85,6 +85,7 @@ export const PROVIDER_OUTPUTS: Record<string, Partial<Record<Layer, string[]>>> 
   neon: { database: ["projectId", "region", "url (secret)"] },
   atlas: { database: ["projectId", "cluster", "host", "database", "region", "url (secret)", "password (secret)"] },
   render: { backend: ["url", "serviceId"] },
+  cloudrun: { backend: ["url", "service", "region", "image"] },
   turso: { database: ["name", "hostname", "url", "region", "authToken (secret)"] },
   upstash: {
     database: ["name", "url", "host", "port", "region", "token (secret)", "readOnlyToken (secret)", "redisUrl (secret)"],

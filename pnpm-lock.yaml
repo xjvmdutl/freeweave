@@ -36,6 +36,9 @@ importers:
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../packages/adapters/cloudflare
+      '@freeweave/adapter-cloudrun':
+        specifier: workspace:*
+        version: link:../packages/adapters/cloudrun
       '@freeweave/adapter-grafana':
         specifier: workspace:*
         version: link:../packages/adapters/grafana
@@ -88,6 +91,12 @@ importers:
       '@freeweave/mesh':
         specifier: workspace:*
         version: link:../../mesh
+
+  packages/adapters/cloudrun:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
 
   packages/adapters/grafana:
     dependencies:
@@ -161,6 +170,9 @@ importers:
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../adapters/cloudflare
+      '@freeweave/adapter-cloudrun':
+        specifier: workspace:*
+        version: link:../adapters/cloudrun
       '@freeweave/adapter-grafana':
         specifier: workspace:*
         version: link:../adapters/grafana

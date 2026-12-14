@@ -1,8 +1,8 @@
 import { meshInjection, proxyCanSign, type MeshMaterial } from "./mesh.js";
 import type { Placement } from "./planner.js";
 import type { Stack } from "./stack.js";
-import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter } from "./types.js";
-import { dependencies, deployOrder, ENV_SOURCE, referencedOutputs, resolveEnv } from "./wiring.js";
+import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter, ScheduledCall } from "./types.js";
+import { dependencies, deployOrder, domainOutputs, ENV_SOURCE, referencedOutputs, resolveEnv, staticOutputs } from "./wiring.js";
 
 /** What `up` remembers about a deployed component (no secrets). */
 export interface ResourceRecord {
@@ -223,6 +223,7 @@ interface Prepared {
   proxy: Record<string, string>;
   secretEnvKeys: string[];
   wired: DeployedDependency[];
+  schedules: ScheduledCall[];
   meshProxy?: { caller: string; keys: Record<string, string> };
 }
 
@@ -237,7 +238,8 @@ function prepare(
 ): Prepared {
   const spec = ctx.stack.components[name]!;
   const userEnv = Object.fromEntries(Object.entries(ctx.userEnv ?? {}).filter((e): e is [string, string] => e[1] !== undefined));
-  const env = resolveEnv(spec.env, { ...values, [ENV_SOURCE]: userEnv });
+  const known = { ...staticOutputs(ctx.stack), ...values };
+  const env = resolveEnv(spec.env, { ...known, [ENV_SOURCE]: userEnv });
   const secretEnvKeys = Object.entries(spec.env)
     .filter(([, raw]) => referencedOutputs(raw).some((r) => r.component === ENV_SOURCE || secretKeys[r.component]?.has(r.output)))
     .map(([k]) => k);
@@ -247,7 +249,8 @@ function prepare(
     const secrets = Object.fromEntries([...(secretKeys[d] ?? [])].flatMap((k) => (values[d]?.[k] === undefined ? [] : [[k, values[d]![k]!]])));
     return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
-  const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, values) : {};
+  const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, known) : {};
+  const schedules = (spec.layer === "backend" ? spec.schedules : []).map((c) => ({ ...c, headers: resolveEnv(c.headers, { [ENV_SOURCE]: userEnv }) }));
   const mesh = meshInjection(ctx.stack, name, ctx.mesh, values);
   // In report mode a proxy that can't sign sends unsigned calls, as meshIssues warned; given keys, its adapter would refuse.
   const meshProxy = ctx.stack.mesh.mode === "enforce" || proxyCanSign(provider) ? mesh.proxy : undefined;
@@ -256,6 +259,7 @@ function prepare(
     proxy,
     secretEnvKeys: [...secretEnvKeys, ...mesh.secretEnvKeys],
     wired,
+    schedules,
     ...(meshProxy ? { meshProxy } : {}),
   };
 }
@@ -277,7 +281,7 @@ async function deployWith(
   const note = async (input: BuildInput, data: Uint8Array | string) => {
     reads.set(`${input.kind}:${input.path}`, await sha256(data));
   };
-  const result = await adapter.deploy(
+  const deployed = await adapter.deploy(
     {
       project: ctx.stack.project,
       component: name,
@@ -288,6 +292,7 @@ async function deployWith(
       secretEnvKeys: prepared.secretEnvKeys,
       ...(prepared.meshProxy ? { meshProxy: prepared.meshProxy } : {}),
       dependencies: prepared.wired,
+      ...(prepared.schedules.length ? { schedules: prepared.schedules } : {}),
       regionHint: ctx.stack.regionHint,
       baseDir: ctx.baseDir,
       readFile: async (p) => {
@@ -311,6 +316,8 @@ async function deployWith(
     },
     ctx.credentialFor(provider),
   );
+  // A custom domain's URL is known from stack.yaml; `up` attaches the domain after the deploy.
+  const result = { ...deployed, outputs: { ...deployed.outputs, ...domainOutputs(spec) } };
   const inputs = [...reads.keys()].sort().map((k) => {
     const i = k.indexOf(":");
     return { kind: k.slice(0, i) as BuildInput["kind"], path: k.slice(i + 1) };
@@ -363,6 +370,7 @@ async function fingerprintOf(provider: string, spec: unknown, prepared: Prepared
     proxy: Object.entries(prepared.proxy).sort(([a], [b]) => a.localeCompare(b)),
     secretEnvKeys: [...prepared.secretEnvKeys].sort(),
     wired: prepared.wired.map((w) => [w.component, w.provider, w.resourceId]),
+    ...(prepared.schedules.length ? { schedules: prepared.schedules } : {}),
     ...(prepared.meshProxy ? { meshProxy: prepared.meshProxy } : {}),
     reads: [...reads.entries()].sort(([a], [b]) => a.localeCompare(b)),
   });

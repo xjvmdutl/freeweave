@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { all, edge, pg } from "./fixtures.test-helpers.js";
+import { all, edge, hobby, pg } from "./fixtures.test-helpers.js";
 import { headroomOf, latencyOf, plan } from "./planner.js";
 import { stackSchema, type Stack } from "./stack.js";
 
@@ -55,6 +55,16 @@ describe("plan", () => {
     const api = placements.find((p) => p.component === "api")!;
     expect(api.provider).toBe("edge");
     expect(api.breakdown.colocation).toBe(1);
+  });
+
+  it("places a backend with schedules only where scheduled jobs exist, and counts them", () => {
+    const s = stack({ components: { api: { layer: "backend", runtime: "node-edge", schedules: [{ cron: "*/5 * * * *", path: "/tick" }] } } });
+    const none = plan({ stack: s, adapters: all, registered: everyone });
+    expect(none.unplaced[0]?.rejected).toContainEqual({ provider: "edge", reason: "no scheduled jobs" });
+    const cron = { ...edge, quotas: [...edge.quotas, { key: "scheduledJobs", unit: "jobs", period: "none" as const, limit: 1 }] };
+    expect(plan({ stack: s, adapters: [cron], registered: everyone }).placements[0]?.provider).toBe("edge");
+    const two = stack({ components: { api: { layer: "backend", runtime: "node-edge", schedules: [{ cron: "* * * * *", path: "/a" }, { cron: "* * * * *", path: "/b" }] } } });
+    expect(plan({ stack: two, adapters: [cron], registered: everyone }).unplaced[0]?.rejected[0]?.reason).toMatch(/not enough free-tier quota left \(scheduledJobs/);
   });
 
   it("refuses a provider whose quota would overflow", () => {
@@ -172,5 +182,26 @@ describe("latencyOf", () => {
     expect(latencyOf(pg, "ap-southeast")).toBe(0.6);
     expect(latencyOf(pg, "eu-west")).toBe(0.2);
     expect(latencyOf(edge, "eu-west")).toBe(1);
+  });
+});
+
+describe("custom domains", () => {
+  const withDomain = stack({
+    components: { web: { layer: "frontend", domain: "app.example.com" } },
+    policy: { autoRelocate: "stateless" },
+  });
+
+  it("places a component with a domain only where the adapter can attach one, and never auto-relocates it", () => {
+    const adapters = [{ ...edge, customDomains: ["frontend" as const] }, hobby];
+    const { placements } = plan({ stack: withDomain, adapters, registered: everyone });
+    expect(placements[0]).toMatchObject({ component: "web", provider: "edge", autoRelocatable: false });
+    expect(placements[0]!.rejected).toContainEqual({ provider: "hobby", reason: "no custom domains for a frontend" });
+    const without = stack({ components: { web: { layer: "frontend" } }, policy: { autoRelocate: "stateless" } });
+    expect(plan({ stack: without, adapters, registered: everyone }).placements[0]!.autoRelocatable).toBe(true);
+  });
+
+  it("leaves it unplaced when no provider can", () => {
+    const { unplaced } = plan({ stack: withDomain, adapters: all, registered: everyone });
+    expect(unplaced.map((u) => u.component)).toEqual(["web"]);
   });
 });

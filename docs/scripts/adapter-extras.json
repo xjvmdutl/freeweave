@@ -5,7 +5,7 @@
       "ko": "계정 하나로 범위를 제한한 Custom API 토큰."
     },
     "read": ["Account Settings: Read", "Account Analytics: Read", "D1: Read", "Hyperdrive: Read", "Queues: Read"],
-    "deploy": ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit"],
+    "deploy": ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit", "Zone: Read and SSL and Certificates: Read, for `domain:` (the second only to see when the certificate is issued)"],
     "outputs": {
       "frontend": ["url", "script"],
       "backend": ["url", "script", "hyperdrive_<DB>"],
@@ -20,7 +20,9 @@
         "Hyperdrive caches read queries for up to a minute. To see a write at once, read in the same statement as the write (`WITH … INSERT … SELECT`) or put a volatile function such as `now()` in the query.",
         "Frontends are Workers static assets; `dist:` is the build folder and `spa: true` serves `index.html` for unknown paths.",
         "A `queue` is a Cloudflare Queue. A Worker that references it gets a binding to send (`jobs` → `env.JOBS.send(…)`); a backend with `consumes: [jobs]` is attached as its consumer and receives batches in its `queue()` handler. Messages up to 128 KB, kept 24 hours on the free plan; an operation is each 64 KB written, read or deleted, so a small message delivered once is 3.",
-        "Queue operations are read from the GraphQL Analytics API (`queueMessageOperationsAdaptiveGroups`). Cloudflare doesn't say when the daily count resets (FreeWeave assumes 00:00 UTC) or whether consumer invocations count as Workers requests."
+        "Queue operations are read from the GraphQL Analytics API (`queueMessageOperationsAdaptiveGroups`). Cloudflare doesn't say when the daily count resets (FreeWeave assumes 00:00 UTC) or whether consumer invocations count as Workers requests.",
+        "A backend with `durableObjects` gets a Durable Object namespace binding per class (`CHAT_ROOM` → `env.CHAT_ROOM`). New classes are created SQLite-backed by a migration sent with the upload (tags `freeweave-1`, `freeweave-2`, …); a class is never deleted by `up`, only by `down`, which deletes the Worker with `force` and the classes' data with it. Durable Object usage isn't read from Cloudflare yet: set `expectedUsage` (`doRequests`, `doDurationGBs`, …).",
+        "`domain:` on a frontend or backend becomes a Workers Custom Domain. Its zone must be on the same Cloudflare account (nameservers pointing to Cloudflare); Cloudflare then adds the DNS record and issues the certificate itself, so there is nothing to add by hand. A hostname that already has a DNS record, or belongs to another Worker, is refused. `down` detaches a Worker's custom domains before deleting it."
       ],
       "ko": [
         "Worker에는 Cloudflare 의존 리소스가 컴포넌트 이름으로 바인딩됩니다: `db` → `env.DB`(D1), `files` → `env.FILES`(R2).",
@@ -28,7 +30,9 @@
         "Hyperdrive는 읽기 쿼리를 최대 1분간 캐시합니다. 쓰기 직후 바로 보려면 쓰기와 같은 문장에서 읽거나(`WITH … INSERT … SELECT`), 쿼리에 `now()` 같은 volatile 함수를 넣으세요.",
         "프론트엔드는 Workers static assets로 배포됩니다. `dist:`는 빌드 폴더, `spa: true`는 모르는 경로에 `index.html`을 돌려줍니다.",
         "`queue`는 Cloudflare Queue입니다. 큐를 참조한 Worker는 보내기용 바인딩을 받고(`jobs` → `env.JOBS.send(…)`), `consumes: [jobs]`인 backend는 consumer로 붙어 `queue()` 핸들러로 묶음을 받습니다. 메시지는 128 KB까지, 무료 플랜은 24시간 보관. 쓰기·읽기·삭제 64 KB마다 operation 하나라, 작은 메시지 한 번 전달은 3입니다.",
-        "큐 operation 수는 GraphQL Analytics API(`queueMessageOperationsAdaptiveGroups`)에서 읽습니다. 일일 카운트가 언제 초기화되는지(FreeWeave는 00:00 UTC로 가정), consumer 호출이 Workers 요청에 포함되는지는 Cloudflare가 밝히지 않습니다."
+        "큐 operation 수는 GraphQL Analytics API(`queueMessageOperationsAdaptiveGroups`)에서 읽습니다. 일일 카운트가 언제 초기화되는지(FreeWeave는 00:00 UTC로 가정), consumer 호출이 Workers 요청에 포함되는지는 Cloudflare가 밝히지 않습니다.",
+        "`durableObjects`가 있는 backend는 클래스마다 Durable Object 네임스페이스 바인딩을 받습니다(`CHAT_ROOM` → `env.CHAT_ROOM`). 새 클래스는 업로드와 함께 보내는 migration으로 SQLite 기반으로 만들어집니다(태그 `freeweave-1`, `freeweave-2`, …). `up`은 클래스를 지우지 않고, `down`만 Worker를 `force`로 지우면서 클래스 데이터도 함께 지웁니다. Durable Object 사용량은 아직 Cloudflare에서 읽지 않으니 `expectedUsage`(`doRequests`, `doDurationGBs`, …)를 적어 주세요.",
+        "프론트·백엔드의 `domain:`은 Workers Custom Domain이 됩니다. 도메인의 zone이 같은 Cloudflare 계정에 있어야 하고(네임서버가 Cloudflare를 가리켜야 함), DNS 레코드와 인증서는 Cloudflare가 직접 만들어서 손으로 추가할 것이 없습니다. 이미 DNS 레코드가 있거나 다른 Worker에 연결된 호스트 이름은 거부됩니다. `down`은 Worker를 지우기 전에 커스텀 도메인 연결을 먼저 풉니다."
       ]
     }
   },
@@ -90,7 +94,8 @@
         "In the Render dashboard, add GitHub under Account Settings → Git Deployment Credentials (an account made with Google or email has none), and give the Render GitHub app access to the repository, private ones included.",
         "`up` waits until the deploy is live (up to 20 minutes). Pushes don't redeploy on their own; run `up` again.",
         "Free services sleep after 15 minutes without traffic and take about a minute to wake. They have 512 MB of RAM and outbound SMTP ports are blocked.",
-        "Render's free Postgres is deleted after 30 days, so FreeWeave never places a database here."
+        "Render's free Postgres is deleted after 30 days, so FreeWeave never places a database here.",
+        "`domain:` on a backend becomes a custom domain on the web service. `up` prints the record to add: a CNAME to the service's `onrender.com` host for a subdomain, or an A record to Render's load balancer for an apex. Render verifies it and issues the certificate itself."
       ],
       "ko": [
         "`runtime: docker` 백엔드는 Render가 `repo:`(https Git 주소)에서 직접 빌드합니다. 내 컴퓨터에서 올리는 파일은 없습니다. `path:`는 리포 안의 폴더, `dockerfile:`은 그 기준 경로입니다(기본 `./Dockerfile`). `up` 전에 커밋하고 push하세요.",
@@ -99,7 +104,51 @@
         "Render 대시보드의 Account Settings → Git Deployment Credentials에 GitHub를 추가하고(Google·이메일로 가입한 계정엔 없습니다), Render GitHub 앱에 리포 접근 권한을 주세요(비공개 리포 포함).",
         "`up`은 배포가 live가 될 때까지 기다립니다(최대 20분). push만으로는 다시 배포되지 않으니 `up`을 다시 실행하세요.",
         "무료 서비스는 15분 동안 요청이 없으면 잠들고, 깨어나는 데 1분쯤 걸립니다. 메모리는 512 MB이고 외부 SMTP 포트는 막혀 있습니다.",
-        "Render 무료 Postgres는 30일 뒤 삭제되므로 FreeWeave는 DB를 여기에 두지 않습니다."
+        "Render 무료 Postgres는 30일 뒤 삭제되므로 FreeWeave는 DB를 여기에 두지 않습니다.",
+        "백엔드의 `domain:`은 웹 서비스의 커스텀 도메인이 됩니다. `up`이 추가할 레코드를 출력합니다: 서브도메인은 서비스의 `onrender.com` 주소로 가는 CNAME, 루트 도메인은 Render 로드 밸런서로 가는 A 레코드. 확인과 인증서 발급은 Render가 합니다."
+      ]
+    }
+  },
+  "cloudrun": {
+    "token": {
+      "en": "A service-account JSON key, given whole: `freeweave keys add cloudrun --token-stdin < key.json` (IAM & Admin → Service Accounts → Keys → Add key → JSON). FreeWeave exchanges it for a one-hour access token itself (a signed JWT, no Google SDK). The account is the billing account linked to the key's project, because the free tier is counted per billing account: another project on the same billing account is the same account, a project on a second billing account is refused.",
+      "ko": "서비스 계정 JSON 키 파일 전체: `freeweave keys add cloudrun --token-stdin < key.json` (IAM 및 관리자 → 서비스 계정 → 키 → 키 추가 → JSON). FreeWeave가 직접 1시간짜리 액세스 토큰으로 바꿉니다(서명한 JWT, Google SDK 없음). 계정은 키의 프로젝트에 연결된 결제 계정입니다. 무료 등급이 결제 계정 단위로 계산되기 때문입니다: 같은 결제 계정의 다른 프로젝트는 같은 계정이고, 두 번째 결제 계정의 프로젝트는 거부됩니다."
+    },
+    "read": [
+      "Browser (`roles/browser`): the project's billing account",
+      "Monitoring Viewer (`roles/monitoring.viewer`): CPU, memory, requests and egress this month",
+      "Cloud Build Viewer, Artifact Registry Reader, Cloud Scheduler Viewer: build minutes, image storage, jobs"
+    ],
+    "deploy": [
+      "Service Usage Admin (enables the APIs), Cloud Run Admin, Cloud Build Editor, Artifact Registry Administrator, Storage Admin, Cloud Scheduler Admin, Service Account Admin (creates `freeweave-runtime`, a service account with no roles that the service runs as), Service Account User, Logs Writer (builds run as the key's own account and log to Cloud Logging only)",
+      "Or enable the APIs once yourself: `gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com`"
+    ],
+    "outputs": {
+      "backend": [
+        "url",
+        "service",
+        "region",
+        "image"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `runtime: docker`. `up` packs `path` (relative to stack.yaml) as the Docker build context, leaving out `.git` and whatever `.dockerignore` excludes, uploads it to a bucket in the same region (deleted after the build, and after a day at most), and builds `dockerfile` (default `Dockerfile` in `path`) with Cloud Build on the default e2-standard-2 machine. Nothing is built from `repo:`. `gradlew`, `mvnw` and `*.sh` keep their execute bit.",
+        "Only us-west1 (Oregon, the default and the nearest to Asia), us-central1 and us-east1: Cloud Run's free tier is priced at Tier 1 rates, its 1 GiB of free egress a month is from North America only, and Cloud Storage is free only in those three. Tokyo or Seoul would bill egress from the first byte.",
+        "The service: at most 1 instance, 0 when idle, CPU only during requests (request-based billing), 1 vCPU and 1 GiB, up to 80 concurrent requests, no startup CPU boost, public (`roles/run.invoker` for `allUsers`), running as `freeweave-runtime`, a service account with no roles. The app must listen on port 8080 (`PORT`). 180,000 free vCPU-seconds is about 50 hours of busy instance time a month; a cold start (10–20 s for a JVM) counts too.",
+        "Artifact Registry keeps one image per service: the old ones are deleted after each deploy, and a cleanup policy does the same daily. An image over 450 MB is deleted and the deploy refused, since 0.5 GiB is free; use a JRE base image and a multi-stage build.",
+        "`schedules:` become Cloud Scheduler jobs that call the service (`method` POST by default, `timeZone` default UTC, no retries). Cloud Scheduler gives each billing account 3 free jobs, paused ones included: more than 3, or more than are left in the project's region, is refused before anything is built. Header values are passed as given (use `${env.NAME}` for a token) and never printed. A call every 5 minutes is about 8,600 requests a month and keeps the instance warm (Cloud Run keeps an idle instance up to 15 minutes), so it costs only the time each call takes.",
+        "`status` reads Cloud Monitoring, Cloud Build and Artifact Registry for the key's project only; other projects on the same billing account share the free tier, so it is marked estimated. Set a budget alert on the billing account: Google bills anything past the free tier, and FreeWeave can't cap it.",
+        "WebSockets keep an instance busy (and billed) for as long as they are open; put realtime features elsewhere (for example a Cloudflare Durable Object)."
+      ],
+      "ko": [
+        "`runtime: docker`로 지정합니다. `up`은 `path`(stack.yaml 기준)를 Docker 빌드 컨텍스트로 묶어 — `.git`과 `.dockerignore`가 제외하는 파일은 빼고 — 같은 리전의 버킷에 올리고(빌드 뒤 삭제, 길어도 하루 뒤 삭제), 기본 e2-standard-2 머신의 Cloud Build로 `dockerfile`(기본은 `path`의 `Dockerfile`)을 빌드합니다. `repo:`에서는 빌드하지 않습니다. `gradlew`, `mvnw`, `*.sh`는 실행 권한이 유지됩니다.",
+        "리전은 us-west1(오리건, 기본값이자 아시아에서 가장 가까움), us-central1, us-east1만 씁니다: Cloud Run 무료 등급은 Tier 1 요금 기준이고, 월 1 GiB 무료 egress는 북미에서 나가는 트래픽만이며, Cloud Storage 무료 등급도 이 세 리전뿐입니다. 도쿄·서울은 egress가 첫 바이트부터 과금됩니다.",
+        "서비스 설정: 인스턴스 최대 1개, 유휴 시 0개, 요청 처리 중에만 CPU(요청 기반 결제), 1 vCPU·1 GiB, 동시 요청 80개, 시작 CPU 부스트 없음, 공개(`allUsers`에 `roles/run.invoker`), 권한 없는 서비스 계정 `freeweave-runtime`으로 실행. 앱은 8080 포트(`PORT`)에서 listen해야 합니다. 무료 vCPU 180,000초는 한 달에 인스턴스가 바쁜 시간 약 50시간이고, 콜드 스타트(JVM은 10–20초)도 포함됩니다.",
+        "Artifact Registry에는 서비스마다 이미지 하나만 남깁니다: 배포가 끝나면 이전 이미지를 지우고, cleanup 정책이 매일 한 번 더 정리합니다. 0.5 GiB까지 무료이므로 450 MB가 넘는 이미지는 지우고 배포를 거부합니다. JRE 베이스 이미지와 멀티 스테이지 빌드를 쓰세요.",
+        "`schedules:`는 서비스를 호출하는 Cloud Scheduler 작업이 됩니다(`method` 기본 POST, `timeZone` 기본 UTC, 재시도 없음). Cloud Scheduler는 결제 계정마다 작업 3개(일시정지 포함)가 무료라서, 3개를 넘거나 프로젝트의 해당 리전에 남은 수보다 많으면 빌드 전에 거부합니다. 헤더 값은 그대로 전달되고(토큰은 `${env.NAME}`로) 출력되지 않습니다. 5분마다 호출하면 한 달에 약 8,600번이고, Cloud Run이 유휴 인스턴스를 최대 15분 유지하므로 인스턴스가 계속 따뜻해 호출 시간만큼만 듭니다.",
+        "`status`는 키의 프로젝트만 대상으로 Cloud Monitoring·Cloud Build·Artifact Registry를 읽습니다. 같은 결제 계정의 다른 프로젝트도 무료 등급을 나눠 쓰므로 추정으로 표시합니다. 결제 계정에 예산 알림을 꼭 설정하세요: 무료 등급을 넘은 사용량은 Google이 청구하고 FreeWeave가 막을 수는 없습니다.",
+        "WebSocket은 열려 있는 동안 인스턴스를 바쁜 상태(과금)로 만듭니다. 실시간 기능은 다른 곳(예: Cloudflare Durable Object)에 두세요."
       ]
     }
   },
@@ -176,8 +225,14 @@
     "deploy": ["Same token"],
     "outputs": { "frontend": ["url", "project"] },
     "notes": {
-      "en": ["Hobby is non-commercial, so `usage: commercial` stacks never land here."],
-      "ko": ["Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다."]
+      "en": [
+        "Hobby is non-commercial, so `usage: commercial` stacks never land here.",
+        "`domain:` on a frontend becomes a project domain. `up` prints the record to add: a CNAME for a subdomain, an A record for an apex, plus a TXT record when Vercel needs you to prove you own the domain (it is used elsewhere on Vercel). Vercel issues the certificate once DNS points at it."
+      ],
+      "ko": [
+        "Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다.",
+        "프론트의 `domain:`은 프로젝트 도메인이 됩니다. `up`이 추가할 레코드를 출력합니다: 서브도메인은 CNAME, 루트 도메인은 A 레코드, Vercel이 소유 확인을 요구하면(Vercel의 다른 곳에서 쓰이는 도메인) TXT 레코드도. DNS가 Vercel을 가리키면 Vercel이 인증서를 발급합니다."
+      ]
     }
   },
   "grafana": {
