@@ -3,6 +3,20 @@ import { z } from "zod";
 
 const envSchema = z.record(z.string(), z.string()).default({});
 
+/**
+ * A custom domain you own, e.g. api.example.com: a hostname only (no https://, port, path or wildcard).
+ * `up` attaches it and prints the DNS records to add; the component gets a `domainUrl` output.
+ */
+const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
+    "a hostname such as app.example.com (no https://, path or trailing dot)",
+  )
+  .optional();
+
 const componentSchema = z.discriminatedUnion("layer", [
   z.object({
     layer: z.literal("frontend"),
@@ -26,6 +40,7 @@ const componentSchema = z.discriminatedUnion("layer", [
         z.string(),
       )
       .default({}),
+    domain: domainSchema,
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),
@@ -85,6 +100,7 @@ const componentSchema = z.discriminatedUnion("layer", [
         }),
       )
       .default([]),
+    domain: domainSchema,
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),
@@ -135,9 +151,21 @@ export const stackSchema = z.object({
   project: z.string().min(1),
   usage: z.enum(["personal", "commercial"]),
   regionHint: z.string().optional(),
-  components: z.record(z.string(), componentSchema).refine((c) => Object.keys(c).length > 0, {
-    message: "at least one component is required",
-  }),
+  components: z
+    .record(z.string(), componentSchema)
+    .refine((c) => Object.keys(c).length > 0, {
+      message: "at least one component is required",
+    })
+    .superRefine((components, ctx) => {
+      const seen = new Map<string, string>();
+      for (const [name, spec] of Object.entries(components)) {
+        const domain = "domain" in spec ? spec.domain : undefined;
+        if (!domain) continue;
+        const other = seen.get(domain);
+        if (other) ctx.addIssue({ code: "custom", path: [name, "domain"], message: `${domain} is already the domain of ${other}` });
+        else seen.set(domain, name);
+      }
+    }),
   /** Private wiring between components (docs/guide/mesh.md). */
   mesh: z
     .object({

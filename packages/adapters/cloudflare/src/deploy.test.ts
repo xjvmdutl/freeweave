@@ -185,6 +185,7 @@ describe("cloudflare destroy", () => {
     expect(calls.map((c) => `${c.method} ${c.url.replace(/^.*\/client\/v4/, "")}`)).toEqual([
       "DELETE /accounts/acc1/d1/database/d1-uuid",
       "GET /accounts/acc1/queues?page=1&per_page=100",
+      "GET /accounts/acc1/workers/domains?service=p-api",
       "DELETE /accounts/acc1/workers/scripts/p-api",
       "GET /accounts/acc1/hyperdrive/configs?page=1&per_page=50",
     ]);
@@ -399,6 +400,7 @@ describe("cloudflare queues", () => {
     expect(calls.map(strip).filter((c) => !c.includes("hyperdrive"))).toEqual([
       "GET /accounts/acc1/queues?page=1&per_page=100",
       "DELETE /accounts/acc1/queues/q-jobs/consumers/c-1",
+      "GET /accounts/acc1/workers/domains?service=p-api",
       "DELETE /accounts/acc1/workers/scripts/p-api",
       "DELETE /accounts/acc1/queues/q-jobs",
     ]);

@@ -9,6 +9,7 @@ import {
   type Layer,
   type ProviderAdapter,
 } from "@freeweave/core";
+import { projectDomain } from "./domains.js";
 import { deployFrontend, VERCEL_API, vercelApi } from "./frontend.js";
 import { meta } from "./meta.js";
 
@@ -42,7 +43,13 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Provide
       return deployFrontend(input, cred.token, { fetch: options.fetch, sleep: options.sleep });
     },
 
-    /** Deleting the project removes its deployments and *.vercel.app aliases. */
+    /** A project domain on the frontend's project. */
+    async domain({ resourceId, layer }, hostname, cred) {
+      if (layer !== "frontend") throw new Error(`Vercel can't attach a domain to a ${layer}`);
+      return projectDomain(cred.token, resourceId, hostname, options.fetch);
+    },
+
+    /** Deleting the project removes its deployments, *.vercel.app aliases and project domains. */
     async destroy({ resourceId, layer }: { resourceId: string; layer: Layer }, cred: Credential): Promise<void> {
       if (layer !== "frontend") throw new Error(`Vercel cannot destroy ${layer}`);
       await vercelApi(cred.token, options.fetch)("DELETE", `/v9/projects/${encodeURIComponent(resourceId)}`);

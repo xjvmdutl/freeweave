@@ -325,6 +325,50 @@ describe("render exists", () => {
   });
 });
 
+describe("render custom domains", () => {
+  const service = { resourceId: "srv-1", layer: "backend" as const, outputs: { url: "https://p-api.onrender.com" } };
+  const ONE = "/services/srv-1/custom-domains/api.example.com";
+
+  it("adds the domain, asks Render to verify it, and asks for a CNAME to the service", async () => {
+    const { fetch, calls, bodies } = fake((method, url) => {
+      if (method === "POST" && url.endsWith("/services/srv-1/custom-domains")) {
+        return { status: 201, json: [{ id: "cdm-1", name: "api.example.com", domainType: "subdomain", verificationStatus: "unverified" }] };
+      }
+      if (method === "POST" && url.endsWith("/verify")) return { status: 400, json: { message: "DNS record not found" } };
+      return undefined;
+    });
+    const status = await createRenderAdapter({ fetch }).domain!(service, "api.example.com", cred);
+    expect(status).toEqual({
+      hostname: "api.example.com",
+      status: "pending",
+      records: [{ type: "CNAME", name: "api.example.com", value: "p-api.onrender.com" }],
+      detail: "waiting for DNS to point at p-api.onrender.com",
+    });
+    expect(calls).toEqual([`GET ${ONE}`, "POST /services/srv-1/custom-domains", `POST ${ONE}/verify`]);
+    expect(bodies[0]).toEqual({ name: "api.example.com" });
+  });
+
+  it("is active once verified, and gives an apex an A record", async () => {
+    let verified = false;
+    const { fetch } = fake((method, url) => {
+      if (method === "GET" && url.endsWith("/custom-domains/example.com")) {
+        return { json: { id: "cdm-2", name: "example.com", domainType: "apex", verificationStatus: verified ? "verified" : "unverified" } };
+      }
+      if (method === "POST" && url.endsWith("/verify")) return (verified = true), { status: 202, json: undefined };
+      return undefined;
+    });
+    const status = await createRenderAdapter({ fetch }).domain!(service, "example.com", cred);
+    expect(status).toMatchObject({ status: "active", records: [{ type: "A", name: "example.com", value: "216.24.57.1" }] });
+  });
+
+  it("explains a domain another service holds, without the key", async () => {
+    const { fetch } = fake((method) => (method === "POST" ? { status: 409, json: { message: "custom domain already exists" } } : undefined));
+    const err = await createRenderAdapter({ fetch }).domain!(service, "api.example.com", cred).catch((e: Error) => e);
+    expect(String(err)).toMatch(/already a custom domain on Render; remove it from the other service first/);
+    expect(String(err)).not.toMatch(/rnd_secret/);
+  });
+});
+
 describe("renderRegion", () => {
   it("maps region hints to Render regions", () => {
     expect([undefined, "ap-northeast", "eu-west", "us-east", "us-west"].map((h) => renderRegion(h))).toEqual([

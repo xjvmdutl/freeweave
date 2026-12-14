@@ -21,6 +21,15 @@
   to a terminal. Without a keychain, `up` redeploys code but refuses to create a database, bucket or queue, and
   `relocate` refuses. `secrets list` also shows deploy outputs, the master key, and which values would sign users out
   if made anew. The guide has a GitHub Actions workflow.
+- Custom domains (#125). `domain: api.example.com` on a frontend or backend in `stack.yaml`: after deploying it, `up`
+  attaches the domain at the provider, prints the exact DNS records to add, and checks until the certificate is issued,
+  for up to `--domain-wait` minutes (default 10); a domain still pending is checked again by the next `up`, which
+  redeploys nothing unchanged. The component gets a `domainUrl` output (`https://<domain>`); `url` stays the provider's
+  address. A frontend's `${web.domainUrl}` is known from `stack.yaml`, so a backend can list it for CORS while the
+  frontend references the backend, without a dependency cycle: the frontend's origin is written once. Cloudflare
+  (Workers Custom Domains, frontends and backends, zone on the same account), Vercel (project domains, frontends) and
+  Render (backends) can attach domains; the planner keeps a component with a domain off other providers, and
+  `autoRelocate` never moves one. Adapters take part with the optional `domain()` and `meta.customDomains`.
 - `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
   the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
   code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and

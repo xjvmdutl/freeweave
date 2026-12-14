@@ -51,8 +51,8 @@ policy:
 
 | 레이어 | 필드 |
 | --- | --- |
-| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `domain`(커스텀 도메인, 아래 참고), `framework`(참고용) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고), `domain`(커스텀 도메인, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
@@ -195,7 +195,45 @@ web:
 (`fetch("/api/me")`)로 부르면 되고, 백엔드에 프론트용 CORS 설정도 필요 없습니다. Cloudflare는 프론트의 Worker에서,
 Vercel은 자동으로 만든 `vercel.json`의 rewrites로, Netlify는 자동으로 만든 `_redirects`로 처리합니다.
 
-이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 직접 적어 주세요.
+이때 백엔드는 `${web.url}`을 참조하면 안 됩니다(순환 참조). 메일 속 링크처럼 프론트 주소가 꼭 필요하면 프론트에 `domain`을
+주고 `${web.domainUrl}`을 참조하거나, 주소를 직접 적어 주세요.
+
+## 커스텀 도메인
+
+`domain`을 쓰면 프론트엔드나 백엔드를 내 도메인으로 서비스합니다:
+
+```yaml
+web:
+  layer: frontend
+  dist: ./web/dist
+  domain: app.example.com
+  env:
+    API_BASE_URL: ${api.domainUrl}
+    SHARE_BASE_URL: ${web.domainUrl}
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  domain: api.example.com
+  env:
+    CORS_ORIGINS: ${web.domainUrl},http://localhost:5173
+```
+
+- 컴포넌트를 배포한 뒤 `up`은 서비스에 도메인을 연결하고, DNS 호스팅에 추가할 레코드를 출력한 다음, 인증서가 발급될 때까지
+  15초마다 다시 확인합니다. 최대 `--domain-wait`분(기본 10)까지 기다립니다. 그때까지 안 되면 레코드를 추가하고 나중에 `up`을
+  다시 실행하세요. 도메인을 다시 확인하고, 바뀌지 않은 것은 다시 배포하지 않습니다.
+- 컴포넌트에 `domainUrl` 출력(`https://<domain>`)이 생깁니다. `url`은 서비스가 준 원래 주소(예: `*.workers.dev`) 그대로이고
+  계속 동작하니, 다른 컴포넌트가 쓸 쪽을 골라 연결하세요.
+- 프론트엔드의 `${web.domainUrl}`은 stack.yaml만 보고 알 수 있어서 프론트 배포를 기다리지 않습니다. 그래서 프론트 주소를 한
+  곳에만 적을 수 있습니다: 프론트는 백엔드를(`${api.domainUrl}`), 백엔드는 CORS용으로 프론트를(`${web.domainUrl}`) 참조해도
+  순환 참조가 되지 않습니다. `${web.url}`이면 순환이 됩니다. 백엔드의 `domainUrl`은 보통 출력이라, 그걸 참조하는 쪽이
+  백엔드 다음에 배포됩니다.
+- 도메인을 연결할 수 있는 서비스에만 `domain`이 있는 컴포넌트를 둡니다: Cloudflare(프론트·백엔드. 도메인의 zone이 같은
+  Cloudflare 계정에 있어야 하고, DNS 레코드는 Cloudflare가 직접 추가), Vercel(프론트), Render(백엔드). 나머지는 planner가
+  "no custom domains"로 제외합니다. DNS 레코드가 그 서비스를 가리키므로 `autoRelocate`로는 옮기지 않습니다. 직접
+  `relocate`한 뒤에는 `up`이 새 서비스에 도메인을 연결하고 새 레코드를 출력합니다.
+- stack.yaml에서 `domain`을 지워도 서비스에서 연결이 풀리지는 않으니 대시보드에서 풀어 주세요. `down`은 리소스를 지우며,
+  Cloudflare에서는 그 전에 도메인 연결을 먼저 풉니다.
 
 ## `${env.NAME}`으로 내 비밀값 넘기기
 

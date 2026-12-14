@@ -44,12 +44,14 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
-  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an
                                           EMPTY replacement for a deleted database, bucket or queue;
-                                          --offline skips live usage, the mesh probe and these checks)
+                                          --offline skips live usage, the mesh probe and these checks;
+                                          a component's domain: is attached and its DNS records printed,
+                                          then checked for up to --domain-wait minutes, default 10)
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]

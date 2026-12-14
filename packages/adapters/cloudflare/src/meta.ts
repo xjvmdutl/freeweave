@@ -39,6 +39,8 @@ export const meta: AdapterMeta = {
   runtimes: ["node-edge"],
   engines: ["sqlite"],
   regions: ["global-edge"],
+  // Workers Custom Domains, on a zone of the same account (https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+  customDomains: ["frontend", "backend"],
   quotas: [
     { key: "workerRequests", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
     { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },

@@ -190,6 +190,40 @@ describe("apply", () => {
     ]);
   });
 
+  it("adds domainUrl to a component with a domain and wires a frontend's domain into the backend before it deploys", async () => {
+    const withDomains = stackSchema.parse({
+      project: "p",
+      usage: "personal",
+      components: {
+        web: { layer: "frontend", domain: "app.example.com", env: { API: "${api.domainUrl}" } },
+        api: { layer: "backend", runtime: "node-edge", domain: "api.example.com", env: { CORS_ORIGINS: "${web.domainUrl}" } },
+      },
+    });
+    const host = fakeAdapter("edge", ["frontend", "backend"], ["frontend", "backend"]);
+    host.meta.customDomains = ["frontend", "backend"];
+    const { placements } = plan({ stack: withDomains, adapters: [host.meta], registered: new Set(["edge"]) });
+    const saved: Record<string, ResourceRecord> = {};
+    const { ok, results } = await apply({
+      stack: withDomains,
+      placements,
+      adapters: [host],
+      credentialFor: (p) => ({ provider: p, token: "t", accountId: "acc" }),
+      existing: {},
+      loadSecrets: async () => ({}),
+      onDeployed: async (c, record) => {
+        saved[c] = record;
+      },
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: () => {},
+    });
+    expect(ok).toBe(true);
+    expect(results.map((r) => r.component)).toEqual(["api", "web"]);
+    expect(host.inputs.map((i) => i.env)).toEqual([{ CORS_ORIGINS: "https://app.example.com" }, { API: "https://api.example.com" }]);
+    expect(saved.api!.outputs).toEqual({ url: "https://p-api.example", domainUrl: "https://api.example.com" });
+  });
+
   it("in report mode, gives mesh keys only to a frontend whose proxy can sign; in enforce, to any so its adapter refuses", async () => {
     const meshProxyFor = async (provider: string, mode: "report" | "enforce") => {
       const meshed = stackSchema.parse({
