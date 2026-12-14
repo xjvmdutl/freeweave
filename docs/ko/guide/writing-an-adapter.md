@@ -40,6 +40,11 @@ export default adapter;
   할 수 있는지 읽기 전용으로 확인합니다. 빠진 권한마다 줘야 할 정확한 역할이나 범위와 `impact`(`"deploy"`면 `up`이 멈추고
   `"usage"`면 경고), 사용자가 실행할 `fix` 명령을 돌려주세요. 둘 다 `packages/adapters/cloudrun/src/permissions.ts`처럼
   호출이 쓰는 권한 표 하나에서 뽑으면, 설정이 코드에 필요한 것보다 더 주지 않습니다.
+- `meta.spend`는 계정에 과금할 수 있는 서비스(결제 수단이 필수거나 등록돼 있을 수 있고, 무료 등급을 넘으면 청구)를 위한
+  것입니다: `{ canCharge: true, guard, manualSteps }`. 그러면 `up`은 장치가 생기기 전까지 그 서비스에 배포하지 않습니다
+  ([과금 방지 장치](./spend-guards.md)). 서비스에 장치를 보여 주는 API가 있으면 선택 메서드 `spendGuard(cred)`(읽기 전용:
+  `present`, `missing`, `unknown`과 설명·단계)를, 만드는 API가 문서화돼 있으면 `setupSpendGuard(cred, log)`를 구현하세요. 없으면
+  장치는 unknown으로 보고 사용자가 `manualSteps`를 따릅니다. 과금할 수 없는 플랜이면 `meta.spend`를 빼세요.
 - `domain(resource, hostname, cred)`은 선택이며 stack.yaml의 `domain:`에 쓰입니다: 아직 연결되지 않았으면 호스트 이름을
   연결하고 `{ hostname, status: "active" | "pending", records, detail }`을 돌려주세요. `records`는 사용자가 추가해야 할 DNS
   레코드입니다(서비스가 DNS를 직접 관리하면 빈 배열). `up`이 인증서를 기다리며 다시 부르므로 여러 번 불러도 같아야 합니다.

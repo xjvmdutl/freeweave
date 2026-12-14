@@ -6,6 +6,7 @@ import {
   type FetchLike,
   type ProviderAdapter,
   type QuotaSnapshot,
+  type SpendGuardStatus,
 } from "@freeweave/core";
 import { meta } from "./meta.js";
 
@@ -178,6 +179,12 @@ export function createTidbAdapter(options: TidbAdapterOptions = {}): ProviderAda
   }
 
   async function listClusters(cred: Credential): Promise<TidbCluster[]> {
+    // Only Starter counts toward the five; Essential clusters are always paid.
+    return (await listLive(cred)).filter((c) => (c.servicePlan ?? c.clusterPlan ?? "Starter").toLowerCase() === "starter");
+  }
+
+  /** Every cluster in the organization that isn't being deleted, whatever its plan. */
+  async function listLive(cred: Credential): Promise<TidbCluster[]> {
     const out: TidbCluster[] = [];
     let token = "";
     for (let page = 0; page < 20; page++) {
@@ -187,8 +194,7 @@ export function createTidbAdapter(options: TidbAdapterOptions = {}): ProviderAda
       token = data.nextPageToken ?? "";
       if (!token) break;
     }
-    // Only Starter counts toward the five; Essential clusters are always paid.
-    return out.filter((c) => c.state !== "DELETED" && c.state !== "DELETING" && (c.servicePlan ?? c.clusterPlan ?? "Starter").toLowerCase() === "starter");
+    return out.filter((c) => c.state !== "DELETED" && c.state !== "DELETING");
   }
 
   async function pickRegion(cred: Credential, hint?: string): Promise<string> {
@@ -228,6 +234,22 @@ export function createTidbAdapter(options: TidbAdapterOptions = {}): ProviderAda
       const p = data.projects?.[0];
       if (!p) throw new Error(`The TiDB Cloud key sees no project. ${KEY_HELP}.`);
       return { provider: meta.id, accountId: p.org_id ?? p.id, label: p.org_id ? `org ${p.org_id}` : p.name };
+    },
+
+    /**
+     * Nothing in the organization can be billed: every cluster is Starter with no spending limit. A paid plan or a
+     * spending limit is set by hand in the console, so the fix is there too.
+     */
+    async spendGuard(cred: Credential): Promise<SpendGuardStatus> {
+      const clusters = await listLive(cred);
+      const paid = clusters.filter((c) => (c.servicePlan ?? c.clusterPlan ?? "Starter").toLowerCase() !== "starter" || !isFreeStarter(c));
+      const name = (c: TidbCluster) => c.displayName ?? c.clusterId;
+      if (!paid.length) return { status: "present", details: [`${clusters.length} Starter cluster${clusters.length === 1 ? "" : "s"}, none with a spending limit`] };
+      return {
+        status: "missing",
+        details: [`Billable: ${paid.map((c) => `${name(c)} (${c.spendingLimit?.monthly ? `spending limit ${c.spendingLimit.monthly}` : (c.servicePlan ?? c.clusterPlan)})`).join(", ")}`],
+        steps: ["In the TiDB Cloud console, set each listed cluster's monthly spending limit to 0, or delete it.", "Check it: freeweave guard tidb"],
+      };
     },
 
     /** Starter instances in the organization (five free); the API returns no storage or RU usage. */

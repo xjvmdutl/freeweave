@@ -16,6 +16,7 @@ import { googleClient, isStatus, parseKey, type GoogleKey } from "./google.js";
 import { meta } from "./meta.js";
 import { APIS, grantCommand, PERMISSIONS, roleFor, RUNTIME_SA, runtimeEmail, SERVICES, setupGuide, type PermissionNeed } from "./permissions.js";
 import { buildContext, tarGz } from "./source.js";
+import { createSpendGuard } from "./spendguard.js";
 
 const RUN = "https://run.googleapis.com/v2";
 const BUILD = "https://cloudbuild.googleapis.com/v1";
@@ -167,9 +168,9 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
   }
 
   /** Enable only the APIs that are off, so a key without Service Usage Admin works once they are on. */
-  async function enableApis(key: GoogleKey): Promise<void> {
+  async function enableApis(key: GoogleKey, services: readonly string[] = SERVICES): Promise<void> {
     try {
-      const off = await disabledApis(key, SERVICES);
+      const off = await disabledApis(key, services);
       if (!off.length) return;
       const op = await g.post<Operation>(key, `${USAGE}/projects/${key.project_id}/services:batchEnable`, { serviceIds: off });
       await waitOperation(key, USAGE, op, "Enabling the Google Cloud APIs");
@@ -478,6 +479,8 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     for (const j of jobs) if (j.name.startsWith(prefix)) await g.del(key, `${SCHEDULER}/${j.name}`);
   }
 
+  const spend = createSpendGuard({ g, regions: FREE_REGIONS, enableApis, fetch: options.fetch ?? (globalThis.fetch as unknown as FetchLike) });
+
   return {
     meta,
     implemented: { verify: true, quota: true, deploy: ["backend"] },
@@ -707,6 +710,15 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     setup: setupGuide,
 
     preflight,
+
+    /**
+     * A budget covering the project whose Pub/Sub topic has a subscriber (the kill switch), and FreeWeave's services
+     * still at min 0 / max 1 with CPU only during requests (a warning when not). Read-only. See spendguard.ts.
+     */
+    spendGuard: (cred) => spend.status(parseKey(cred.token)),
+
+    /** Enables the Budget and Pub/Sub APIs, creates the topic and a budget of 1 on the billing account. Not the kill switch. */
+    setupSpendGuard: (cred, log, extras) => spend.setup(parseKey(cred.token), log, extras),
 
     async exists(resource, cred) {
       const key = parseKey(cred.token);

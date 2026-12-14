@@ -36,6 +36,9 @@ export const meta: AdapterMeta = {
   layers: ["database"],
   engines: ["mysql"],
   regions: ["us-west", "us-east", "ap-southeast", "ap-northeast", "eu-central", "sa-east"],
+  // A spending limit (or an Essential cluster) is billed past the free quota. FreeWeave never sets one, but the
+  // organization may have one; the guard is that none exists.
+  spend: { canCharge: true, guard: "no cluster with a spending limit or a paid plan" },
   quotas: [
     { key: "clusters", unit: "count", period: "none", limit: 5, layers: ["database"], perComponent: 1 },
     { key: "storageMB", unit: "MB", period: "none", limit: 5_120, layers: ["database"], scope: "resource" },

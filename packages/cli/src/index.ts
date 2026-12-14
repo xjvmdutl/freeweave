@@ -22,6 +22,7 @@ import { downCommand } from "./down.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
 import { meshCommand } from "./mesh.js";
+import { blocks, chargeable, checkSpendGuards, describeSpend, guardCommand, LAG_NOTE, renderSpendGuards } from "./spendguard.js";
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
@@ -50,14 +51,19 @@ Usage:
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
                                           (--live also checks each key's permissions and names the role to grant)
-  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an
                                           EMPTY replacement for a deleted database, bucket or queue;
                                           --offline skips live usage, the mesh probe and these checks;
                                           a component's domain: is attached and its DNS records printed,
-                                          then checked for up to --domain-wait minutes, default 10)
+                                          then checked for up to --domain-wait minutes, default 10;
+                                          a provider that can bill you needs its spend guard, see guard)
+  freeweave guard [provider ...]          Is each provider's spend guard in place (GCP budget + kill switch, B2 caps)?
+  freeweave guard setup <provider> [--yes]
+                                          Create what the provider's API allows of the guard, print the rest
+  freeweave guard confirm <provider>      Record that you set up a guard FreeWeave can't check
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
@@ -73,7 +79,7 @@ Usage:
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
   freeweave mesh status [-f stack.yaml]   Probe every internal backend: is it closed, and does it accept its callers?
-  freeweave doctor                        Check ToS reviews and unverified limits
+  freeweave doctor                        Check ToS reviews, unverified limits and spend guards
   freeweave mcp                           Serve status, plan, up and doctor as MCP tools over stdio
   freeweave --version                     Print the version
 `;
@@ -234,6 +240,17 @@ async function main(argv: string[]): Promise<number> {
         const checks = renderPreflight(await runPreflight(specs, state, adapters, await store()));
         if (checks.length) console.log(`\nPermissions\n${checks.join("\n")}`);
       }
+      // Providers that can bill you: their guard status live with --live, what they need otherwise.
+      const used = [...new Set(result.placements.map((p) => p.provider))];
+      const checked = values.live ? used.filter((p) => state.accounts[p]) : [];
+      const guards = checked.length ? await checkSpendGuards(state, adapters, await store(), process.env, checked) : [];
+      const needs = describeSpend(adapters, used.filter((p) => !checked.includes(p)));
+      if (guards.length || needs.length) {
+        console.log("\nSpend guards (providers that can bill you)");
+        if (guards.length) console.log(renderSpendGuards(guards));
+        for (const line of needs) console.log(line);
+        console.log(LAG_NOTE);
+      }
       return result.unplaced.length > 0 ? 2 : 0;
     }
 
@@ -257,6 +274,16 @@ async function main(argv: string[]): Promise<number> {
       const issues = metas.flatMap((m) => tosReviewIssues(m, now));
       const state = loadState(cwd);
       if (!state.tosAcceptedAt) issues.unshift("ToS notice not accepted yet — run `freeweave init`");
+      const billable = chargeable(adapters, Object.keys(state.accounts)).map((a) => a.meta.id);
+      if (billable.length) {
+        for (const c of await checkSpendGuards(state, adapters, await store(), process.env, billable)) {
+          if (blocks(c)) {
+            const what = c.status === "missing" ? "missing" : "can't be checked and isn't confirmed";
+            issues.push(`${c.provider} can bill you and its spend guard (${c.guard}) ${what} — \`freeweave guard ${c.provider}\` shows the steps`);
+          }
+          for (const w of c.warnings) issues.push(`${c.provider}: ${w}`);
+        }
+      }
       if (issues.length === 0) {
         console.log("All good.");
         return 0;
@@ -291,6 +318,21 @@ async function main(argv: string[]): Promise<number> {
               const answer = await rl.question(q);
               rl.close();
               return answer;
+            }
+          : undefined,
+      });
+
+    case "guard":
+      return guardCommand(rest, {
+        adapters,
+        store: await store(),
+        cwd,
+        confirm: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return /^y(es)?$/i.test(answer.trim());
             }
           : undefined,
       });

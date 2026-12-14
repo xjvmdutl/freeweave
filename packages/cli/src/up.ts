@@ -26,6 +26,7 @@ import { resolveToken, type SecretStore } from "./secrets.js";
 import { deployedMap, loadState, projectMismatch, saveState } from "./state.js";
 import { collectSnapshots } from "./status.js";
 import { blocksDeploy, renderPreflight, runPreflight } from "./preflight.js";
+import { blocks, checkSpendGuards, LAG_NOTE, renderSpendGuards } from "./spendguard.js";
 
 export interface UpDeps {
   adapters: readonly ProviderAdapter[];
@@ -66,9 +67,17 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       offline: { type: "boolean" },
       force: { type: "boolean" },
       recreate: { type: "string", multiple: true },
+      "allow-unguarded": { type: "string", multiple: true },
       "domain-wait": { type: "string", default: "10" },
     },
   });
+  const allowUnguarded = new Set(values["allow-unguarded"] ?? []);
+  for (const p of allowUnguarded) {
+    if (!deps.adapters.some((a) => a.meta.id === p)) {
+      error(`--allow-unguarded ${p}: no such provider.`);
+      return 1;
+    }
+  }
   const domainWait = Number(values["domain-wait"]);
   if (!Number.isFinite(domainWait) || domainWait < 0) {
     error(`--domain-wait takes minutes (0 or more), not ${values["domain-wait"]}`);
@@ -207,6 +216,25 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       error(`Nothing was deployed: the ${blocked.join(" and ")} credential is missing the permissions above. Grant them, then run \`freeweave up\` again.`);
       return 1;
     }
+  }
+
+  // A provider that can bill the account gets nothing until its spend guard is in place. Checked even --offline:
+  // the guard is what keeps a free stack free.
+  const guards = await checkSpendGuards(state, deps.adapters, deps.store, env, creds.keys());
+  if (guards.length) {
+    log(`\nSpend guards (providers that can bill you):\n${renderSpendGuards(guards)}`);
+    const unguarded = guards.filter(blocks);
+    const refused = unguarded.filter((c) => !allowUnguarded.has(c.provider));
+    if (refused.length) {
+      const names = refused.map((c) => c.provider);
+      error(
+        `\nNothing was deployed: ${names.join(" and ")} can bill you and ${names.length === 1 ? "its spend guard isn't" : "their spend guards aren't"} known to be in place. ` +
+          `Follow the steps above, or deploy anyway, knowing nothing stops the charges: freeweave up ${names.map((n) => `--allow-unguarded ${n}`).join(" ")}`,
+      );
+      return 1;
+    }
+    for (const c of unguarded) log(`Warning: deploying to ${c.provider} without its ${c.guard} (--allow-unguarded). Nothing stops it from billing you.`);
+    log(LAG_NOTE);
   }
 
   // Without a keychain (CI reading FREEWEAVE_SECRETS) a new secret would last only for this run.
