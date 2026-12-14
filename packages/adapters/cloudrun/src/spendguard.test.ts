@@ -66,7 +66,7 @@ function world(w: World): Route {
     if (method === "GET" && url.startsWith("https://run.googleapis.com/v2/projects/trudy-prod/locations/us-west1/services")) {
       return { json: { services: w.services ?? [] } };
     }
-    if (method === "GET" && /run\.googleapis\.com\/v2\/projects\/trudy-prod\/locations\/[^/]+\/services/.test(url)) return { json: {} };
+    if (method === "GET" && /^https:\/\/run\.googleapis\.com\/v2\/projects\/trudy-prod\/locations\/[^/]+\/services(?:[/?]|$)/.test(url)) return { json: {} };
     if (method === "GET" && url === "https://cloudresourcemanager.googleapis.com/v3/projects/trudy-prod") {
       return { json: { name: `projects/${w.projectNumber ?? "123456789"}`, projectId: "trudy-prod" } };
     }
