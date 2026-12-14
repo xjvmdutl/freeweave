@@ -16,6 +16,7 @@ import { deployedMap, loadState, saveState } from "./state.js";
 import { collectSnapshots, renderStatus } from "./status.js";
 import { upCommand } from "./up.js";
 import { graphCommand } from "./graph/command.js";
+import { dashboardCommand } from "./dashboard/command.js";
 import { downCommand } from "./down.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
@@ -44,16 +45,21 @@ Usage:
   freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
-  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an
                                           EMPTY replacement for a deleted database, bucket or queue;
-                                          --offline skips live usage, the mesh probe and these checks)
+                                          --offline skips live usage, the mesh probe and these checks;
+                                          a component's domain: is attached and its DNS records printed,
+                                          then checked for up to --domain-wait minutes, default 10)
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
+  freeweave dashboard [--port 8081] [-f stack.yaml]
+                                          A local page (127.0.0.1 only, per-run token) to add, wire and edit
+                                          components in stack.yaml, see placement and usage, and run up
   freeweave watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]
                                           Log usage, forecast limits and alert before they run out
   freeweave relocate <component> --to <provider> [--offline] [--apply]
@@ -280,6 +286,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "graph":
       return graphCommand(rest, { adapters, store: await store(), cwd });
+
+    case "dashboard":
+      return dashboardCommand(rest, { adapters, store: await store(), cwd });
 
     case "mesh":
       return meshCommand(rest, { store: await store(), cwd });

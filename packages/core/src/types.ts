@@ -96,6 +96,13 @@ export interface AdapterMeta {
    * to an HTTPS URL the producer names (Upstash QStash), so there is no `consumes` link.
    */
   queueDelivery?: "consumer" | "url";
+  /** Can a backend here host Durable Objects (`durableObjects` in stack.yaml)? Cloudflare only. */
+  durableObjects?: boolean;
+  /**
+   * Layers whose resources can take a custom domain (`domain:` in stack.yaml), through the adapter's
+   * `domain()`. Omit = none: the planner won't place a component with a domain here.
+   */
+  customDomains?: Layer[];
   quotas: QuotaDef[];
   /** false until someone checks the numbers against the provider's pricing page. */
   limitsVerified: boolean;
@@ -208,6 +215,25 @@ export interface DeployResult {
   secrets: Outputs;
 }
 
+/** A DNS record the user adds at their DNS host (or registrar, for NS). */
+export interface DnsRecord {
+  type: "A" | "AAAA" | "CNAME" | "TXT" | "NS";
+  /** Fully qualified name, e.g. api.example.com or _vercel.example.com. */
+  name: string;
+  value: string;
+}
+
+/** Where a custom domain stands on the provider. */
+export interface DomainStatus {
+  hostname: string;
+  /** active: the provider serves it over https. pending: waiting for DNS, ownership verification or the certificate. */
+  status: "active" | "pending";
+  /** Records that must exist for the domain to work. Empty when the provider manages DNS itself. */
+  records: DnsRecord[];
+  /** What it is waiting for, or a note, in a few words. */
+  detail?: string;
+}
+
 export interface ProviderAdapter {
   meta: AdapterMeta;
   /** Which methods are real. The CLI uses this to explain what works today. */
@@ -228,6 +254,12 @@ export interface ProviderAdapter {
    * false. Optional: without it, `up` trusts its own record.
    */
   exists?(resource: { resourceId: string; layer: Layer }, cred: Credential): Promise<boolean>;
+  /**
+   * Attach `hostname` to a resource deploy() created, if it isn't yet, and say where it stands: the DNS records
+   * the user must add and whether the certificate is issued. Idempotent: `up` calls it again to poll until the
+   * domain is active. Only for layers in `meta.customDomains`. Optional: without it, no custom domains.
+   */
+  domain?(resource: { resourceId: string; layer: Layer; outputs: Outputs }, hostname: string, cred: Credential): Promise<DomainStatus>;
 }
 
 /** One past relocation, used by the ping-pong guard. */

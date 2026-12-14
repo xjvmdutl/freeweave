@@ -5,6 +5,8 @@ import {
   type AccountIdentity,
   type Credential,
   type DeployInput,
+  type DnsRecord,
+  type DomainStatus,
   type FetchLike,
   type ProviderAdapter,
   type QuotaSnapshot,
@@ -13,6 +15,8 @@ import { meta } from "./meta.js";
 import { pythonCommands } from "./python.js";
 
 export const RENDER_API = "https://api.render.com/v1";
+/** Render's load balancer, for an apex domain (https://render.com/docs/custom-domains). */
+export const RENDER_APEX_IP = "216.24.57.1";
 const HOUR = 3_600_000;
 
 interface Owner {
@@ -36,6 +40,16 @@ interface Deploy {
   id: string;
   status: string;
 }
+
+interface CustomDomain {
+  id?: string;
+  name: string;
+  domainType?: "apex" | "subdomain";
+  verificationStatus?: "verified" | "unverified";
+}
+
+/** List endpoints wrap each item ({ customDomain, cursor }); single reads don't. */
+const unwrap = (x: unknown): CustomDomain => ((x as { customDomain?: CustomDomain })?.customDomain ?? x) as CustomDomain;
 
 const FAILED = new Set(["build_failed", "update_failed", "canceled", "pre_deploy_failed", "deactivated"]);
 
@@ -208,6 +222,52 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
     async destroy(resource, cred) {
       if (resource.layer !== "backend") throw new Error(`Render cannot destroy ${resource.layer}`);
       await api(cred).del(`/services/${encodeURIComponent(resource.resourceId)}`);
+    },
+
+    /**
+     * A custom domain on the web service: added if it isn't yet, then verified. Render checks that the DNS record
+     * points at the service and issues the certificate itself once it does.
+     */
+    async domain(resource, hostname, cred): Promise<DomainStatus> {
+      if (resource.layer !== "backend") throw new Error(`Render can't attach a domain to a ${resource.layer}`);
+      const target = resource.outputs.url ? new URL(resource.outputs.url).host : undefined;
+      if (!target) throw new Error(`Render service ${resource.resourceId} has no URL to point ${hostname} at; run up again.`);
+      const client = api(cred);
+      const base = `/services/${encodeURIComponent(resource.resourceId)}/custom-domains`;
+      const one = `${base}/${encodeURIComponent(hostname)}`;
+
+      let domain: CustomDomain;
+      try {
+        domain = unwrap((await client.get<unknown>(one)).data);
+      } catch (e) {
+        if (!(e instanceof ProviderApiError) || e.status !== 404) throw e;
+        try {
+          const { data } = await client.post<unknown>(base, { name: hostname });
+          domain = (Array.isArray(data) ? data : [data]).map(unwrap).find((d) => d?.name === hostname) ?? { name: hostname };
+        } catch (e2) {
+          if (e2 instanceof ProviderApiError && e2.status === 409) {
+            throw new Error(`${e2.message}. ${hostname} is already a custom domain on Render; remove it from the other service first.`);
+          }
+          throw e2;
+        }
+      }
+      if (domain.verificationStatus !== "verified") {
+        // Ask Render to check DNS now. It refuses while the record is missing, which is the pending case.
+        const checked = await client.post(`${one}/verify`, {}).then(
+          () => true,
+          (e: unknown) => {
+            if (e instanceof ProviderApiError && e.status < 500) return false;
+            throw e;
+          },
+        );
+        if (checked) domain = unwrap((await client.get<unknown>(one)).data);
+      }
+
+      const apex = domain.domainType ? domain.domainType === "apex" : hostname.split(".").length === 2;
+      const records: DnsRecord[] = [apex ? { type: "A", name: hostname, value: RENDER_APEX_IP } : { type: "CNAME", name: hostname, value: target }];
+      return domain.verificationStatus === "verified"
+        ? { hostname, status: "active", records, detail: "verified; Render issues the certificate itself" }
+        : { hostname, status: "pending", records, detail: `waiting for DNS to point at ${target}` };
     },
 
     /** A suspended service still exists. */

@@ -32,4 +32,17 @@ describe("parseStack", () => {
       "components.api.schedules.0.expectedSeconds",
     );
   });
+
+  it("takes a custom domain on frontends and backends, as a lower-case hostname used once", () => {
+    const stack = parseStack("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: App.Example.com}}");
+    expect(stack.components.web).toMatchObject({ domain: "app.example.com" });
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: https://app.example.com}}")).toContain(
+      "components.web.domain: a hostname such as app.example.com",
+    );
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: localhost}}")).toContain("components.web.domain");
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: '*.example.com'}}")).toContain("components.web.domain");
+    expect(
+      errors("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: a.example.com}, api: {layer: backend, domain: A.example.com}}"),
+    ).toContain("components.api.domain: a.example.com is already the domain of web");
+  });
 });

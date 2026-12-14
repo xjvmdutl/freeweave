@@ -52,8 +52,8 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 
 | Layer | Fields |
 | --- | --- |
-| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below), `expectedStartSeconds` (how long the app takes to start, for `plan`'s cold-start and wake-up estimates; default 10); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
+| `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `domain` (a custom domain, see below), `framework` (informational) |
+| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `durableObjects` (Cloudflare Durable Object classes the Worker exports, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below), `domain` (a custom domain, see below), `expectedStartSeconds` (how long the app takes to start, for `plan`'s cold-start and wake-up estimates; default 10); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
 | `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
@@ -127,6 +127,36 @@ Send with `@upstash/qstash`: `client.queue({ queueName: "<jobs.name>" }).enqueue
 `${jobs.enqueueUrl}<destination URL>` with `Authorization: Bearer <token>`. The free plan allows 1,000 deliveries a
 day (each retry counts), 10 queues, and 1 MB a message. Open QStash once in the Upstash console before `up`; `token`
 is the account's QStash token, not one limited to the queue.
+
+## Realtime and per-room state with `durableObjects`
+
+A Worker on Cloudflare can export [Durable Object](https://developers.cloudflare.com/durable-objects/) classes: one
+object per chat room, game or document, each with its own SQLite storage, that every request and WebSocket for that
+room goes to. List the classes on the backend:
+
+```yaml
+chat:
+  layer: backend
+  runtime: node-edge
+  main: ./chat-relay/src/index.ts   # export default { fetch } and export class ChatRoom extends DurableObject
+  durableObjects:
+    - binding: CHAT_ROOM            # env.CHAT_ROOM.idFromName(tripId) → the room's object
+      className: ChatRoom
+  expectedUsage:
+    doRequests: 20000               # per day: calls, WebSocket connects, and incoming messages ÷ 20
+```
+
+- Each class is bound as `env.<binding>`. The module must export the class by that name next to its default export.
+- The first deploy creates the classes, SQLite-backed (the only kind the Workers Free plan allows). Later deploys
+  only add classes that are new. A class removed from `durableObjects` is not deleted, nor its data; keep exporting
+  it until you no longer need the data. `down` deletes the Worker together with its classes and everything stored in them.
+- Only Cloudflare hosts them, so the backend is placed there, and `relocate` and `watch` won't move it.
+- On the free plan: 100,000 requests a day (an incoming WebSocket message is 1/20 of one, outgoing ones are free),
+  13,000 GB-s of duration a day, 5 million rows read and 100,000 written a day, 5 GB stored. Use the
+  [WebSocket Hibernation API](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
+  (`ctx.acceptWebSocket`): an idle room with open sockets isn't billed for duration, while `ws.accept()` is billed the
+  whole time a socket is open. FreeWeave doesn't read Durable Object usage from Cloudflare yet; set `expectedUsage`
+  (`doRequests`, `doDurationGBs`, `doRowsRead`, `doRowsWritten`, `doStorageGB`) so `plan` counts it.
 
 ## Scheduled jobs with `schedules`
 
@@ -207,8 +237,47 @@ The path is forwarded unchanged with the method, headers, body and cookies; the 
 comes back as is. Call the API with relative URLs (`fetch("/api/me")`), and the backend needs no CORS for the
 frontend. Cloudflare runs it in the frontend's Worker, Vercel as rewrites in a generated `vercel.json`, Netlify as rewrites in a generated `_redirects`.
 
-The backend then shouldn't reference `${web.url}` (that would be a cycle); write the frontend's URL as a literal if it
-still needs one, for links in emails, say.
+The backend then shouldn't reference `${web.url}` (that would be a cycle); give the frontend a `domain` and reference
+`${web.domainUrl}`, or write its URL as a literal, if it still needs one, for links in emails, say.
+
+## Custom domains
+
+`domain` puts a frontend or a backend on a hostname you own:
+
+```yaml
+web:
+  layer: frontend
+  dist: ./web/dist
+  domain: app.example.com
+  env:
+    API_BASE_URL: ${api.domainUrl}
+    SHARE_BASE_URL: ${web.domainUrl}
+api:
+  layer: backend
+  runtime: node-edge
+  main: ./api/src/index.ts
+  domain: api.example.com
+  env:
+    CORS_ORIGINS: ${web.domainUrl},http://localhost:5173
+```
+
+- After deploying the component, `up` attaches the domain at its provider, prints the DNS records to add at your DNS
+  host, and checks every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10).
+  If it isn't ready by then, add the records and run `up` again later: it checks the domain again and redeploys
+  nothing that hasn't changed.
+- The component gets a `domainUrl` output, `https://<domain>`. `url` stays the provider's own address (e.g.
+  `*.workers.dev`), which keeps working, so wire whichever you want the other components to use.
+- A frontend's `${web.domainUrl}` is known from stack.yaml, so it doesn't wait for the frontend to deploy. That is how
+  the frontend's origin is listed once: the frontend references the backend (`${api.domainUrl}`) and the backend lists
+  the frontend for CORS (`${web.domainUrl}`) without a dependency cycle. `${web.url}` would make one. A backend's
+  `domainUrl` is a normal output: what references it deploys after it.
+- Only providers that can attach a domain take a component with `domain`: Cloudflare (frontends and backends; the
+  domain's zone must be on the same Cloudflare account, and Cloudflare adds the DNS record itself), Vercel (frontends)
+  and Render (backends). The planner rejects the others with "no custom domains". A component with a domain is never
+  moved by `autoRelocate`, since its DNS records point at its provider. After a manual `relocate`, `up` attaches the
+  domain on the new provider and prints the new records.
+- Removing `domain` from stack.yaml doesn't detach it at the provider; do that in its dashboard. `down` deletes the
+  resource and, on Cloudflare, detaches its domains first.
 
 ## Your own secrets with `${env.NAME}`
 
