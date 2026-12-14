@@ -103,6 +103,49 @@
       ]
     }
   },
+  "cloudrun": {
+    "token": {
+      "en": "A service-account JSON key, given whole: `freeweave keys add cloudrun --token-stdin < key.json` (IAM & Admin → Service Accounts → Keys → Add key → JSON). FreeWeave exchanges it for a one-hour access token itself (a signed JWT, no Google SDK). The account is the billing account linked to the key's project, because the free tier is counted per billing account: another project on the same billing account is the same account, a project on a second billing account is refused.",
+      "ko": "서비스 계정 JSON 키 파일 전체: `freeweave keys add cloudrun --token-stdin < key.json` (IAM 및 관리자 → 서비스 계정 → 키 → 키 추가 → JSON). FreeWeave가 직접 1시간짜리 액세스 토큰으로 바꿉니다(서명한 JWT, Google SDK 없음). 계정은 키의 프로젝트에 연결된 결제 계정입니다. 무료 등급이 결제 계정 단위로 계산되기 때문입니다: 같은 결제 계정의 다른 프로젝트는 같은 계정이고, 두 번째 결제 계정의 프로젝트는 거부됩니다."
+    },
+    "read": [
+      "Browser (`roles/browser`): the project's billing account",
+      "Monitoring Viewer (`roles/monitoring.viewer`): CPU, memory, requests and egress this month",
+      "Cloud Build Viewer, Artifact Registry Reader, Cloud Scheduler Viewer: build minutes, image storage, jobs"
+    ],
+    "deploy": [
+      "Service Usage Admin (enables the APIs), Cloud Run Admin, Cloud Build Editor, Artifact Registry Administrator, Storage Admin, Cloud Scheduler Admin, Service Account Admin (creates `freeweave-runtime`, a service account with no roles that the service runs as), Service Account User, Logs Writer (builds run as the key's own account and log to Cloud Logging only)",
+      "Or enable the APIs once yourself: `gcloud services enable cloudbilling.googleapis.com serviceusage.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com cloudscheduler.googleapis.com iam.googleapis.com logging.googleapis.com monitoring.googleapis.com`"
+    ],
+    "outputs": {
+      "backend": [
+        "url",
+        "service",
+        "region",
+        "image"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `runtime: docker`. `up` packs `path` (relative to stack.yaml) as the Docker build context, leaving out `.git` and whatever `.dockerignore` excludes, uploads it to a bucket in the same region (deleted after the build, and after a day at most), and builds `dockerfile` (default `Dockerfile` in `path`) with Cloud Build on the default e2-standard-2 machine. Nothing is built from `repo:`. `gradlew`, `mvnw` and `*.sh` keep their execute bit.",
+        "Only us-west1 (Oregon, the default and the nearest to Asia), us-central1 and us-east1: Cloud Run's free tier is priced at Tier 1 rates, its 1 GiB of free egress a month is from North America only, and Cloud Storage is free only in those three. Tokyo or Seoul would bill egress from the first byte.",
+        "The service: at most 1 instance, 0 when idle, CPU only during requests (request-based billing), 1 vCPU and 1 GiB, up to 80 concurrent requests, no startup CPU boost, public (`roles/run.invoker` for `allUsers`), running as `freeweave-runtime`, a service account with no roles. The app must listen on port 8080 (`PORT`). 180,000 free vCPU-seconds is about 50 hours of busy instance time a month; a cold start (10–20 s for a JVM) counts too.",
+        "Artifact Registry keeps one image per service: the old ones are deleted after each deploy, and a cleanup policy does the same daily. An image over 450 MB is deleted and the deploy refused, since 0.5 GiB is free; use a JRE base image and a multi-stage build.",
+        "`schedules:` become Cloud Scheduler jobs that call the service (`method` POST by default, `timeZone` default UTC, no retries). Cloud Scheduler gives each billing account 3 free jobs, paused ones included: more than 3, or more than are left in the project's region, is refused before anything is built. Header values are passed as given (use `${env.NAME}` for a token) and never printed. A call every 5 minutes is about 8,600 requests a month and keeps the instance warm (Cloud Run keeps an idle instance up to 15 minutes), so it costs only the time each call takes.",
+        "`status` reads Cloud Monitoring, Cloud Build and Artifact Registry for the key's project only; other projects on the same billing account share the free tier, so it is marked estimated. Set a budget alert on the billing account: Google bills anything past the free tier, and FreeWeave can't cap it.",
+        "WebSockets keep an instance busy (and billed) for as long as they are open; put realtime features elsewhere (for example a Cloudflare Durable Object)."
+      ],
+      "ko": [
+        "`runtime: docker`로 지정합니다. `up`은 `path`(stack.yaml 기준)를 Docker 빌드 컨텍스트로 묶어 — `.git`과 `.dockerignore`가 제외하는 파일은 빼고 — 같은 리전의 버킷에 올리고(빌드 뒤 삭제, 길어도 하루 뒤 삭제), 기본 e2-standard-2 머신의 Cloud Build로 `dockerfile`(기본은 `path`의 `Dockerfile`)을 빌드합니다. `repo:`에서는 빌드하지 않습니다. `gradlew`, `mvnw`, `*.sh`는 실행 권한이 유지됩니다.",
+        "리전은 us-west1(오리건, 기본값이자 아시아에서 가장 가까움), us-central1, us-east1만 씁니다: Cloud Run 무료 등급은 Tier 1 요금 기준이고, 월 1 GiB 무료 egress는 북미에서 나가는 트래픽만이며, Cloud Storage 무료 등급도 이 세 리전뿐입니다. 도쿄·서울은 egress가 첫 바이트부터 과금됩니다.",
+        "서비스 설정: 인스턴스 최대 1개, 유휴 시 0개, 요청 처리 중에만 CPU(요청 기반 결제), 1 vCPU·1 GiB, 동시 요청 80개, 시작 CPU 부스트 없음, 공개(`allUsers`에 `roles/run.invoker`), 권한 없는 서비스 계정 `freeweave-runtime`으로 실행. 앱은 8080 포트(`PORT`)에서 listen해야 합니다. 무료 vCPU 180,000초는 한 달에 인스턴스가 바쁜 시간 약 50시간이고, 콜드 스타트(JVM은 10–20초)도 포함됩니다.",
+        "Artifact Registry에는 서비스마다 이미지 하나만 남깁니다: 배포가 끝나면 이전 이미지를 지우고, cleanup 정책이 매일 한 번 더 정리합니다. 0.5 GiB까지 무료이므로 450 MB가 넘는 이미지는 지우고 배포를 거부합니다. JRE 베이스 이미지와 멀티 스테이지 빌드를 쓰세요.",
+        "`schedules:`는 서비스를 호출하는 Cloud Scheduler 작업이 됩니다(`method` 기본 POST, `timeZone` 기본 UTC, 재시도 없음). Cloud Scheduler는 결제 계정마다 작업 3개(일시정지 포함)가 무료라서, 3개를 넘거나 프로젝트의 해당 리전에 남은 수보다 많으면 빌드 전에 거부합니다. 헤더 값은 그대로 전달되고(토큰은 `${env.NAME}`로) 출력되지 않습니다. 5분마다 호출하면 한 달에 약 8,600번이고, Cloud Run이 유휴 인스턴스를 최대 15분 유지하므로 인스턴스가 계속 따뜻해 호출 시간만큼만 듭니다.",
+        "`status`는 키의 프로젝트만 대상으로 Cloud Monitoring·Cloud Build·Artifact Registry를 읽습니다. 같은 결제 계정의 다른 프로젝트도 무료 등급을 나눠 쓰므로 추정으로 표시합니다. 결제 계정에 예산 알림을 꼭 설정하세요: 무료 등급을 넘은 사용량은 Google이 청구하고 FreeWeave가 막을 수는 없습니다.",
+        "WebSocket은 열려 있는 동안 인스턴스를 바쁜 상태(과금)로 만듭니다. 실시간 기능은 다른 곳(예: Cloudflare Durable Object)에 두세요."
+      ]
+    }
+  },
   "turso": {
     "token": { "en": "Platform API token for your personal account (`turso auth api-tokens mint <name>`).", "ko": "개인 계정의 Platform API 토큰 (`turso auth api-tokens mint <이름>`)." },
     "read": ["Platform API token"],

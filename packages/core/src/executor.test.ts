@@ -155,6 +155,41 @@ describe("apply", () => {
     expect(missing.results[0]!.detail).toMatch(/JWT_SECRET is not set/);
   });
 
+  it("resolves ${env.NAME} in schedule headers and passes the schedules to the adapter", async () => {
+    const edge = fakeAdapter("edge", ["backend"], ["backend"]);
+    edge.meta.quotas = [{ key: "scheduledJobs", unit: "jobs", period: "none", limit: 3 }];
+    const scheduled = stackSchema.parse({
+      project: "p",
+      usage: "personal",
+      components: {
+        api: {
+          layer: "backend",
+          runtime: "node-edge",
+          schedules: [{ cron: "*/5 * * * *", path: "/internal/tick", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "${env.SCHEDULER_SECRET}" } }],
+        },
+      },
+    });
+    const { placements } = plan({ stack: scheduled, adapters: [edge.meta], registered: new Set(["edge"]) });
+    const { ok } = await apply({
+      stack: scheduled,
+      placements,
+      adapters: [edge],
+      credentialFor: (p: string) => ({ provider: p, token: "t" }),
+      existing: {},
+      loadSecrets: async () => ({}),
+      onDeployed: async () => {},
+      baseDir: "/tmp",
+      readFile: async () => new Uint8Array(),
+      listFiles: async () => [],
+      log: () => {},
+      userEnv: { SCHEDULER_SECRET: "tok" },
+    });
+    expect(ok).toBe(true);
+    expect(edge.inputs[0]!.schedules).toEqual([
+      { cron: "*/5 * * * *", path: "/internal/tick", method: "POST", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "tok" } },
+    ]);
+  });
+
   it("in report mode, gives mesh keys only to a frontend whose proxy can sign; in enforce, to any so its adapter refuses", async () => {
     const meshProxyFor = async (provider: string, mode: "report" | "enforce") => {
       const meshed = stackSchema.parse({

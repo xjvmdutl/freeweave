@@ -134,6 +134,8 @@ export interface DeployInput {
    * An adapter whose proxy can't sign must refuse to deploy when this has keys.
    */
   meshProxy?: { caller: string; keys: Record<string, string> };
+  /** A backend's `schedules` with every `${env.NAME}` in their headers resolved. Header values are secrets. */
+  schedules?: ScheduledCall[];
   /** Direct dependencies already deployed (for provider-native bindings, e.g. a Worker → D1). */
   dependencies: DeployedDependency[];
   regionHint?: string;
@@ -150,6 +152,15 @@ export interface DeployInput {
    */
   bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
   log(message: string): void;
+}
+
+/** One HTTP call a backend's provider makes on a schedule (stack.yaml `schedules`). */
+export interface ScheduledCall {
+  cron: string;
+  path: string;
+  method: "GET" | "POST";
+  timeZone: string;
+  headers: Record<string, string>;
 }
 
 export interface DeployResult {

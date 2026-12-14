@@ -179,6 +179,10 @@ export function capabilityCheck(meta: AdapterMeta, spec: ComponentSpec): string 
   if (spec.layer === "backend" && !(meta.runtimes ?? []).includes(spec.runtime)) {
     return `no ${spec.runtime} runtime`;
   }
+  // A provider offers scheduled jobs by declaring a `scheduledJobs` quota.
+  if (spec.layer === "backend" && spec.schedules.length > 0 && !meta.quotas.some((q) => q.key === "scheduledJobs")) {
+    return "no scheduled jobs";
+  }
   if (spec.layer === "database" && !(meta.engines ?? []).includes(spec.engine)) {
     return `no ${spec.engine} engine`;
   }

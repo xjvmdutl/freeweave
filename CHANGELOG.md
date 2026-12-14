@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
+  gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
+  one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's
+  free tier is priced, egress is free (1 GiB a month, North America only) and Cloud Storage is free. Old images are
+  deleted after each deploy to stay under Artifact Registry's free 0.5 GiB, and an image over 450 MB is refused. The
+  token is a service-account JSON key, exchanged for an access token with a signed JWT (no Google SDK); `verify`
+  returns the billing account, since the free tier is counted per billing account. `status` reads this month's
+  vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud
+  Scheduler jobs. Terms reviewed: commercial use allowed, a clause against avoiding fees or limits (§3.3(d)(iii)).
+- Backends take `schedules`: HTTP calls on a cron (`cron`, `path`, `method`, `timeZone`, `headers` with
+  `${env.NAME}`), for jobs that ran in-process and stop when the backend scales to zero. On Cloud Run they become
+  Cloud Scheduler jobs (3 free per billing account; more is refused before anything is built). The planner only
+  places a backend with `schedules` on a provider that declares a `scheduledJobs` quota, and counts them against it.
 - `freeweave secrets export / import` move a project's secrets between machines, and `FREEWEAVE_SECRETS` deploys from
   CI with no laptop (#126). The bundle holds provider tokens (`--no-tokens` leaves them out), user secrets, deploy
   outputs, the master key and `state.json`, encrypted with a passphrase (scrypt + AES-256-GCM). `export` never prints it

@@ -95,19 +95,19 @@ anyone can call, and learning about a limit when the site goes down.
 FreeWeave is not a VPN or an overlay network like Tailscale. It is for developers building an app out of managed
 free-tier services: it chooses them, deploys to them, connects them and keeps an eye on their limits.
 
-### Twelve providers, six layers
+### Thirteen providers, six layers
 
 | Layer | Deploys to |
 | --- | --- |
 | Frontend | Cloudflare Workers, Vercel, Netlify |
-| Backend | Cloudflare Workers, Render (Docker, Node.js, Python) |
+| Backend | Cloudflare Workers, Render (Docker, Node.js, Python), Google Cloud Run (Docker) |
 | Database | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
 | Storage | Cloudflare R2, Backblaze B2 |
 | Queue | Cloudflare Queues, Upstash QStash |
 | Observability | Grafana Cloud |
 
-Live usage from Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud; Render's is
-estimated; Vercel, Netlify and Backblaze B2 publish no usage API. Code that hasn't changed is not redeployed.
+Live usage from Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud; Render's and
+Cloud Run's are estimated; Vercel, Netlify and Backblaze B2 publish no usage API. Code that hasn't changed is not redeployed.
 More providers: [community adapters](#community-adapters).
 
 ## Compliance by design
@@ -172,6 +172,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Grafana Cloud | `ORG_SLUG:glc_…`: a Cloud Access Policy token for the organization (*orgs:read*, *stacks:read*, *org-billing-info:read* to read; plus *stacks:write*, *stacks:delete*, *accesspolicies:read/write/delete* to deploy) | Stacks, active metric series, logs and traces ingested this month, and anything billed |
 | Backblaze B2 | `KEY_ID:APPLICATION_KEY`: an application key for all buckets (*listBuckets*, *writeBuckets*, *deleteBuckets*, *listKeys*, *writeKeys*, *deleteKeys*), or the master key | Account only — B2 publishes no usage API |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
+| Google Cloud Run | A service-account JSON key: `freeweave keys add cloudrun --token-stdin < key.json` (roles in [its page](https://freeweave.dev/adapters/cloudrun)) | The billing account (the free tier is counted on it), and this month's vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud Scheduler jobs, for the key's project |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 | Netlify | Personal access token | Account only — Netlify publishes no credit usage API |
 
@@ -218,6 +219,7 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Cloudflare | frontend → Workers static assets (`dist:`), backend → Worker from `main:` (TS/JS source, bundled with esbuild; `bundle: false` uploads a built file as it is), database → D1 (SQLite), storage → R2, queue → Cloudflare Queues | Frontend/Worker: `url`, `script`, `hyperdrive_<DB>` · D1: `id`, `name`, `binding` · R2: `bucket`, `endpoint`, `binding` · Queue: `id`, `name`, `binding` |
 | Neon | database → new project | `projectId`, `region`, secret `url` |
 | Render | backend (`runtime: docker`, `node` or `python`) → free web service built by Render from `repo:` (`path:` is the directory in the repo; `dockerfile:` defaults to `./Dockerfile`; for `node`, `build:`/`start:` default to package.json's scripts and lockfile; for `python`, to requirements.txt/pyproject.toml (pip, uv or Poetry) and uvicorn/gunicorn for FastAPI, Flask or Django; connect GitHub in Render first). Waits until the deploy is live. One always-on service fills the 750 free hours, and the terms say not for production, so `usage: commercial` stacks never land here | `url`, `serviceId` |
+| Google Cloud Run | backend (`runtime: docker`) → a Cloud Run service built by Cloud Build from the local `path:` (`.dockerignore` applies), in us-west1, us-central1 or us-east1 only (free egress and storage are North American). At most one instance, none when idle, CPU only during requests, 1 vCPU / 1 GiB; old images are deleted to stay under 0.5 GiB, and `schedules:` become Cloud Scheduler jobs (3 free per billing account). Anything over a free limit is refused before it is created | `url`, `service`, `region`, `image` |
 | TiDB Cloud | database (`engine: mysql`) → a Starter cluster (MySQL-compatible) with no spending limit in the AWS region nearest `regionHint`, root password generated. Five free per organization; past its monthly quota an instance refuses new connections instead of billing. TLS is required | `clusterId`, `host`, `port`, `user`, `database`, `region`, secret `url` (mysql2), `prismaUrl` (Prisma), `password` |
 | Turso | database (SQLite) → new database in the account's group (the free plan allows one; a new account gets `default` near `regionHint`). Terms are non-commercial, so `usage: commercial` stacks never land here | `name`, `hostname`, `url` (`libsql://…`), `region`, secret `authToken` |
 | MongoDB Atlas | database (`engine: mongodb`) → a project named after the component with one Free (M0) cluster in the AWS region nearest `regionHint` that offers M0, a `freeweave` user and an access list open to `0.0.0.0/0` (serverless backends have no fixed IP). One Free cluster per organization: the Cloud Terms forbid use meant to exceed usage limits, so FreeWeave never adds projects to get more | `projectId`, `cluster`, `host`, `database`, `region`, secret `url` (`mongodb+srv://…`), `password` |
