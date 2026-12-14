@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Dashboard: a **Checks** tab (#128, part 2). It reads, from the providers, each placed provider's spend guard, the
   credential's missing permissions with the role to grant, and what the free plan does to each component, and turns
