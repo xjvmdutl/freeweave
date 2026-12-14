@@ -50,7 +50,11 @@ import type { AdapterMeta } from "@freeweave/core";
  *   is linked to, not on the project: several projects on one billing account share one free tier and are one
  *   account here; a project on a second billing account is refused.
  * - The Free Trial terms (https://cloud.google.com/terms/free-trial) are a separate $300 credit; FreeWeave
- *   never relies on it.
+ *   never relies on it. *
+ * Spend guard: a billing account is required, so anything past the free tier is billed. `up` wants a budget on the
+ * billing account that publishes to Pub/Sub, with a kill switch subscribed that unlinks billing at 100%
+ * (https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications). Billing data lags by hours,
+ * so this caps the damage; it can't promise exactly 0.
  */
 export const meta: AdapterMeta = {
   id: "cloudrun",
@@ -85,6 +89,14 @@ export const meta: AdapterMeta = {
       instance: { vcpu: 1, memoryGiB: 1, billed: "requests", quotaKeys: { vcpuSeconds: "vcpuSeconds", gibSeconds: "gibSeconds" } },
     },
   ],
+  spend: {
+    canCharge: true,
+    guard: "budget + billing kill switch",
+    manualSteps: [
+      "Billing → Budgets & alerts → Create budget: all projects, amount 1 in your currency, alerts from 1%, and \"Connect a Pub/Sub topic to this budget\".",
+      "Subscribe a kill switch to that topic that unlinks billing at 100%: https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications",
+    ],
+  },
   sources: {
     limits: [
       "https://cloud.google.com/run/pricing",

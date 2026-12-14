@@ -45,6 +45,9 @@ freeweave up
 `up` shows the plan and the list of resources it will create or redeploy, and asks before it touches anything.
 Run it again after a change: stateful resources are reused, code is redeployed.
 
+On a provider that can bill you (Cloud Run, B2), `up` first wants a [spend guard](./spend-guards.md): a budget with a
+billing kill switch, or caps at $0. `freeweave guard` shows what is missing.
+
 ## 5. Stay under the limits
 
 ```bash

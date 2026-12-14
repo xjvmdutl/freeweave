@@ -39,6 +39,11 @@ export default adapter;
 - 비밀번호와 접속 문자열은 `outputs`가 아니라 `secrets`에.
 - `exists(resource, cred)`는 선택입니다: 배포한 리소스가 아직 있는지. 서비스가 없다고 답할 때(404)만 `false`를 돌려주고
   그 밖의 오류는 던지세요. `up`은 `false`를 받으면 코드를 다시 배포합니다.
+- `meta.spend`는 계정에 과금할 수 있는 서비스(결제 수단이 필수거나 등록돼 있을 수 있고, 무료 등급을 넘으면 청구)를 위한
+  것입니다: `{ canCharge: true, guard, manualSteps }`. 그러면 `up`은 장치가 생기기 전까지 그 서비스에 배포하지 않습니다
+  ([과금 방지 장치](./spend-guards.md)). 서비스에 장치를 보여 주는 API가 있으면 선택 메서드 `spendGuard(cred)`(읽기 전용:
+  `present`, `missing`, `unknown`과 설명·단계)를, 만드는 API가 문서화돼 있으면 `setupSpendGuard(cred, log)`를 구현하세요. 없으면
+  장치는 unknown으로 보고 사용자가 `manualSteps`를 따릅니다. 과금할 수 없는 플랜이면 `meta.spend`를 빼세요.
 - `domain(resource, hostname, cred)`은 선택이며 stack.yaml의 `domain:`에 쓰입니다: 아직 연결되지 않았으면 호스트 이름을
   연결하고 `{ hostname, status: "active" | "pending", records, detail }`을 돌려주세요. `records`는 사용자가 추가해야 할 DNS
   레코드입니다(서비스가 DNS를 직접 관리하면 빈 배열). `up`이 인증서를 기다리며 다시 부르므로 여러 번 불러도 같아야 합니다.
