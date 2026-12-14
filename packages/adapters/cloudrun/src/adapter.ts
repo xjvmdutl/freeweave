@@ -13,6 +13,7 @@ import {
 import { googleClient, isStatus, parseKey, type ServiceAccountKey } from "./google.js";
 import { meta } from "./meta.js";
 import { buildContext, tarGz } from "./source.js";
+import { createSpendGuard } from "./spendguard.js";
 
 const RUN = "https://run.googleapis.com/v2";
 const BUILD = "https://cloudbuild.googleapis.com/v1";
@@ -159,9 +160,9 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     return op;
   }
 
-  async function enableApis(key: ServiceAccountKey): Promise<void> {
+  async function enableApis(key: ServiceAccountKey, services: readonly string[] = SERVICES): Promise<void> {
     try {
-      const op = await g.post<Operation>(key, `${USAGE}/projects/${key.project_id}/services:batchEnable`, { serviceIds: SERVICES });
+      const op = await g.post<Operation>(key, `${USAGE}/projects/${key.project_id}/services:batchEnable`, { serviceIds: services });
       await waitOperation(key, USAGE, op, "Enabling the Google Cloud APIs");
     } catch (e) {
       explain(e, key, "enable APIs (Service Usage Admin)");
@@ -385,6 +386,8 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     }
     for (const j of jobs) if (j.name.startsWith(prefix)) await g.del(key, `${SCHEDULER}/${j.name}`);
   }
+
+  const spend = createSpendGuard({ g, regions: FREE_REGIONS, enableApis });
 
   return {
     meta,
@@ -610,6 +613,15 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
         if (!isStatus(e, 404)) throw e;
       }
     },
+
+    /**
+     * A budget covering the project whose Pub/Sub topic has a subscriber (the kill switch), and FreeWeave's services
+     * still at min 0 / max 1 with CPU only during requests (a warning when not). Read-only. See spendguard.ts.
+     */
+    spendGuard: (cred) => spend.status(parseKey(cred.token)),
+
+    /** Enables the Budget and Pub/Sub APIs, creates the topic and a budget of 1 on the billing account. Not the kill switch. */
+    setupSpendGuard: (cred, log) => spend.setup(parseKey(cred.token), log),
 
     async exists(resource, cred) {
       const key = parseKey(cred.token);

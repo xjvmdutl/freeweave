@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Spend guards (#123). A provider that can bill the account (`meta.spend.canCharge`: Cloud Run, B2) gets nothing from
+  `up` until its guard is in place, checked even `--offline`; `--allow-unguarded <provider>` deploys there anyway, and
+  the MCP `freeweave_up` tool can't. Cloud Run's guard is a budget on the billing account that publishes to Pub/Sub,
+  with a kill switch subscribed that unlinks billing: `freeweave guard setup cloudrun` enables the Budget and Pub/Sub
+  APIs and creates the `freeweave-billing` topic and a budget of 1 (in the account's currency, e-mails at 1%, 50% and
+  100%); the kill switch is yours to deploy (Google's guide), and the check finds it as a subscriber on the topic. The
+  check also warns when a FreeWeave service was changed away from min 0 / max 1 / CPU only during requests. B2's
+  Caps & Alerts has no API, so `guard` prints the steps to set every cap to $0 and `freeweave guard confirm b2` records
+  that you did (date and account id in `state.json`; ignored for another account or once a provider says the guard
+  is missing). `freeweave guard` shows each provider's guard, `plan --live` and `doctor` too. Adapters take part with
+  the optional `spendGuard()` and `setupSpendGuard()`. The docs say plainly that billing data lags by hours, so a
+  kill switch limits a bill but can't promise exactly 0.
 - Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
   gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
   one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's

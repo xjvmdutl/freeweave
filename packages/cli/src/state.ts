@@ -28,6 +28,11 @@ export interface State {
   meshProbe?: ProbeRecord;
   /** Names set with `freeweave secrets set` (the keychain can't list its entries). Never values. */
   secrets?: string[];
+  /**
+   * provider → the user's word (`freeweave guard confirm`) that a spend guard FreeWeave can't check is in place,
+   * for that account. Ignored once the provider says the guard is missing, or for another account.
+   */
+  spendGuards?: Record<string, { accountId: string; confirmedAt: string }>;
 }
 
 const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });
