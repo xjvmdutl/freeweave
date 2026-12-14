@@ -14,6 +14,9 @@ import type { AdapterMeta } from "@freeweave/core";
  * - 0.1 CPU / 512 MB RAM, spin-down after 15 minutes without traffic (about a minute to wake),
  *   ephemeral disk, outbound SMTP ports (25, 465, 587) blocked.
  * - Bandwidth and build minutes are included but not published as numbers, so they aren't tracked.
+ * - Free-tier behaviour (`freeTier`, read 2026-12-14): "Render spins down a Free web service that goes 15 minutes
+ *   without receiving any inbound traffic", and spinning it up again "takes about one minute". Instance hours count
+ *   while the service runs, idle time included, until it spins down.
  * Every new service is planned as always on (24 × 30 = 720 h, `perComponent`), so a second
  * service on the same workspace doesn't fit, which is what 750 hours allows.
  *
@@ -51,6 +54,15 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-06",
   },
   usageApi: "estimated",
+  freeTier: [
+    {
+      layers: ["backend"],
+      idleStopMinutes: 15,
+      wakeSeconds: 60,
+      appStartOnWake: true,
+      instance: { vcpu: 0.1, memoryGiB: 0.5, billed: "uptime", quotaKeys: { instanceHours: "instanceHours" } },
+    },
+  ],
   sources: {
     limits: ["https://render.com/docs/free"],
     terms: ["https://render.com/terms", "https://render.com/acceptable-use"],

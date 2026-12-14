@@ -31,6 +31,13 @@ import type { AdapterMeta } from "@freeweave/core";
  * hour a day (30 h = 108,000 vCPU-s and GiB-s, `perComponent`), so a second Cloud Run backend on the same billing
  * account doesn't fit. An image is planned at 300 MB of the 512 MiB Artifact Registry allowance.
  *
+ * Free-tier behaviour (`freeTier`, #127), from the same pricing page and Cloud Run's autoscaling docs: with
+ * request-based billing "Cloud Run only charges for the CPU and memory allocated to an instance when" it is starting,
+ * shutting down or processing at least one request, and CPU is only allocated during requests, so startup work and
+ * background threads are throttled in between. With min 0 an instance stops after up to about 15 minutes idle, and
+ * the next request waits for a cold start, the app's own start time included. A Cloud Scheduler call is a request:
+ * it bills its own duration, plus the start when it finds the instance stopped.
+ *
  * Terms reviewed 2026-12-12 (Google Cloud Platform Terms of Service, https://cloud.google.com/terms, last modified
  * 2026-03-24; Service Specific Terms, https://cloud.google.com/terms/service-terms, 2026-04-02):
  * - No clause limits the Free Tier to non-commercial or non-production use. The Service Specific Terms restrict
@@ -73,6 +80,15 @@ export const meta: AdapterMeta = {
     reviewedAt: "2026-12-12",
   },
   usageApi: "estimated",
+  freeTier: [
+    {
+      layers: ["backend"],
+      idleStopMinutes: 15,
+      appStartOnWake: true,
+      cpuOnlyDuringRequests: true,
+      instance: { vcpu: 1, memoryGiB: 1, billed: "requests", quotaKeys: { vcpuSeconds: "vcpuSeconds", gibSeconds: "gibSeconds" } },
+    },
+  ],
   spend: {
     canCharge: true,
     guard: "budget + billing kill switch",

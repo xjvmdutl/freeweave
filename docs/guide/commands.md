@@ -11,16 +11,16 @@
 | `secrets list` / `secrets rm <NAME>` | Names, where each value comes from and which components use it; never values / forget one |
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | One passphrase-encrypted bundle of the project's tokens, secrets, outputs, master key and state, for another machine or CI (`FREEWEAVE_SECRETS`) |
 | `status [--warn-at 0.8]` | Live free-tier usage per provider, and whether each deployed resource still exists |
-| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why. With no account registered it previews against every provider |
+| `plan [-f file] [--providers a,b] [--live] [-v]` | Where each component would go, and why, and what the free plan does to it (cold starts, throttled CPU, what scheduled wake-ups cost). With no account registered it previews against every provider |
 | `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]` | Create and wire everything; asks first |
 | `guard [provider …]` | Is the [spend guard](./spend-guards.md) of each provider that can bill you in place? Exit 1 if one isn't |
-| `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic), print the rest |
+| `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic, and the kill switch when Cloudflare is registered), print the rest |
 | `guard confirm <provider>` | Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts) |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
 | `dashboard [--port 8081] [-f file]` | A local page (127.0.0.1 only) to add, wire and edit components in `stack.yaml`, see placement and usage, and run `up` |
-| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; push the usage to the stack's observability component |
+| `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; show compute time (Cloud Run vCPU-s / GiB-s) against the free tier; push the usage to the stack's observability component |
 | `relocate <component> --to <provider> [--apply]` | Plan or start a move to another provider |
 | `relocate <component> --resume \| --rollback \| --finish` | Continue, undo or complete a move |
 | `doctor` | Stale terms reviews, unverified limits and missing spend guards |
@@ -33,6 +33,30 @@ Reads `package.json` files (up to two levels down), wrangler config, `next.confi
 edge or Node backends with their entry file, Postgres or SQLite, R2/S3 storage. Env names come from your
 `.env.example`, so the draft uses the names your code already reads. What a static deploy can't handle (a Next.js app
 without `output: "export"`) is listed as a `NOTE` at the top.
+
+## plan
+
+Below the placement table, `plan` lists what each provider's free plan does to the component at run time, from facts the
+adapter declares (`freeTier` in its meta) and your `stack.yaml`. Nothing is called; it is the same answer every time.
+
+```text
+Free-tier side effects
+  api on cloudrun
+    ~ scales to zero: after about 15 min without requests it stops, and the next request waits for a cold start, the app's own start time included (~66 s, expectedStartSeconds).
+    ~ CPU is only allocated while a request is served: startup runners (CommandLineRunner, init scripts), background threads and in-process schedulers (@Scheduled, node-cron) crawl or stop between requests, so a readiness check that waits on them can stay down while liveness is up.
+    ~ schedules wake it about 8,760 times a month: ≈ 8,760 vCPU-s (4.9% of the 180,000 free) and 8,760 GiB-s (2.4% of the 360,000 free), before any real traffic; calls come within 15 min of each other, so it stays warm.
+  db on neon
+    ~ scales to zero: after about 5 min without connections it stops, and the next connection waits while it wakes, so keep connect timeouts and retries generous.
+  Assumed: a scheduled call runs 1 s (set schedules[].expectedSeconds); Google Cloud Run instance: 1 vCPU, 1 GiB, billed only while starting or serving; cron runs counted over a year in UTC, averaged to a month of 30.4 days.
+```
+
+Today that covers Cloud Run (stops after about 15 minutes idle, CPU only during requests), Render (spins down after
+15 minutes, about a minute to wake), Neon (suspends after 5 minutes) and MongoDB Atlas (paused after 30 days without
+connections). The wake-up cost counts every run of each `schedules` cron over a year and multiplies it by the call's
+run time and the instance's size; a call that comes more than the idle time after the last one also pays the app's
+start. Give your own numbers with `expectedSeconds` on a schedule and `expectedStartSeconds` on the backend
+([stack.yaml](./stack-yaml.md)); every number that rests on a default is listed under "Assumed". These warnings don't
+change the placement.
 
 ## up
 
@@ -81,6 +105,17 @@ streamed in. Secret values typed into it go to the keychain only. See [Dashboard
 Each reading goes to `.freeweave/usage.jsonl` (35 days kept). Alerts fire when a quota crosses `policy.warnAt`, hits
 its limit, or is on track to run out before it resets. The same alert is not re-sent for 6 hours. `watch` suggests a
 `relocate` but never moves anything.
+
+Each tick also prints a `compute` line for providers whose compute time has a free tier, with the month so far and its
+pace to the end of the month:
+
+```text
+  compute · Google Cloud Run: 54,000 / 180,000 vCPU-s (30%, on pace for 167,400 this month) · 54,000 / 360,000 GiB-s (15%, on pace for 167,400 this month) · estimated
+```
+
+Cloud Run's numbers come from Cloud Monitoring (billable instance time × 1 vCPU and 1 GiB). They are marked
+`estimated` because Monitoring counts the key's project only, while the free tier is shared by every project on the
+billing account.
 
 When the stack has an `observability` component that `up` deployed, each reading is also pushed to it over OTLP as
 gauges, so the quotas show up in Grafana next to your app's own metrics and can be alerted on there:

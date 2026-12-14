@@ -1,4 +1,4 @@
-import type { PlanResult } from "@freeweave/core";
+import type { FreeTierReport, PlanResult } from "@freeweave/core";
 
 /** Render rows as an aligned plain-text table. */
 export function table(head: string[], rows: string[][]): string {
@@ -9,7 +9,7 @@ export function table(head: string[], rows: string[][]): string {
 
 const pct = (n: number) => n.toFixed(2);
 
-export function renderPlan(result: PlanResult, verbose: boolean): string {
+export function renderPlan(result: PlanResult, verbose: boolean, freeTier?: FreeTierReport): string {
   const out: string[] = [];
   if (result.placements.length > 0) {
     out.push(
@@ -38,9 +38,25 @@ export function renderPlan(result: PlanResult, verbose: boolean): string {
     }
   }
 
+  if (freeTier && freeTier.warnings.length > 0) out.push(`\n${renderFreeTier(freeTier)}`);
+
   for (const u of result.unplaced) {
     out.push(`\nx ${u.component} (${u.layer}) could not be placed:`);
     for (const r of u.rejected) out.push(`    ${r.provider}: ${r.reason}`);
   }
+  return out.join("\n");
+}
+
+/** `plan`'s free-tier side effects, grouped by component, with the assumptions behind the numbers. */
+export function renderFreeTier(report: FreeTierReport): string {
+  const out = ["Free-tier side effects"];
+  let current = "";
+  for (const w of report.warnings) {
+    const head = `${w.component} on ${w.provider}`;
+    if (head !== current) out.push(`  ${head}`);
+    current = head;
+    out.push(`    ~ ${w.message}`);
+  }
+  if (report.assumptions.length) out.push(`  Assumed: ${report.assumptions.join("; ")}.`);
   return out.join("\n");
 }

@@ -28,6 +28,11 @@ export default adapter;
 
 - `meta.quotas`: 한 레이어만 쓰는 쿼터는 `layers`, 리소스별 상한은 `scope: "resource"`, 초기화 주기는 `period`, 존재만으로
   쓰는 쿼터는 `perComponent`.
+- `meta.freeTier`(선택): 무료 플랜이 실행 중인 컴포넌트에 주는 영향을 서비스 문서에서 옮겨 적습니다. 0개로 축소되면
+  `idleStopMinutes`(서비스가 깨어나는 시간을 밝히면 `wakeSeconds`, 앱 자체 시작 시간이 포함되면 `appStartOnWake`), 요청
+  사이에 CPU가 제한되면 `cpuOnlyDuringRequests`, 오래 안 쓰면 일시 정지되면 `pausedAfterIdleDays`, 그리고 `instance`(vCPU,
+  GiB, `billed: "requests"` 또는 `"uptime"`, 실행 시간이 들어가는 쿼터 키)를 적으면 `plan`이 스케줄 호출 비용을 계산하고
+  `watch`가 그 쿼터를 보여 줍니다. 근거 문장은 주석으로 인용하세요.
 - `meta.tos`: 약관을 읽고 근거 조항을 주석으로 링크하세요. 메인테이너가 검토하기 전까지 `reviewedAt: null`로 두면 CLI가
   비상업용·수동 이전 전용으로 취급합니다.
 - `verify`는 서비스의 실제 계정 id를 돌려줘야 합니다. 계정 1개 규칙이 여기에 기댑니다.

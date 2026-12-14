@@ -13,4 +13,5 @@ export * from "./alerts.js";
 export * from "./relocate.js";
 export * from "./relocate-run.js";
 export * from "./terms.js";
+export * from "./freetier.js";
 export * from "./stack-edit.js";

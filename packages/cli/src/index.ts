@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { deployOrder, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
+import { deployOrder, freeTierWarnings, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
 import { checkResources, renderResources } from "./existence.js";
 import { loadAdapters } from "./plugins.js";
@@ -228,7 +228,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
       if (preview) console.log("Preview: no accounts registered, so every provider is considered. `freeweave keys add <provider>` to plan with yours.");
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
-      console.log(renderPlan(result, values.verbose === true));
+      console.log(renderPlan(result, values.verbose === true, freeTierWarnings(stack, result.placements, metas)));
       // Providers that can bill you: their guard status live with --live, what they need otherwise.
       const used = [...new Set(result.placements.map((p) => p.provider))];
       const checked = values.live ? used.filter((p) => state.accounts[p]) : [];

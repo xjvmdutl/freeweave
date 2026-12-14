@@ -5,7 +5,7 @@ import { createStubAdapter, type AdapterMeta, type FetchLike, type ProviderAdapt
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
-import { watchCommand, webhookBody } from "./watch.js";
+import { renderCompute, watchCommand, webhookBody } from "./watch.js";
 
 const meta: AdapterMeta = {
   id: "cf",
@@ -124,6 +124,51 @@ describe("watch", () => {
     expect(await watchCommand(["--interval", "15"], deps)).toBe(0);
     expect(sleeps).toEqual([900_000, 900_000]);
     expect(await watchCommand(["--interval", "1"], deps)).toBe(1);
+  });
+
+  it("shows compute time against the free tier for providers that declare it, measured or estimated", async () => {
+    saveState(cwd, { ...loadState(cwd), accounts: { run: "billing-1" } });
+    const runMeta: AdapterMeta = {
+      ...meta,
+      id: "run",
+      displayName: "Run Co",
+      quotas: [
+        { key: "vcpuSeconds", unit: "vCPU-s", period: "month", limit: 180_000 },
+        { key: "gibSeconds", unit: "GiB-s", period: "month", limit: 360_000 },
+      ],
+      freeTier: [{ instance: { vcpu: 1, memoryGiB: 1, billed: "requests", quotaKeys: { vcpuSeconds: "vcpuSeconds", gibSeconds: "gibSeconds" } } }],
+    };
+    const adapter: ProviderAdapter = {
+      ...createStubAdapter(runMeta),
+      implemented: { verify: true, quota: true, deploy: [] },
+      quota: async () => ({
+        provider: "run",
+        takenAt: "2026-12-11T00:00:00.000Z",
+        confidence: "estimated",
+        usages: [
+          { key: "vcpuSeconds", used: 60_000, limit: 180_000, resetsAt: "2027-01-01T00:00:00.000Z" },
+          { key: "gibSeconds", used: 60_000, limit: 360_000, resetsAt: "2027-01-01T00:00:00.000Z" },
+        ],
+      }),
+    };
+    await watchCommand(["--once", "--no-metrics"], {
+      adapters: [adapter],
+      store: new MemoryStore(),
+      cwd,
+      env: { FREEWEAVE_RUN_TOKEN: "t" },
+      now: () => new Date("2026-12-11T00:00:00.000Z"),
+      log: (m) => out.push(m),
+      error: (m) => out.push(m),
+    });
+    expect(out).toContain(
+      "  compute · Run Co: 60,000 / 180,000 vCPU-s (33%, on pace for 186,000 this month — over the free tier) · 60,000 / 360,000 GiB-s (17%, on pace for 186,000 this month) · estimated",
+    );
+  });
+
+  it("renders compute readings without a pace on the first day", () => {
+    expect(
+      renderCompute([{ provider: "r", key: "instanceHours", unit: "hours", used: 5, limit: 750, ratio: 5 / 750, confidence: "official" }], (id) => id.toUpperCase()),
+    ).toEqual(["  compute · R: 5 / 750 hours (0.7%) · official"]);
   });
 
   it("uses the stack's warnAt and project name when stack.yaml is there", async () => {

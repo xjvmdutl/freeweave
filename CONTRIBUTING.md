@@ -17,7 +17,8 @@ whose default export is the adapter. Users install it into their project and the
 `package.json`. The steps below apply the same way; until a maintainer reviews your terms facts, leave
 `reviewedAt: null` (the CLI enforces the conservative defaults anyway).
 
-1. Fill in `meta`: layers, runtimes/engines, regions, quotas.
+1. Fill in `meta`: layers, runtimes/engines, regions, quotas, and `freeTier` when the free plan scales to zero,
+   throttles CPU between requests or pauses after idle (`plan` warns about it; quote the provider's docs in a comment).
 2. Quotas consumed by a single layer must set `layers`, e.g. a database size quota → `["database"]`.
    Use the shared keys `storageMB` (database size) and `storageGB` (object storage) so size hints in
    `stack.yaml` count against them.

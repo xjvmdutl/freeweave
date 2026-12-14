@@ -43,6 +43,41 @@ export interface TosMeta {
 
 export type UsageApi = "official" | "estimated" | "none";
 
+/**
+ * How a free plan changes the way a component runs, beyond its quotas: it stops when idle, its CPU is throttled
+ * between requests, each wake-up costs compute. Declarative facts from the provider's docs; `plan` turns them into
+ * warnings (`freeTierWarnings`), and `watch` shows the compute quotas named in `instance`.
+ */
+export interface FreeTierBehavior {
+  /** Layers this describes. Omit = every layer the adapter serves. */
+  layers?: Layer[];
+  /** Instances stop after about this many minutes without traffic; the next request waits for a cold start. */
+  idleStopMinutes?: number;
+  /** Seconds the provider says a wake takes, when it publishes a number (Render: up to a minute). */
+  wakeSeconds?: number;
+  /** The app's own start time is part of every cold start (a container or a process, not a serverless database). */
+  appStartOnWake?: boolean;
+  /**
+   * CPU is only allocated while a request is being served: startup work, background threads and in-process
+   * schedulers run throttled between requests.
+   */
+  cpuOnlyDuringRequests?: boolean;
+  /** Paused, not just stopped, after this many days without use; it stays down until someone resumes it. */
+  pausedAfterIdleDays?: number;
+  /** One instance as FreeWeave deploys it, and the quotas its running time counts against. */
+  instance?: {
+    vcpu: number;
+    memoryGiB: number;
+    /**
+     * "requests": billed only while starting or serving (Cloud Run, request-based billing).
+     * "uptime": billed while running, idle time included, until it stops (Render's instance hours).
+     */
+    billed: "requests" | "uptime";
+    /** Quota keys (in `quotas`) the running time counts against. */
+    quotaKeys: { vcpuSeconds?: string; gibSeconds?: string; instanceHours?: string };
+  };
+}
+
 export interface AdapterMeta {
   id: string;
   displayName: string;
@@ -73,6 +108,8 @@ export interface AdapterMeta {
   limitsVerified: boolean;
   tos: TosMeta;
   usageApi: UsageApi;
+  /** Side effects of the free plan on a running component (cold starts, throttled CPU), per layer. */
+  freeTier?: FreeTierBehavior[];
   /** Pages the limits and terms were read from; a monthly job reports when they change. */
   sources?: { limits: string[]; terms: string[] };
   /**
