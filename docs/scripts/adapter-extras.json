@@ -5,7 +5,7 @@
       "ko": "계정 하나로 범위를 제한한 Custom API 토큰."
     },
     "read": ["Account Settings: Read", "Account Analytics: Read", "D1: Read", "Hyperdrive: Read", "Queues: Read"],
-    "deploy": ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit"],
+    "deploy": ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Workers R2 Storage: Edit", "Hyperdrive: Edit", "Queues: Edit", "Zone: Read and SSL and Certificates: Read, for `domain:` (the second only to see when the certificate is issued)"],
     "outputs": {
       "frontend": ["url", "script"],
       "backend": ["url", "script", "hyperdrive_<DB>"],
@@ -20,7 +20,9 @@
         "Hyperdrive caches read queries for up to a minute. To see a write at once, read in the same statement as the write (`WITH … INSERT … SELECT`) or put a volatile function such as `now()` in the query.",
         "Frontends are Workers static assets; `dist:` is the build folder and `spa: true` serves `index.html` for unknown paths.",
         "A `queue` is a Cloudflare Queue. A Worker that references it gets a binding to send (`jobs` → `env.JOBS.send(…)`); a backend with `consumes: [jobs]` is attached as its consumer and receives batches in its `queue()` handler. Messages up to 128 KB, kept 24 hours on the free plan; an operation is each 64 KB written, read or deleted, so a small message delivered once is 3.",
-        "Queue operations are read from the GraphQL Analytics API (`queueMessageOperationsAdaptiveGroups`). Cloudflare doesn't say when the daily count resets (FreeWeave assumes 00:00 UTC) or whether consumer invocations count as Workers requests."
+        "Queue operations are read from the GraphQL Analytics API (`queueMessageOperationsAdaptiveGroups`). Cloudflare doesn't say when the daily count resets (FreeWeave assumes 00:00 UTC) or whether consumer invocations count as Workers requests.",
+        "A backend with `durableObjects` gets a Durable Object namespace binding per class (`CHAT_ROOM` → `env.CHAT_ROOM`). New classes are created SQLite-backed by a migration sent with the upload (tags `freeweave-1`, `freeweave-2`, …); a class is never deleted by `up`, only by `down`, which deletes the Worker with `force` and the classes' data with it. Durable Object usage isn't read from Cloudflare yet: set `expectedUsage` (`doRequests`, `doDurationGBs`, …).",
+        "`domain:` on a frontend or backend becomes a Workers Custom Domain. Its zone must be on the same Cloudflare account (nameservers pointing to Cloudflare); Cloudflare then adds the DNS record and issues the certificate itself, so there is nothing to add by hand. A hostname that already has a DNS record, or belongs to another Worker, is refused. `down` detaches a Worker's custom domains before deleting it."
       ],
       "ko": [
         "Worker에는 Cloudflare 의존 리소스가 컴포넌트 이름으로 바인딩됩니다: `db` → `env.DB`(D1), `files` → `env.FILES`(R2).",
@@ -28,7 +30,9 @@
         "Hyperdrive는 읽기 쿼리를 최대 1분간 캐시합니다. 쓰기 직후 바로 보려면 쓰기와 같은 문장에서 읽거나(`WITH … INSERT … SELECT`), 쿼리에 `now()` 같은 volatile 함수를 넣으세요.",
         "프론트엔드는 Workers static assets로 배포됩니다. `dist:`는 빌드 폴더, `spa: true`는 모르는 경로에 `index.html`을 돌려줍니다.",
         "`queue`는 Cloudflare Queue입니다. 큐를 참조한 Worker는 보내기용 바인딩을 받고(`jobs` → `env.JOBS.send(…)`), `consumes: [jobs]`인 backend는 consumer로 붙어 `queue()` 핸들러로 묶음을 받습니다. 메시지는 128 KB까지, 무료 플랜은 24시간 보관. 쓰기·읽기·삭제 64 KB마다 operation 하나라, 작은 메시지 한 번 전달은 3입니다.",
-        "큐 operation 수는 GraphQL Analytics API(`queueMessageOperationsAdaptiveGroups`)에서 읽습니다. 일일 카운트가 언제 초기화되는지(FreeWeave는 00:00 UTC로 가정), consumer 호출이 Workers 요청에 포함되는지는 Cloudflare가 밝히지 않습니다."
+        "큐 operation 수는 GraphQL Analytics API(`queueMessageOperationsAdaptiveGroups`)에서 읽습니다. 일일 카운트가 언제 초기화되는지(FreeWeave는 00:00 UTC로 가정), consumer 호출이 Workers 요청에 포함되는지는 Cloudflare가 밝히지 않습니다.",
+        "`durableObjects`가 있는 backend는 클래스마다 Durable Object 네임스페이스 바인딩을 받습니다(`CHAT_ROOM` → `env.CHAT_ROOM`). 새 클래스는 업로드와 함께 보내는 migration으로 SQLite 기반으로 만들어집니다(태그 `freeweave-1`, `freeweave-2`, …). `up`은 클래스를 지우지 않고, `down`만 Worker를 `force`로 지우면서 클래스 데이터도 함께 지웁니다. Durable Object 사용량은 아직 Cloudflare에서 읽지 않으니 `expectedUsage`(`doRequests`, `doDurationGBs`, …)를 적어 주세요.",
+        "프론트·백엔드의 `domain:`은 Workers Custom Domain이 됩니다. 도메인의 zone이 같은 Cloudflare 계정에 있어야 하고(네임서버가 Cloudflare를 가리켜야 함), DNS 레코드와 인증서는 Cloudflare가 직접 만들어서 손으로 추가할 것이 없습니다. 이미 DNS 레코드가 있거나 다른 Worker에 연결된 호스트 이름은 거부됩니다. `down`은 Worker를 지우기 전에 커스텀 도메인 연결을 먼저 풉니다."
       ]
     }
   },
@@ -90,7 +94,8 @@
         "In the Render dashboard, add GitHub under Account Settings → Git Deployment Credentials (an account made with Google or email has none), and give the Render GitHub app access to the repository, private ones included.",
         "`up` waits until the deploy is live (up to 20 minutes). Pushes don't redeploy on their own; run `up` again.",
         "Free services sleep after 15 minutes without traffic and take about a minute to wake. They have 512 MB of RAM and outbound SMTP ports are blocked.",
-        "Render's free Postgres is deleted after 30 days, so FreeWeave never places a database here."
+        "Render's free Postgres is deleted after 30 days, so FreeWeave never places a database here.",
+        "`domain:` on a backend becomes a custom domain on the web service. `up` prints the record to add: a CNAME to the service's `onrender.com` host for a subdomain, or an A record to Render's load balancer for an apex. Render verifies it and issues the certificate itself."
       ],
       "ko": [
         "`runtime: docker` 백엔드는 Render가 `repo:`(https Git 주소)에서 직접 빌드합니다. 내 컴퓨터에서 올리는 파일은 없습니다. `path:`는 리포 안의 폴더, `dockerfile:`은 그 기준 경로입니다(기본 `./Dockerfile`). `up` 전에 커밋하고 push하세요.",
@@ -99,7 +104,8 @@
         "Render 대시보드의 Account Settings → Git Deployment Credentials에 GitHub를 추가하고(Google·이메일로 가입한 계정엔 없습니다), Render GitHub 앱에 리포 접근 권한을 주세요(비공개 리포 포함).",
         "`up`은 배포가 live가 될 때까지 기다립니다(최대 20분). push만으로는 다시 배포되지 않으니 `up`을 다시 실행하세요.",
         "무료 서비스는 15분 동안 요청이 없으면 잠들고, 깨어나는 데 1분쯤 걸립니다. 메모리는 512 MB이고 외부 SMTP 포트는 막혀 있습니다.",
-        "Render 무료 Postgres는 30일 뒤 삭제되므로 FreeWeave는 DB를 여기에 두지 않습니다."
+        "Render 무료 Postgres는 30일 뒤 삭제되므로 FreeWeave는 DB를 여기에 두지 않습니다.",
+        "백엔드의 `domain:`은 웹 서비스의 커스텀 도메인이 됩니다. `up`이 추가할 레코드를 출력합니다: 서브도메인은 서비스의 `onrender.com` 주소로 가는 CNAME, 루트 도메인은 Render 로드 밸런서로 가는 A 레코드. 확인과 인증서 발급은 Render가 합니다."
       ]
     }
   },
@@ -221,8 +227,14 @@
     "deploy": ["Same token"],
     "outputs": { "frontend": ["url", "project"] },
     "notes": {
-      "en": ["Hobby is non-commercial, so `usage: commercial` stacks never land here."],
-      "ko": ["Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다."]
+      "en": [
+        "Hobby is non-commercial, so `usage: commercial` stacks never land here.",
+        "`domain:` on a frontend becomes a project domain. `up` prints the record to add: a CNAME for a subdomain, an A record for an apex, plus a TXT record when Vercel needs you to prove you own the domain (it is used elsewhere on Vercel). Vercel issues the certificate once DNS points at it."
+      ],
+      "ko": [
+        "Hobby는 비상업용이라 `usage: commercial` 스택은 여기에 배치되지 않습니다.",
+        "프론트의 `domain:`은 프로젝트 도메인이 됩니다. `up`이 추가할 레코드를 출력합니다: 서브도메인은 CNAME, 루트 도메인은 A 레코드, Vercel이 소유 확인을 요구하면(Vercel의 다른 곳에서 쓰이는 도메인) TXT 레코드도. DNS가 Vercel을 가리키면 Vercel이 인증서를 발급합니다."
+      ]
     }
   },
   "grafana": {

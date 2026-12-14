@@ -19,7 +19,7 @@
     "@types/node": "^26.6.12",
     "turbo": "^2.11.14",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "overrides": {

@@ -341,6 +341,18 @@ freeweave graph --format mermaid   # README나 이슈에 붙이면 GitHub가 그
 
 ![FreeWeave graph](docs/graph.png)
 
+## 페이지에서 고치고 배포하기: `dashboard`
+
+```bash
+freeweave dashboard                # http://127.0.0.1:8081/?token=… (실행할 때마다 새 토큰)
+```
+
+같은 그림 위에서 일하는 로컬 페이지입니다. 데이터베이스·큐·스토리지·백엔드·프론트엔드를 추가하고, 블록을 다른 블록 위로
+끌어 연결하고(`DATABASE_URL: ${db.url}`, 프론트엔드의 `/api` 프록시, 큐 소비자), 설정과 env를 고치고, `plan`이 각 블록을
+어디에 왜 놓는지와 무료 한도 사용량을 보고, `up`으로 배포하며 로그를 봅니다. 페이지는 `stack.yaml`을 읽고 쓰므로(모든 수정은
+같은 스키마로 검사, 주석 유지) CLI와 페이지가 어긋나지 않습니다. 127.0.0.1에서만 듣고, 모든 요청에 출력된 토큰이 필요하며,
+시크릿은 다시 보내지 않습니다. 입력한 값은 키체인으로 갑니다. 자세히: [대시보드](https://xjvmdutl.github.io/freeweave/ko/guide/dashboard).
+
 ## 커뮤니티 어댑터
 
 ```bash

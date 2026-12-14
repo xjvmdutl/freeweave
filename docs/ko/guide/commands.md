@@ -13,10 +13,11 @@
 | `secrets export [-o file] [--no-tokens]` / `secrets import [file]` | 프로젝트의 토큰, 시크릿, 배포 결과, 마스터 키, 상태를 패스프레이즈로 암호화한 묶음 하나로, 다른 컴퓨터나 CI(`FREEWEAVE_SECRETS`)용 |
 | `status [--warn-at 0.8]` | 서비스별 실시간 사용량과, 배포한 리소스가 아직 있는지 |
 | `plan [-f file] [--providers a,b] [--live] [-v]` | 컴포넌트마다 어디로 가는지와 이유. 등록한 계정이 없으면 모든 서비스를 대상으로 미리 보여 줌. `--live`는 키 권한도 확인 |
-| `up [-f file] [--offline] [--force] [--recreate <component>] [--yes]` | 만들고 연결. 먼저 물어봄 |
+| `up [-f file] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--yes]` | 만들고 연결. 먼저 물어봄 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
+| `dashboard [--port 8081] [-f file]` | `stack.yaml`의 컴포넌트를 추가·연결·수정하고, 배치와 사용량을 보고, `up`을 실행하는 로컬 페이지(127.0.0.1 전용) |
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | 사용량 기록, 소진 예측, 알림 |
 | `relocate <component> --to <provider> [--apply]` | 다른 서비스로 옮길 계획 또는 시작 |
 | `relocate <component> --resume \| --rollback \| --finish` | 이어서 하기, 되돌리기, 마무리 |
@@ -66,6 +67,11 @@ R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가�
 계정에서 "없음"이라고 분명히 답할 때만 지워진 것으로 봅니다. 권한 부족이나 네트워크 오류는 지워진 것으로 보지 않습니다.
 `--recreate`는 아직 있거나 확인할 수 없는 리소스에는 동작하지 않습니다.
 
+배포가 끝나면 `up`은 컴포넌트의 [`domain`](./stack-yaml.md#커스텀-도메인)을 연결하고, 추가할 DNS 레코드를 출력한 뒤,
+인증서가 발급될 때까지 15초마다 다시 확인합니다. 최대 `--domain-wait`분(기본 10, `0`이면 한 번만 확인)까지 기다립니다.
+아직 대기 중인 도메인은 오류가 아닙니다. 나중에 `up`을 다시 실행하면 확인하며, 바뀌지 않은 것은 다시 배포하지 않습니다.
+서비스가 도메인 연결을 거부하면 `up`은 1로 끝납니다.
+
 ## down
 
 의존하는 쪽부터 지웁니다. DB·버킷·큐·observability 스택은 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
@@ -73,6 +79,13 @@ R2 버킷은 비어 있어야 지워집니다.
 
 서비스에서 이미 지워진 리소스 때문에 `down`이 멈추지 않습니다. 삭제가 실패하면 서비스에 물어보고, 배포했던 계정에서
 "없음"이라고 답하면 기록만 지웁니다(지금은 Cloudflare, Neon, Render). 그 밖의 실패에서는 여전히 멈춥니다.
+
+## dashboard
+
+`127.0.0.1`에 페이지를 띄우고(`--port`가 없으면 8081) 실행할 때마다 바뀌는 무작위 토큰이 든 주소를 출력합니다. 페이지는
+`stack.yaml`을 읽고 쓰며(모든 수정은 `plan`·`up`과 같은 스키마로 검사하고 파일의 주석은 그대로 둠), 배치와 실시간 사용량을
+보여 주고, 페이지에서 확인하면 `up --yes`를 실행하며 로그를 실시간으로 보여 줍니다. 페이지에 넣은 시크릿 값은 키체인에만
+저장됩니다. [대시보드](./dashboard.md)를 보세요.
 
 ## watch
 

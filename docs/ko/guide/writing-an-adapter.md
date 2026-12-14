@@ -40,6 +40,10 @@ export default adapter;
   할 수 있는지 읽기 전용으로 확인합니다. 빠진 권한마다 줘야 할 정확한 역할이나 범위와 `impact`(`"deploy"`면 `up`이 멈추고
   `"usage"`면 경고), 사용자가 실행할 `fix` 명령을 돌려주세요. 둘 다 `packages/adapters/cloudrun/src/permissions.ts`처럼
   호출이 쓰는 권한 표 하나에서 뽑으면, 설정이 코드에 필요한 것보다 더 주지 않습니다.
+- `domain(resource, hostname, cred)`은 선택이며 stack.yaml의 `domain:`에 쓰입니다: 아직 연결되지 않았으면 호스트 이름을
+  연결하고 `{ hostname, status: "active" | "pending", records, detail }`을 돌려주세요. `records`는 사용자가 추가해야 할 DNS
+  레코드입니다(서비스가 DNS를 직접 관리하면 빈 배열). `up`이 인증서를 기다리며 다시 부르므로 여러 번 불러도 같아야 합니다.
+  처리하는 레이어를 `meta.customDomains`에 적으세요. 없는 어댑터에는 planner가 도메인 있는 컴포넌트를 두지 않습니다.
 - 가짜 `fetch`로 테스트하고, `FREEWEAVE_<PROVIDER>_TOKEN`이 있을 때 실제 API로 도는 `contract.test.ts`도 넣으세요.
 
 만들어 줬으면 하는 어댑터는 [`adapter`](https://github.com/xjvmdutl/freeweave/issues?q=is%3Aopen+label%3Aadapter) 라벨 이슈에 있습니다.

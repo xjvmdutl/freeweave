@@ -41,6 +41,11 @@ export default adapter;
   `impact` (`"deploy"` stops `up`, `"usage"` is a warning), plus `fix` commands for the user to run. Derive both from
   one table of the permissions your calls use, as `packages/adapters/cloudrun/src/permissions.ts` does, so the setup
   never grants more than the code needs.
+- `domain(resource, hostname, cred)` is optional, for `domain:` in stack.yaml: attach the hostname if it isn't yet and
+  return `{ hostname, status: "active" | "pending", records, detail }`, where `records` are the DNS records the user
+  must add (empty when the provider manages DNS). It must be idempotent: `up` calls it again to wait for the
+  certificate. List the layers it handles in `meta.customDomains`; the planner keeps components with a domain off
+  adapters without them.
 - Test against a fake `fetch`, and add a `contract.test.ts` that runs against the real API when
   `FREEWEAVE_<PROVIDER>_TOKEN` is set.
 

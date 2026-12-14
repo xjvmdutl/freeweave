@@ -28,7 +28,8 @@ Some free plans are non-commercial; `usage: commercial` in `stack.yaml` skips th
 
 Also: `down` (delete what `up` created), `watch` (usage log and alerts before a limit runs out), `relocate` (move a
 component to another provider, with rollback), `secrets` (values for `${env.NAME}`, in the OS keychain), `mesh status`
-(are the private links closed?), `graph` (HTML or Mermaid view of the stack), `detect`, `doctor`, and `mcp` (use it from
+(are the private links closed?), `graph` (HTML or Mermaid view of the stack), `dashboard` (a local page to add, wire,
+edit and deploy components, reading and writing `stack.yaml`), `detect`, `doctor`, and `mcp` (use it from
 Claude Code: `claude mcp add freeweave -- npx -y freeweave mcp`).
 
 Writing an adapter? Its types are in [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core).

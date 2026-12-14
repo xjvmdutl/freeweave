@@ -22,6 +22,15 @@
   one-hour token of the deployer through IAM Credentials. `up` now enables only the APIs that are off, so the deployer
   needs no Service Usage Admin once the setup script has run, and a 403 names the role that grants the denied
   permission.
+- Cloudflare: a backend can host Durable Objects. List the classes the Worker exports under `durableObjects`
+  (`- { binding: CHAT_ROOM, className: ChatRoom }`); each is bound as `env.CHAT_ROOM`. The first deploy creates them
+  SQLite-backed, the only kind the Workers Free plan allows, with a migration sent along with the upload; later deploys
+  migrate only classes that are new, from the script's current migration tag. `up` never deletes a class or its data;
+  `down` deletes the Worker with its classes. A backend with `durableObjects` is placed only on adapters that say they
+  can host them (`durableObjects: true` in `AdapterMeta`, Cloudflare today), and `relocate` and `watch` won't move it.
+  The Workers Free limits (100,000 requests, 13,000 GB-s, 5M rows read and 100,000 written a day, 5 GB stored; an
+  incoming WebSocket message counts as 1/20 of a request) are new quotas `doRequests`, `doDurationGBs`, `doRowsRead`,
+  `doRowsWritten` and `doStorageGB`. Their usage isn't read from Cloudflare yet, so set `expectedUsage`.
 - Google Cloud Run adapter (`cloudrun`): `runtime: docker` backends built by Cloud Build from the local `path` (a
   gzipped tar of the build context, `.dockerignore` applied) and run on Cloud Run with request-based billing, at most
   one instance and none when idle, 1 vCPU / 1 GiB, public. Only us-west1, us-central1 and us-east1, where Cloud Run's
@@ -41,6 +50,31 @@
   to a terminal. Without a keychain, `up` redeploys code but refuses to create a database, bucket or queue, and
   `relocate` refuses. `secrets list` also shows deploy outputs, the master key, and which values would sign users out
   if made anew. The guide has a GitHub Actions workflow.
+- `freeweave dashboard [--port 8081] [-f stack.yaml]`: a local page to change the stack, not only look at it (#128,
+  first part). It draws the stack like `graph` and lets you add a database, storage, queue, observability, backend or
+  frontend block; wire one block to another by dragging (an env reference such as `${db.url}`, a frontend's proxy
+  path, or a backend's `consumes`); edit a block's settings and env and the stack's `usage` and `regionHint`; remove a
+  block from `stack.yaml` (deployed resources stay, and the page shows the `down` command); see the same placement as
+  `plan` with each component's reasons; see live usage per provider against the free tier, refreshed every 3 minutes,
+  with quotas over `policy.warnAt` in red; and run `up --yes` after confirming in the page, its log streamed in.
+  `stack.yaml` stays the source of truth: every edit goes through the core schema and the wiring check before it is
+  written, and the file is edited as a YAML document, so its comments stay (`editStackYaml` in `@freeweave/core`).
+  Secret values typed into the page go to the keychain by the same path as `secrets set` and are never sent back.
+  Security: it listens on 127.0.0.1 only; every request needs a random per-run token, compared in constant time; a
+  `Host` other than `127.0.0.1`/`localhost` on its port is refused (DNS rebinding), writes need the page's own
+  `Origin`, cross-site requests are refused, the API takes JSON only with no CORS, and the page has a strict CSP with no
+  external scripts. Not in this part: spend status, free-tier warnings, health per block and the setup to-do list
+  (they build on #123, #124 and #127), per-block redeploy, relocate and delete of deployed resources (use `up --force`,
+  `relocate` and `down`), and Docker image or cron blocks, which `stack.yaml` doesn't have yet.
+- Custom domains (#125). `domain: api.example.com` on a frontend or backend in `stack.yaml`: after deploying it, `up`
+  attaches the domain at the provider, prints the exact DNS records to add, and checks until the certificate is issued,
+  for up to `--domain-wait` minutes (default 10); a domain still pending is checked again by the next `up`, which
+  redeploys nothing unchanged. The component gets a `domainUrl` output (`https://<domain>`); `url` stays the provider's
+  address. A frontend's `${web.domainUrl}` is known from `stack.yaml`, so a backend can list it for CORS while the
+  frontend references the backend, without a dependency cycle: the frontend's origin is written once. Cloudflare
+  (Workers Custom Domains, frontends and backends, zone on the same account), Vercel (project domains, frontends) and
+  Render (backends) can attach domains; the planner keeps a component with a domain off other providers, and
+  `autoRelocate` never moves one. Adapters take part with the optional `domain()` and `meta.customDomains`.
 - `up` notices resources deleted at the provider. It used to trust `.freeweave/state.json`, so a database deleted in
   the dashboard was "kept" and the app was wired to it. Now `up` asks first (Cloudflare, Neon and Render): deleted
   code is deployed again; a deleted database, bucket or queue stops `up` before it touches anything, and

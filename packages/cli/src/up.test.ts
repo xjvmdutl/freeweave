@@ -247,4 +247,80 @@ describe("up", () => {
       expect(seen).toHaveLength(1);
     });
   });
+
+  describe("custom domains", () => {
+    const DOMAIN_STACK = STACK.replace("main: ./dist/index.js", "main: ./dist/index.js\n    domain: api.example.com");
+
+    /** An edge adapter that can attach domains: pending (with a CNAME to add) for `pendingChecks` calls, then active. */
+    function withDomains(pendingChecks: number, fail?: string) {
+      const a = adapters();
+      const checks: string[] = [];
+      const edge = a.list[1]!;
+      a.list[1] = {
+        ...edge,
+        meta: { ...edge.meta, customDomains: ["backend"] },
+        domain: async (resource, hostname, cred) => {
+          checks.push(`${resource.resourceId} ${hostname} ${cred.accountId}`);
+          if (fail) throw new Error(fail);
+          return checks.length <= pendingChecks
+            ? { hostname, status: "pending", records: [{ type: "CNAME", name: hostname, value: "w-1.edge.example" }], detail: "waiting for DNS" }
+            : { hostname, status: "active", records: [{ type: "CNAME", name: hostname, value: "w-1.edge.example" }] };
+        },
+      };
+      return { ...a, checks };
+    }
+    const runWith = (args: string[], a: ReturnType<typeof withDomains>, sleeps: number[] = []) =>
+      upCommand(args, {
+        adapters: a.list,
+        store,
+        cwd,
+        env,
+        log: (m) => out.push(m),
+        error: (m) => out.push(m),
+        sleep: async (ms) => void sleeps.push(ms),
+      });
+
+    beforeEach(() => writeFileSync(join(cwd, "stack.yaml"), DOMAIN_STACK));
+
+    it("attaches the domain, prints the DNS records once, and waits until it is live", async () => {
+      const a = withDomains(2);
+      const sleeps: number[] = [];
+      expect(await runWith(["--yes"], a, sleeps)).toBe(0);
+      expect(a.checks).toEqual(["w-1 api.example.com a2", "w-1 api.example.com a2", "w-1 api.example.com a2"]);
+      expect(sleeps).toEqual([15_000, 15_000]);
+      const text = out.join("\n");
+      expect(text).toContain("domainUrl: https://api.example.com");
+      expect(text.match(/Add this record at your DNS host/g)).toHaveLength(1);
+      expect(text).toMatch(/^\s*CNAME\s+api\.example\.com\s+w-1\.edge\.example\s*$/m);
+      expect(text).toContain("✓ https://api.example.com (api) is live");
+      expect(loadState(cwd).resources.api!.outputs).toEqual({ url: "https://api.example", domainUrl: "https://api.example.com" });
+    });
+
+    it("stops waiting after --domain-wait and says how to check later, without failing", async () => {
+      const a = withDomains(Infinity);
+      const sleeps: number[] = [];
+      expect(await runWith(["--yes", "--domain-wait", "1"], a, sleeps)).toBe(0);
+      expect(sleeps).toEqual([15_000, 15_000, 15_000, 15_000]);
+      expect(out.join("\n")).toMatch(/Still pending: api\.example\.com\. .*run `freeweave up` again to check/);
+
+      // The next run redeploys nothing unchanged and checks the domain once with --domain-wait 0.
+      const b = withDomains(0);
+      expect(await runWith(["--yes", "--domain-wait", "0"], b)).toBe(0);
+      expect(b.deployed).toEqual([]);
+      expect(b.checks).toHaveLength(1);
+    });
+
+    it("exits with 1 when the provider refuses the domain", async () => {
+      const a = withDomains(0, "api.example.com isn't in a zone on this account");
+      expect(await runWith(["--yes"], a)).toBe(1);
+      expect(out.join("\n")).toContain("✗ api.example.com (api): api.example.com isn't in a zone on this account");
+    });
+
+    it("leaves a component with a domain unplaced on a provider that can't attach one", async () => {
+      const a = adapters();
+      await runWith(["--yes"], { ...a, checks: [] });
+      expect(out.join("\n")).toMatch(/no custom domains for a backend/);
+      expect(a.deployed).toEqual(["db"]);
+    });
+  });
 });

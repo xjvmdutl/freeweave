@@ -64,6 +64,19 @@ function outputUsers(stack: Stack): Map<string, string[]> {
 }
 
 /**
+ * Keep a value for `${env.NAME}` in the keychain and its name in state.json (the keychain can't list its
+ * entries). The one path every way of setting a secret goes through: `secrets set` and the dashboard.
+ */
+export async function storeUserSecret(store: SecretStore, cwd: string, project: string, name: string, value: string): Promise<void> {
+  if (!SECRET_NAME.test(name)) throw new Error(`"${name}" isn't a valid name: letters, digits and _, not starting with a digit`);
+  if (!value) throw new Error("Empty value: nothing saved.");
+  await store.set(userSecretKey(project, name), value);
+  const state = loadState(cwd);
+  state.secrets = [...new Set([...(state.secrets ?? []), name])].sort();
+  saveState(cwd, state);
+}
+
+/**
  * Values for `${env.NAME}`, kept in the OS keychain under `secret:<project>/<NAME>`. A value goes in only
  * by hidden prompt or stdin, never as an argument (shell history), and is never printed. state.json keeps
  * the names, because the keychain can't list its entries.
@@ -156,10 +169,7 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
     error("Empty value: nothing saved.");
     return 1;
   }
-  await deps.store.set(key, value);
-  names.add(name!);
-  state.secrets = [...names].sort();
-  saveState(deps.cwd, state);
+  await storeUserSecret(deps.store, deps.cwd, stack.project, name!, value);
   const users = refs.get(name!);
   log(`Saved ${name} in the keychain (${stack.project}).`);
   log(

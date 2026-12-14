@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stackSchema } from "./stack.js";
-import { deployOrder, resolveEnv } from "./wiring.js";
+import { dependencies, deployOrder, resolveEnv, staticOutputs } from "./wiring.js";
 
 const s = (components: Record<string, unknown>) =>
   stackSchema.parse({ project: "p", usage: "personal", components });
@@ -76,5 +76,31 @@ describe("resolveEnv", () => {
   it("fails loudly on missing outputs", () => {
     expect(() => resolveEnv({ DB: "${db.url}" }, {})).toThrow(/not available/);
     expect(() => resolveEnv({ KEY: "${env.API_KEY}" }, { env: {} })).toThrow(/API_KEY is not set: `freeweave secrets set API_KEY`, export it, or put it in a \.env/);
+  });
+});
+
+describe("custom domains", () => {
+  const app = () =>
+    s({
+      web: { layer: "frontend", domain: "app.example.com", env: { VITE_API_BASE_URL: "${api.domainUrl}" } },
+      api: { layer: "backend", domain: "api.example.com", env: { CORS_ORIGINS: "${web.domainUrl},http://localhost:5173" } },
+    });
+
+  it("lets a backend list a frontend's domain without waiting for it, so the pair isn't a cycle", () => {
+    expect(dependencies(app())).toEqual({ web: ["api"], api: [] });
+    expect(deployOrder(app())).toEqual(["api", "web"]);
+    expect(staticOutputs(app())).toEqual({ web: { domainUrl: "https://app.example.com" } });
+  });
+
+  it("refuses domainUrl of a component without a domain", () => {
+    expect(() => deployOrder(s({ web: { layer: "frontend" }, api: { layer: "backend", env: { O: "${web.domainUrl}" } } }))).toThrow(
+      /api.env references web.domainUrl, but web has no domain/,
+    );
+  });
+
+  it("points at domainUrl when a frontend and a backend reference each other's url", () => {
+    expect(() =>
+      deployOrder(s({ web: { layer: "frontend", env: { API: "${api.url}" } }, api: { layer: "backend", env: { CORS: "${web.url}" } } })),
+    ).toThrow(/give web a domain and reference \$\{web.domainUrl\}/);
   });
 });

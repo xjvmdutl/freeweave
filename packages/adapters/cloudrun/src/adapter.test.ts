@@ -120,7 +120,7 @@ function input(overrides: Partial<DeployInput> = {}, spec: Record<string, unknow
   return {
     project: "trudy",
     component: "api",
-    spec: { layer: "backend", runtime: "docker", path: "./backend", bundle: true, hyperdrive: true, consumes: [], ingress: "public", publicPaths: [], schedules: [], env: {}, ...spec } as DeployInput["spec"],
+    spec: { layer: "backend", runtime: "docker", path: "./backend", bundle: true, hyperdrive: true, consumes: [], durableObjects: [], ingress: "public", publicPaths: [], schedules: [], env: {}, ...spec } as DeployInput["spec"],
     resourceName: "trudy-api",
     env: { SPRING_PROFILES_ACTIVE: "prod", DB_PASSWORD: "s3cret", PORT: "9000" },
     secretEnvKeys: ["DB_PASSWORD"],

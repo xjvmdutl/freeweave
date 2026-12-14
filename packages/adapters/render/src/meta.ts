@@ -40,6 +40,8 @@ export const meta: AdapterMeta = {
   layers: ["backend"],
   runtimes: ["docker", "node", "python"],
   regions: ["us-west", "us-east", "eu-central", "ap-southeast"],
+  // Custom domains on web services, free ones included (https://render.com/docs/custom-domains).
+  customDomains: ["backend"],
   quotas: [{ key: "instanceHours", unit: "hours", period: "month", limit: 750, layers: ["backend"], perComponent: 720 }],
   limitsVerified: true,
   tos: {
