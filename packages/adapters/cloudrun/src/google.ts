@@ -91,7 +91,7 @@ function parseImpersonated(key: Record<string, unknown>): ImpersonatedKey {
   }
   const decoded = decodeURIComponent(email);
   // The deployer is a user-made account, name@PROJECT.iam.gserviceaccount.com; a project_id field wins if there is one.
-  const project = (typeof key.project_id === "string" && key.project_id) || /@([^.]+)\.iam\.gserviceaccount\.com$/.exec(decoded)?.[1];
+  const project = (typeof key.project_id === "string" && key.project_id) || projectOfServiceAccount(decoded);
   if (!project) throw new Error(`Can't tell the project of ${decoded}; add "project_id": "<project>" to the JSON.`);
   if (key.type === "impersonated_service_account") {
     const src = (key.source_credentials ?? {}) as Record<string, string>;
@@ -276,3 +276,12 @@ function errorDetail(body: unknown): string {
 }
 
 export const isStatus = (e: unknown, ...statuses: number[]) => e instanceof ProviderApiError && statuses.includes(e.status);
+
+/** PROJECT of a user-made service account, name@PROJECT.iam.gserviceaccount.com (string ops: no regex backtracking on input). */
+function projectOfServiceAccount(email: string): string | undefined {
+  const suffix = ".iam.gserviceaccount.com";
+  const domain = email.slice(email.lastIndexOf("@") + 1);
+  if (!email.includes("@") || !domain.endsWith(suffix)) return undefined;
+  const project = domain.slice(0, -suffix.length);
+  return project && !project.includes(".") ? project : undefined;
+}

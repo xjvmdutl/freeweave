@@ -199,7 +199,8 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
       notes.push(`Couldn't read which APIs are enabled (${e.detail || e.status}).`);
     }
     if (off.length) fix.push(`gcloud services enable ${off.join(" ")} --project ${project}`);
-    if (off.includes("cloudresourcemanager.googleapis.com")) {
+    const disabled = new Set(off);
+    if (disabled.has("cloudresourcemanager.googleapis.com")) {
       notes.push("Permissions can't be checked until cloudresourcemanager.googleapis.com is enabled: run the fix, then check again.");
       return { provider: meta.id, gaps: [], fix, notes };
     }
@@ -224,7 +225,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
         return new Set<string>();
       }
     };
-    const iamOff = off.includes("iam.googleapis.com");
+    const iamOff = disabled.has("iam.googleapis.com");
     if (iamOff) notes.push("Service-account grants are checked on the project only until iam.googleapis.com is enabled.");
     const onRuntime = iamOff ? new Set<string>() : await sa(runtimeEmail(project), "runtime");
     const onSelf = iamOff ? new Set<string>() : await sa(key.client_email, "self");

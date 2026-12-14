@@ -104,7 +104,7 @@ export const ROLE_WHY: Readonly<Record<string, string>> = {
 
 /** The role for a permission named in a Google error ("Permission 'run.services.create' denied"), if it is one of ours. */
 export function roleFor(detail: string): PermissionNeed | undefined {
-  return PERMISSIONS.find((p) => new RegExp(`\\b${p.permission.replace(/\./g, "\\.")}\\b`).test(detail));
+  return PERMISSIONS.find((p) => new RegExp(`\\b${p.permission.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(detail));
 }
 
 export const deployerEmail = (project: string) => `${DEPLOYER_SA}@${project}.iam.gserviceaccount.com`;
