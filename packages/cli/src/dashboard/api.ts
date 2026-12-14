@@ -6,6 +6,7 @@ import {
   deployOrder,
   editStackYaml,
   ENV_SOURCE,
+  freeTierWarnings,
   LAYERS,
   parseStack,
   plan,
@@ -22,8 +23,10 @@ import type { SecretStore } from "../secrets.js";
 import { storeUserSecret } from "../secretscmd.js";
 import { deployedMap, loadState, type State } from "../state.js";
 import { collectSnapshots } from "../status.js";
+import { blocksDeploy, runPreflight } from "../preflight.js";
+import { blocks, chargeable, checkSpendGuards, LAG_NOTE } from "../spendguard.js";
 import { upCommand, type UpDeps } from "../up.js";
-import { envReferences, literalSecrets, parseDotenv, scrubSecrets, SECRET_NAME } from "../userenv.js";
+import { envReferences, literalSecrets, parseDotenv, resolveUserEnv, scrubSecrets, SECRET_NAME } from "../userenv.js";
 import { editableField, fieldsFor, knownOutputs, type FieldDef } from "./catalog.js";
 import { renderDashboardPage } from "./page.js";
 
@@ -151,6 +154,9 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   type Usage = { at: Date; snapshots: Record<string, QuotaSnapshot>; problems: string[] };
   let usage: Usage | null = null;
   let usageInFlight: Promise<Usage> | null = null;
+  type Checks = Awaited<ReturnType<typeof computeChecks>>;
+  let checks: { at: Date; value: Checks } | null = null;
+  let checksInFlight: Promise<Checks> | null = null;
 
   const dashboard: Dashboard = {
     token,
@@ -201,6 +207,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         if (path === "/api/stack") return json(200, view());
         if (path === "/api/plan") return json(200, planView());
         if (path === "/api/usage") return json(200, await usageView(url.searchParams.get("refresh") === "1"));
+        if (path === "/api/checks") return json(200, await checksView(url.searchParams.get("refresh") === "1"));
         if (path === "/api/deploy") return json(200, dashboard.deployStatus());
       } else if (req.method === "POST") {
         const routes: Record<string, (body: Record<string, unknown>) => Promise<DashboardResponse>> = {
@@ -445,6 +452,77 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         }),
       })),
       problems: u.problems.map(scrubSecrets),
+    };
+  }
+
+  /**
+   * What stands between this stack and a deploy that stays free, read-only: each placed provider's spend guard
+   * (#123), the credential's permissions (#124), what the free plan does to each component (#127), and a to-do
+   * list built from them. Asks the providers, so it is cached like usage.
+   */
+  async function checksView(refresh: boolean) {
+    const fresh = checks && now().getTime() - checks.at.getTime() < (deps.usageTtlMs ?? USAGE_TTL_MS);
+    if (refresh || !fresh) {
+      checksInFlight ??= computeChecks()
+        .then((value) => ((checks = { at: now(), value }), value))
+        .finally(() => (checksInFlight = null));
+      await checksInFlight;
+    }
+    return checks!.value;
+  }
+
+  async function computeChecks() {
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const { result } = planFor(stack, state);
+    const placed = [...new Set(result.placements.map((p) => p.provider))];
+    const registered = placed.filter((p) => p in state.accounts);
+    const todo: { text: string; command?: string }[] = [];
+    const clean = (xs: readonly string[] | undefined) => (xs ?? []).map(scrubSecrets);
+
+    for (const p of placed.filter((x) => !(x in state.accounts))) todo.push({ text: `Register ${p}: the plan puts components there`, command: `freeweave keys add ${p} --setup` });
+    for (const u of result.unplaced) todo.push({ text: `${u.component} has no free provider among the registered ones` });
+
+    const guards = (await checkSpendGuards(state, deps.adapters, deps.store, env, registered)).map((c) => ({
+      provider: c.provider,
+      guard: c.guard,
+      status: c.status,
+      confirmedAt: c.confirmedAt ?? null,
+      blocks: blocks(c),
+      details: clean(c.details),
+      warnings: clean(c.warnings),
+      steps: clean(c.steps),
+    }));
+    for (const g of guards.filter((x) => x.blocks)) {
+      const auto = deps.adapters.find((a) => a.meta.id === g.provider)?.setupSpendGuard;
+      todo.push({ text: `Put the ${g.guard} in place on ${g.provider}: up refuses to deploy there until then`, command: auto ? `freeweave guard setup ${g.provider}` : `freeweave guard confirm ${g.provider}` });
+    }
+    const unregisteredBilling = chargeable(deps.adapters, placed.filter((p) => !(p in state.accounts))).map((a) => a.meta.id);
+
+    const specs = new Map(registered.map((p) => [p, result.placements.filter((x) => x.provider === p).map((x) => stack.components[x.component]!)]));
+    const permissions = (await runPreflight(specs, state, deps.adapters, deps.store, env)).map((o) => ({
+      provider: o.provider,
+      error: o.error ? scrubSecrets(o.error) : null,
+      blocks: blocksDeploy(o),
+      gaps: (o.report?.gaps ?? []).map((g) => ({ permission: g.permission, grant: g.grant, why: g.why, impact: g.impact })),
+      fix: clean(o.report?.fix),
+      notes: clean(o.report?.notes),
+    }));
+    for (const p of permissions.filter((x) => x.blocks)) todo.push({ text: `Grant the ${p.provider} credential the permissions it is missing (Checks → Permissions)`, command: p.fix[0] });
+
+    const freeTier = freeTierWarnings(stack, result.placements, metas);
+    const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store).catch(() => null);
+    for (const [name, source] of userEnv?.sources ?? []) {
+      if (!source) todo.push({ text: `Set \${env.${name}}: stack.yaml uses it and it has no value yet (Secrets tab)`, command: `freeweave secrets set ${name}` });
+    }
+    return {
+      takenAt: now().toISOString(),
+      todo: todo.map((t) => ({ text: scrubSecrets(t.text), command: t.command ? scrubSecrets(t.command) : null })),
+      guards,
+      unregisteredBilling,
+      lagNote: LAG_NOTE,
+      permissions,
+      freeTier: { warnings: freeTier.warnings.map((w) => ({ ...w, message: scrubSecrets(w.message) })), assumptions: freeTier.assumptions },
     };
   }
 

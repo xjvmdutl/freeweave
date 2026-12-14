@@ -21,6 +21,7 @@ const FIELDS: Record<Layer, FieldDef[]> = {
     { name: "spa", kind: "boolean", help: "Serve index.html for unknown paths (client-side routing)" },
     { name: "path", kind: "string", help: "Source folder (informational)" },
     { name: "framework", kind: "string", help: "Framework (informational)" },
+    { name: "domain", kind: "string", help: "Custom domain, e.g. app.example.com: up attaches it and prints the DNS records to add" },
   ],
   backend: [
     { name: "runtime", kind: "choice", help: "node-edge (a Worker), node, python, or docker (built from repo)" },
@@ -35,6 +36,8 @@ const FIELDS: Record<Layer, FieldDef[]> = {
     { name: "hyperdrive", kind: "boolean", help: "On Cloudflare, reach an outside Postgres through Hyperdrive" },
     { name: "ingress", kind: "choice", help: "internal: only wired components may call it (docs: Private wiring)", choices: ["public", "internal"] },
     { name: "publicPaths", kind: "list", help: "With ingress internal, paths still open to anyone (/health, /webhooks/*)" },
+    { name: "domain", kind: "string", help: "Custom domain, e.g. api.example.com: up attaches it and prints the DNS records to add" },
+    { name: "expectedStartSeconds", kind: "number", help: "How long the app takes to start (Checks uses it for cold starts and wake-up cost; default 10)" },
   ],
   database: [
     { name: "engine", kind: "choice", help: "Database engine" },
