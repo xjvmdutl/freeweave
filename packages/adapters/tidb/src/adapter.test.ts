@@ -122,6 +122,18 @@ describe("TiDB Cloud adapter", () => {
     expect(snap.warnings).toEqual(["TiDB Cloud cluster paid has a spending limit, so it is billed past the free quota"]);
   });
 
+  it("spend guard: present with Starter clusters only, missing with a spending limit or a paid plan", async () => {
+    const ok = fake((m, u) => (u.startsWith("/clusters?") ? { json: { clusters: [cluster(), cluster({ clusterId: "4", state: "DELETING", spendingLimit: { monthly: 5 } })] } } : undefined));
+    expect(await createTidbAdapter({ fetch: ok.fetch }).spendGuard!(cred)).toEqual({ status: "present", details: ["1 Starter cluster, none with a spending limit"] });
+    const bad = fake((m, u) =>
+      u.startsWith("/clusters?") ? { json: { clusters: [cluster(), cluster({ clusterId: "2", displayName: "paid", spendingLimit: { monthly: 1000 } }), cluster({ clusterId: "3", displayName: "ess", servicePlan: "Essential" })] } } : undefined,
+    );
+    const s = await createTidbAdapter({ fetch: bad.fetch }).spendGuard!(cred);
+    expect(s.status).toBe("missing");
+    expect(s.details).toEqual(["Billable: paid (spending limit 1000), ess (Essential)"]);
+    expect(s.steps![0]).toMatch(/spending limit to 0/);
+  });
+
   it("follows pages when listing clusters", async () => {
     const f = fake((m, u) => {
       if (u === "/clusters?pageSize=100") return { json: { clusters: [cluster()], nextPageToken: "t2" } };

@@ -387,7 +387,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     for (const j of jobs) if (j.name.startsWith(prefix)) await g.del(key, `${SCHEDULER}/${j.name}`);
   }
 
-  const spend = createSpendGuard({ g, regions: FREE_REGIONS, enableApis });
+  const spend = createSpendGuard({ g, regions: FREE_REGIONS, enableApis, fetch: options.fetch ?? (globalThis.fetch as unknown as FetchLike) });
 
   return {
     meta,
@@ -621,7 +621,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
     spendGuard: (cred) => spend.status(parseKey(cred.token)),
 
     /** Enables the Budget and Pub/Sub APIs, creates the topic and a budget of 1 on the billing account. Not the kill switch. */
-    setupSpendGuard: (cred, log) => spend.setup(parseKey(cred.token), log),
+    setupSpendGuard: (cred, log, extras) => spend.setup(parseKey(cred.token), log, extras),
 
     async exists(resource, cred) {
       const key = parseKey(cred.token);

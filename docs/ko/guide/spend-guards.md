@@ -7,8 +7,9 @@
 
 | 서비스 | 과금할 수 있는 이유 | 장치 | FreeWeave가 하는 일 |
 | --- | --- | --- | --- |
-| Google Cloud Run | 결제 계정이 필수 | 결제 계정 예산이 Pub/Sub로 알림을 보내고, 거기 구독한 킬 스위치가 프로젝트의 결제를 끊음 | 예산과 토픽을 만들고, 둘 다와 구독자가 있는지 확인. 서비스가 모두 최소 0, 최대 1, 요청 중에만 CPU인지도 확인 |
+| Google Cloud Run | 결제 계정이 필수 | 결제 계정 예산이 Pub/Sub로 알림을 보내고, 거기 구독한 킬 스위치가 프로젝트의 결제를 끊음 | 예산, 토픽, (Cloudflare를 등록했으면) 킬 스위치까지 만들고 셋 다 확인. 서비스가 모두 최소 0, 최대 1, 요청 중에만 CPU인지도 확인 |
 | Backblaze B2 | 카드가 등록돼 있을 수 있음 | Caps & Alerts: 일일 상한을 모두 $0 | 확인 못 함(API 없음): 단계를 출력하고 사용자가 확인 |
+| TiDB Cloud | spending limit이나 유료 플랜은 무료 한도를 넘어 청구됨 | spending limit이나 유료 플랜인 클러스터가 없음 | 조직의 모든 클러스터를 확인 |
 
 나머지 어댑터는 무료 플랜에서 과금할 수 없어 장치가 필요 없습니다.
 
@@ -40,12 +41,27 @@ freeweave guard setup cloudrun    # Google API로 만들 수 있는 것을 만�
 보내는 예산이 있으면 그대로 둡니다. 모두 무료입니다. 키에는 결제 계정의 Billing Account Costs Manager
 (`roles/billing.costsManager`)와 프로젝트의 Pub/Sub Admin이 필요하고, 없으면 `guard`가 그렇다고 알리고 `gcloud` 명령을 출력합니다.
 
-킬 스위치는 FreeWeave가 만들지 않는 유일한 부분입니다. 예산 알림을 받아 비용이 예산을 넘으면 프로젝트의 결제를 끊는 코드이고,
-그럴 권한을 따로 가지고 돌아야 합니다. Google 가이드
-[Disable billing usage with notifications](https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications)를
-따라 `projects/<project>/topics/freeweave-billing`에 구독시키고, 그 서비스 계정에 프로젝트의 Project Billing Manager
-(`roles/billing.projectManager`)를 주세요. 푸시 구독 뒤의 Cloudflare Worker처럼 어떤 구독자든 됩니다. FreeWeave는 무언가 구독해
-있는지만 확인하고 그 코드가 무엇을 하는지는 볼 수 없으니, 한 번은 직접 시험해 보세요.
+### 킬 스위치
+
+킬 스위치는 예산 알림을 받아 비용이 예산에 닿으면 프로젝트의 결제를 끊습니다. Google 가이드
+[Disable billing usage with notifications](https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications)와
+같은 방식이고, 지키려는 무료 한도를 쓰지 않도록 Google Cloud 밖에서 돕니다.
+
+Cloudflare를 등록했으면(`freeweave keys add cloudflare`) `guard setup cloudrun`이 이것도 만듭니다:
+
+- 서비스 계정 **freeweave-guard**: 프로젝트의 Project Billing Manager(`roles/billing.projectManager`)만 가져서 결제를 끊는 것
+  말고는 아무것도 못 합니다. Pub/Sub이 이 계정으로 푸시 요청에 서명합니다.
+- 이 계정의 새 JSON 키: Worker에 시크릿으로 넣고, 이전 키는 지웁니다.
+- Cloudflare 계정의 Worker **freeweave-gcp-guard**(무료 플랜): Google이 freeweave-guard로 서명한 요청만 받고, `costAmount`가
+  `budgetAmount`에 닿으면 결제를 끊습니다.
+- 토픽에서 Worker로 가는 푸시 구독 `freeweave-billing-killswitch`. Cloud Billing이 토픽에 게시할 수 있게 합니다.
+
+이를 위해 키에 프로젝트의 Project IAM Admin, Service Account Admin, Service Account Key Admin, Service Account User도
+필요합니다. 다른 사람이 만든 구독자가 있는 토픽은 그대로 둡니다. `guard setup cloudrun`을 다시 돌리면 FreeWeave의 킬 스위치를
+고칩니다(새 키, Worker 재배포). `guard`는 Worker의 `/health`에 물어보고 응답이 없으면 경고합니다.
+
+Cloudflare가 없으면 Google 가이드대로 직접 배포해 `projects/<project>/topics/freeweave-billing`에 구독시키고, 프로젝트의 Project
+Billing Manager를 주세요. 어떤 구독자든 인정하지만 다른 사람의 코드가 무엇을 하는지는 볼 수 없으니 한 번은 직접 시험해 보세요.
 
 결제를 끊으면 Cloud Run을 포함해 프로젝트의 유료 서비스가 다시 연결할 때까지 모두 멈춥니다. 그게 목적입니다.
 
@@ -59,6 +75,11 @@ B2의 Caps & Alerts는 API가 없어 FreeWeave가 볼 수 없습니다.
 
 `confirm`은 날짜와 계정 id를 `.freeweave/state.json`에 씁니다(토큰은 안 씀). 그 계정에만, 그리고 장치를 확인할 수 없는 동안에만
 통합니다. 서비스가 장치가 없다고 하면 확인은 무시됩니다. 키가 예산을 읽지 못하지만 Cloud Run 장치를 직접 만든 경우에도 같이 씁니다.
+
+## TiDB Cloud
+
+FreeWeave는 월 spending limit 0인 Starter 클러스터를 만듭니다. 장치는 조직의 어느 클러스터에도 spending limit이나 유료 플랜이
+없는 것입니다. 있으면 콘솔에서 한도를 0으로 하거나 지우세요.
 
 ## up이 거부할 때
 

@@ -1,8 +1,9 @@
 import { parseArgs } from "node:util";
-import type { Credential, ProviderAdapter, SpendGuardState, SpendGuardStatus } from "@freeweave/core";
+import type { Credential, ProviderAdapter, SpendGuardExtras, SpendGuardState, SpendGuardStatus } from "@freeweave/core";
 import { table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, saveState, type State } from "./state.js";
+import { deployKillSwitchOnCloudflare } from "./guard/killswitch.js";
 
 /** One provider's spend guard, as `guard`, `plan --live`, `doctor` and `up` show it. */
 export interface GuardCheck {
@@ -138,7 +139,8 @@ export interface GuardDeps {
 
 const GUARD_HELP = `Usage:
   freeweave guard [provider ...]            Is each registered provider's spend guard in place?
-  freeweave guard setup <provider> [--yes]  Create what the provider's API allows (Cloud Run: budget + Pub/Sub topic)
+  freeweave guard setup <provider> [--yes]  Create what the provider's API allows (Cloud Run: budget + Pub/Sub topic,
+                                            and the kill switch on your Cloudflare account when it is registered)
   freeweave guard confirm <provider>        Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts)`;
 
 /** `freeweave guard`: show, set up, or confirm spend guards. */
@@ -195,7 +197,11 @@ export async function guardCommand(args: string[], deps: GuardDeps): Promise<num
     }
 
     if (!values.yes) {
-      const q = `\nThis creates the ${adapter.meta.spend.guard} parts that ${adapter.meta.displayName}'s API allows on account ${state.accounts[id]} (free). Continue? [y/N] `;
+      const kill =
+        id === "cloudrun" && state.accounts.cloudflare
+          ? " With Cloudflare registered it also creates the service account freeweave-guard (may only unlink billing), a key for it, the Worker freeweave-gcp-guard and its push subscription."
+          : "";
+      const q = `\nThis creates the ${adapter.meta.spend.guard} parts that ${adapter.meta.displayName}'s API allows on account ${state.accounts[id]} (free).${kill} Continue? [y/N] `;
       if (!deps.confirm) {
         error("Not interactive: re-run with --yes.");
         return 1;
@@ -210,10 +216,19 @@ export async function guardCommand(args: string[], deps: GuardDeps): Promise<num
       error(`${id}: ${cred}`);
       return 1;
     }
+    // A kill switch has to run outside the provider it guards: on the registered Cloudflare account, if any.
+    const extras: SpendGuardExtras = {};
+    const cloudflare = adapterOf("cloudflare");
+    if (id !== "cloudflare" && cloudflare && state.accounts.cloudflare) {
+      const cf = await credentialFor("cloudflare", state, deps.store, env);
+      if (typeof cf !== "string") {
+        extras.deployKillSwitch = async (vars, secretKeys) => (await deployKillSwitchOnCloudflare(cloudflare, cf, vars, secretKeys, (m) => log(`  ${m}`))).url;
+      }
+    }
     let result: SpendGuardStatus;
     try {
       // Defined: a provider without it got its manual steps above.
-      result = await adapter.setupSpendGuard!(cred, (m) => log(`  ${m}`));
+      result = await adapter.setupSpendGuard!(cred, (m) => log(`  ${m}`), extras);
     } catch (e) {
       error(`${id}: ${e instanceof Error ? e.message : String(e)}`);
       return 1;

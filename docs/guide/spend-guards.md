@@ -7,8 +7,9 @@ wants a **spend guard** in place first: something at the provider that stops or 
 
 | Provider | Can bill because | Guard | FreeWeave |
 | --- | --- | --- | --- |
-| Google Cloud Run | A billing account is required | A budget on the billing account that publishes to Pub/Sub, and a kill switch subscribed to it that unlinks billing from the project | Creates the budget and the topic, checks both and that something is subscribed; also checks every service is still at min 0, max 1, CPU only during requests |
+| Google Cloud Run | A billing account is required | A budget on the billing account that publishes to Pub/Sub, and a kill switch subscribed to it that unlinks billing from the project | Creates the budget, the topic and (with Cloudflare registered) the kill switch; checks all three; also checks every service is still at min 0, max 1, CPU only during requests |
 | Backblaze B2 | A card may be on file | Caps & Alerts: every daily cap at $0 | Can't check (no API): prints the steps, you confirm |
+| TiDB Cloud | A spending limit or a paid plan bills past the free quota | No cluster with a spending limit or a paid plan | Checks every cluster in the organization |
 
 Other adapters can't bill on their free plan and need no guard.
 
@@ -42,12 +43,31 @@ and 100%, and notifications to the topic. A budget that already covers the proje
 it is. All of it is free. The key needs Billing Account Costs Manager (`roles/billing.costsManager`) on the billing
 account and Pub/Sub Admin on the project; when it doesn't have them, `guard` says so and prints the `gcloud` lines.
 
-The kill switch is the one part FreeWeave doesn't create. It is code that receives the budget's notifications and
-unlinks billing from the project when the cost passes the budget, and it must run with its own permission to do that.
-Follow Google's guide, [Disable billing usage with notifications](https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications),
-subscribed to `projects/<project>/topics/freeweave-billing`, and give its service account Project Billing Manager
-(`roles/billing.projectManager`) on the project. Any subscriber works, for example a Cloudflare Worker behind a push
-subscription. FreeWeave checks that something is subscribed; it can't see what that code does, so test it once.
+### The kill switch
+
+The kill switch receives the budget's notifications and unlinks billing from the project once the cost reaches the
+budget, the way Google's guide does it
+([Disable billing usage with notifications](https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications)).
+It runs outside Google Cloud, so it doesn't use the free tier it protects.
+
+When Cloudflare is registered (`freeweave keys add cloudflare`), `guard setup cloudrun` installs it too:
+
+- the service account **freeweave-guard**, with Project Billing Manager (`roles/billing.projectManager`) on the
+  project and nothing else: it can unlink billing, nothing more. Pub/Sub may sign push requests as it.
+- a new JSON key for it, given to the Worker as a secret; its older keys are deleted.
+- the Worker **freeweave-gcp-guard** on your Cloudflare account (free plan). It accepts only requests Google signed
+  for freeweave-guard, and unlinks billing when `costAmount` reaches `budgetAmount`.
+- the push subscription `freeweave-billing-killswitch` from the topic to the Worker. Cloud Billing is allowed to
+  publish to the topic.
+
+For that the key also needs Project IAM Admin, Service Account Admin, Service Account Key Admin and Service Account
+User on the project. A topic that already has someone else's subscriber is left alone. Run `guard setup cloudrun`
+again to repair FreeWeave's own (a new key, the Worker deployed again). `guard` asks the Worker's `/health` and warns
+when it doesn't answer.
+
+Without Cloudflare, deploy one yourself from Google's guide, subscribed to `projects/<project>/topics/freeweave-billing`,
+with Project Billing Manager on the project. Any subscriber counts; FreeWeave can't see what someone else's code
+does, so test it once.
 
 Unlinking billing stops every paid service in the project, Cloud Run included, until you link it again. That is the
 point.
@@ -63,6 +83,11 @@ B2's Caps & Alerts has no API, so FreeWeave can't see it:
 `confirm` writes the date and the account id to `.freeweave/state.json` (no token). It counts only for that account,
 and only while the guard can't be checked: when a provider says its guard is missing, the confirmation is ignored.
 The same works for Cloud Run when the key can't read budgets but you set the guard up yourself.
+
+## TiDB Cloud
+
+FreeWeave creates Starter clusters with a monthly spending limit of 0. The guard is that no cluster in the
+organization has a spending limit or a paid plan; when one does, set its limit to 0 in the console or delete it.
 
 ## When up refuses
 

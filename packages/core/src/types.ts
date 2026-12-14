@@ -101,6 +101,15 @@ export interface SpendMeta {
  */
 export type SpendGuardState = "present" | "missing" | "unknown";
 
+/** What the CLI can lend `setupSpendGuard` beyond the provider's own API. */
+export interface SpendGuardExtras {
+  /**
+   * Deploy a kill switch somewhere outside the guarded provider (FreeWeave: a Worker on the registered Cloudflare
+   * account) and return its https URL. Keys of `env` in `secretKeys` are secrets: never log them.
+   */
+  deployKillSwitch?(env: Record<string, string>, secretKeys: string[]): Promise<string>;
+}
+
 export interface SpendGuardStatus {
   status: SpendGuardState;
   /** What was found, one line each. Never secrets. */
@@ -260,7 +269,7 @@ export interface ProviderAdapter {
    * Create what the provider's documented API allows of the guard, leave what exists as it is, then return
    * its status (with steps for whatever is left to do by hand). Only `freeweave guard setup` calls it.
    */
-  setupSpendGuard?(cred: Credential, log: (message: string) => void): Promise<SpendGuardStatus>;
+  setupSpendGuard?(cred: Credential, log: (message: string) => void, extras?: SpendGuardExtras): Promise<SpendGuardStatus>;
   /**
    * Attach `hostname` to a resource deploy() created, if it isn't yet, and say where it stands: the DNS records
    * the user must add and whether the certificate is issued. Idempotent: `up` calls it again to poll until the

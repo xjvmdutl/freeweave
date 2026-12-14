@@ -224,3 +224,100 @@ describe("cloudrun spend guard setup", () => {
     await expect(adapterWith(fetch).setupSpendGuard!(cred, () => {})).rejects.toThrow(/nothing to guard/);
   });
 });
+
+describe("cloudrun kill switch install", () => {
+  const SA = "freeweave-guard@trudy-prod.iam.gserviceaccount.com";
+  const SUB = "projects/trudy-prod/subscriptions/freeweave-billing-killswitch";
+  const URL_ = "https://freeweave-gcp-guard.junho.workers.dev";
+
+  /** setup's world plus IAM, the kill switch's subscription and its /health. */
+  function killWorld(w: World & { saExists?: boolean; health?: number; ours?: boolean }) {
+    const subs: Record<string, { topic: string; pushConfig: { pushEndpoint: string } }> = w.ours ? { [SUB]: { topic: TOPIC, pushConfig: { pushEndpoint: URL_ } } } : {};
+    const base = world(w);
+    return fake((method, url, body) => {
+      if (method === "POST" && url.endsWith("/services:batchEnable")) return { json: { name: "operations/en1", done: true } };
+      if (method === "PUT" && url === `https://pubsub.googleapis.com/v1/${TOPIC}`) return { json: { name: TOPIC } };
+      if (method === "POST" && url === `https://billingbudgets.googleapis.com/v1/billingAccounts/${BILLING}/budgets`) {
+        w.budgets = [...(w.budgets ?? []), { name: `billingAccounts/${BILLING}/budgets/new`, ...(body as object) }];
+        return { json: body };
+      }
+      if (url === "https://cloudresourcemanager.googleapis.com/v1/projects/trudy-prod") return { json: { projectNumber: "555" } };
+      if (method === "GET" && url.endsWith(`/serviceAccounts/${SA}`)) return w.saExists ? { json: { email: SA } } : undefined;
+      if (method === "POST" && url.endsWith("/projects/trudy-prod/serviceAccounts")) return { json: { email: SA } };
+      if (url.endsWith(":getIamPolicy")) return { json: { bindings: [], etag: "e" } };
+      if (url.endsWith(":setIamPolicy")) return { json: {} };
+      if (method === "POST" && url.endsWith(`${SA}/keys`)) return { json: { name: `projects/trudy-prod/serviceAccounts/${SA}/keys/new`, privateKeyData: Buffer.from('{"type":"service_account"}').toString("base64") } };
+      if (method === "GET" && url.includes(`${SA}/keys?`)) return { json: { keys: [{ name: `projects/trudy-prod/serviceAccounts/${SA}/keys/new` }, { name: `projects/trudy-prod/serviceAccounts/${SA}/keys/old` }] } };
+      if (method === "DELETE" && url.endsWith("/keys/old")) return { json: {} };
+      if (method === "PUT" && url.endsWith(SUB)) {
+        subs[SUB] = body as never;
+        w.subscriptions = { [TOPIC]: [SUB] };
+        return { json: body };
+      }
+      if (method === "GET" && url.endsWith(`/v1/${SUB}`)) return subs[SUB] ? { json: subs[SUB] } : undefined;
+      if (url === `${URL_}/health`) return { status: w.health ?? 200 };
+      return base(method, url, body);
+    });
+  }
+
+  it("installs the kill switch with its own narrow account when a deployer is lent", async () => {
+    const w = { budgets: [] as unknown[] };
+    const { fetch, find } = killWorld(w);
+    const deployed: { env: Record<string, string>; secrets: string[] }[] = [];
+    const logs: string[] = [];
+    const r = await adapterWith(fetch).setupSpendGuard!(cred, (m) => logs.push(m), {
+      deployKillSwitch: async (env, secrets) => (deployed.push({ env, secrets }), URL_),
+    });
+    expect(find("POST", "/projects/trudy-prod/serviceAccounts")[0]!.body).toMatchObject({ accountId: "freeweave-guard" });
+    const grants = find("POST", ":setIamPolicy").map((c) => (c.body as { policy: { bindings: unknown } }).policy.bindings);
+    expect(grants).toEqual([
+      [{ role: "roles/billing.projectManager", members: [`serviceAccount:${SA}`] }],
+      [{ role: "roles/iam.serviceAccountTokenCreator", members: ["serviceAccount:service-555@gcp-sa-pubsub.iam.gserviceaccount.com"] }],
+      [{ role: "roles/pubsub.publisher", members: ["serviceAccount:billing-budget-alert@system.gserviceaccount.com"] }],
+    ]);
+    expect(deployed).toEqual([{ env: { GCP_SA_KEY: '{"type":"service_account"}', PUSH_SA: SA, GCP_PROJECT: "trudy-prod" }, secrets: ["GCP_SA_KEY"] }]);
+    expect(find("DELETE", "/keys/")).toHaveLength(1);
+    expect(find("PUT", SUB)[0]!.body).toEqual({
+      topic: TOPIC,
+      pushConfig: { pushEndpoint: URL_, oidcToken: { serviceAccountEmail: SA, audience: URL_ } },
+      ackDeadlineSeconds: 60,
+      messageRetentionDuration: "86400s",
+      labels: { "managed-by": "freeweave" },
+    });
+    expect(r.status).toBe("present");
+    expect(r.details.join("\n")).toContain(`FreeWeave's kill switch ${URL_}`);
+    expect(r.warnings ?? []).toEqual([]);
+    expect(logs.join("\n")).not.toContain("service_account");
+  });
+
+  it("leaves someone else's subscriber alone, and repairs its own", async () => {
+    const theirs = killWorld({ budgets: [guardBudget()], subscriptions: { [TOPIC]: ["projects/trudy-prod/subscriptions/mine"] } });
+    let deploys = 0;
+    const logs: string[] = [];
+    await adapterWith(theirs.fetch).setupSpendGuard!(cred, (m) => logs.push(m), { deployKillSwitch: async () => (deploys++, URL_) });
+    expect(deploys).toBe(0);
+    expect(logs.join("\n")).toMatch(/already has a subscriber that isn't FreeWeave's/);
+
+    const ours = killWorld({ budgets: [guardBudget()], subscriptions: { [TOPIC]: [SUB] }, ours: true, saExists: true });
+    await adapterWith(ours.fetch).setupSpendGuard!(cred, () => {}, { deployKillSwitch: async () => (deploys++, URL_) });
+    expect(deploys).toBe(1);
+    expect(ours.calls.filter((c) => c.method === "POST" && c.url.endsWith("/projects/trudy-prod/serviceAccounts"))).toEqual([]);
+  });
+
+  it("warns when FreeWeave's kill switch doesn't answer", async () => {
+    const { fetch } = killWorld({ budgets: [guardBudget()], subscriptions: { [TOPIC]: [SUB] }, ours: true, health: 502 });
+    const r = await adapterWith(fetch).spendGuard!(cred);
+    expect(r.status).toBe("present");
+    expect(r.warnings!.join("\n")).toMatch(/answered HTTP 502.*guard setup cloudrun/);
+  });
+
+  it("without a deployer, says how to get one and creates no account or key", async () => {
+    const { fetch, find } = killWorld({ budgets: [] });
+    const logs: string[] = [];
+    const r = await adapterWith(fetch).setupSpendGuard!(cred, (m) => logs.push(m));
+    expect(r.status).toBe("missing");
+    expect(logs.join("\n")).toMatch(/freeweave keys add cloudflare/);
+    expect(find("POST", "/serviceAccounts")).toEqual([]);
+    expect(find("POST", "/keys")).toEqual([]);
+  });
+});
