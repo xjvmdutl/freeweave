@@ -1,7 +1,8 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import type { DeployInput, FetchLike, ScheduledCall } from "@freeweave/core";
+import { computeReadings, type DeployInput, type FetchLike, type ScheduledCall } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
-import { cloudRunRegion, createCloudRunAdapter, MAX_IMAGE_BYTES, parseServiceName } from "./adapter.js";
+import { cloudRunRegion, CPU, createCloudRunAdapter, MAX_IMAGE_BYTES, MEMORY, parseServiceName } from "./adapter.js";
+import { meta } from "./meta.js";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const KEY = {
@@ -350,6 +351,31 @@ describe("cloudrun quota", () => {
     const series = new URL(find("GET", "timeSeries")[0]!.url).searchParams;
     expect(series.get("interval.startTime")).toBe("2026-12-01T00:00:00.000Z");
     expect(series.get("aggregation.perSeriesAligner")).toBe("ALIGN_SUM");
+  });
+
+  it("gives watch its vCPU-seconds and GiB-seconds against the free tier, as the meta's free-tier behaviour names them", async () => {
+    const { fetch } = fake((_m, url) => {
+      if (url.includes("timeSeries")) {
+        const type = decodeURIComponent(new URL(url).searchParams.get("filter")!);
+        return { json: { timeSeries: [{ points: [{ value: type.includes("billable_instance_time") ? { doubleValue: 54_000 } : { int64Value: "0" } }] }] } };
+      }
+      return { json: {} };
+    });
+    const snap = await adapterWith(fetch).quota(cred);
+    const readings = computeReadings({ cloudrun: snap }, [meta], new Date(snap.takenAt));
+    expect(readings.map((r) => [r.key, r.unit, r.used, r.limit, r.confidence])).toEqual([
+      ["vcpuSeconds", "vCPU-s", 54_000, 180_000, "estimated"],
+      ["gibSeconds", "GiB-s", 54_000, 360_000, "estimated"],
+    ]);
+  });
+
+  it("describes the service it deploys in its free-tier behaviour", () => {
+    expect(meta.freeTier).toEqual([
+      expect.objectContaining({ layers: ["backend"], idleStopMinutes: 15, appStartOnWake: true, cpuOnlyDuringRequests: true }),
+    ]);
+    const instance = meta.freeTier![0]!.instance!;
+    expect([instance.vcpu, `${instance.memoryGiB}Gi`, instance.billed]).toEqual([Number(CPU), MEMORY, "requests"]);
+    for (const key of Object.values(instance.quotaKeys)) expect(meta.quotas.some((q) => q.key === key)).toBe(true);
   });
 
   it("warns instead of failing when Monitoring is not readable", async () => {

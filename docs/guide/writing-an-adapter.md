@@ -28,6 +28,12 @@ export default adapter;
 
 - `meta.quotas`: set `layers` for quotas one layer uses, `scope: "resource"` for per-resource caps, `period` for
   resets, and `perComponent` for quotas a component takes just by existing.
+- `meta.freeTier` (optional): what the free plan does to a running component, from the provider's docs. Set
+  `idleStopMinutes` if it scales to zero (with `wakeSeconds` when the provider publishes a wake time, and
+  `appStartOnWake` when the app's own start is part of it), `cpuOnlyDuringRequests` if CPU is throttled between
+  requests, `pausedAfterIdleDays` if it pauses after long idle, and `instance` (vCPU, GiB, `billed: "requests"` or
+  `"uptime"`, and the quota keys its running time counts against) so `plan` can price scheduled wake-ups and
+  `watch` shows those quotas. Quote the sentences you relied on in a comment.
 - `meta.tos`: read the terms and link the clauses in a comment. Until a maintainer reviews them, keep
   `reviewedAt: null`; the CLI then treats the adapter as non-commercial with manual moves only.
 - `verify` must return the provider's real account id: the one-account guard depends on it.

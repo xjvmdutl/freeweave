@@ -21,4 +21,15 @@ describe("parseStack", () => {
     expect(errors("usage: personal\ncomponents: {db: {layer: database}}")).toBe("Invalid stack.yaml:\n  - project: required (string)\n  - components.db.engine: required (string)");
     expect(errors("project: a\nusage: personal\ncomponents: {w: {layer: frontend, proxy: {api: x}}}")).toContain("components.w.proxy.api: a path prefix such as /api");
   });
+
+  it("takes a backend's start time and each schedule's run time for the free-tier estimates", () => {
+    const stack = parseStack(
+      "project: a\nusage: personal\ncomponents: {api: {layer: backend, runtime: docker, expectedStartSeconds: 66, schedules: [{cron: '*/5 * * * *', path: /tick, expectedSeconds: 2}]}}",
+    );
+    const api = stack.components.api!;
+    expect(api.layer === "backend" && [api.expectedStartSeconds, api.schedules[0]!.expectedSeconds]).toEqual([66, 2]);
+    expect(errors("project: a\nusage: personal\ncomponents: {api: {layer: backend, schedules: [{cron: '* * * * *', path: /t, expectedSeconds: 0}]}}")).toContain(
+      "components.api.schedules.0.expectedSeconds",
+    );
+  });
 });

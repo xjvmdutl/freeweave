@@ -53,7 +53,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | Layer | Fields |
 | --- | --- |
 | `frontend` | `dist` (static build folder), `spa` (serve `index.html` for unknown paths), `proxy` (see below), `framework` (informational) |
-| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
+| `backend` | `runtime` (`node-edge`, `node`, `python` or `docker`), `main` (entry: TS or JS, or a `.py` file for `python`), `bundle` (default `true`: esbuild), `hyperdrive` (default `true`), `consumes` (queue components it receives messages from, see below), `ingress` (`public` by default, or `internal`: only wired components may call it) and `publicPaths` (with `internal`, paths open to anyone, see [Private wiring](./mesh.md)), `schedules` (HTTP calls on a cron, see below), `expectedStartSeconds` (how long the app takes to start, for `plan`'s cold-start and wake-up estimates; default 10); for `docker`: `repo` (https Git URL the provider builds from), `branch`, `path` (directory in the repo), `dockerfile` (default `./Dockerfile`); on Cloud Run, `path` is a local directory next to stack.yaml and no `repo` is needed; for `node` or `python` on Render: `repo`, `branch`, `path`, and optionally `build` and `start` (otherwise taken from package.json's scripts and lockfile, or from requirements.txt / pyproject.toml and the framework, in `path`) |
 | `database` | `engine` (`postgres`, `mysql`, `sqlite`, `mongodb` or `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
@@ -145,6 +145,8 @@ api:
       method: POST                     # default POST; or GET
       headers:
         X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+      expectedSeconds: 2               # how long one call runs, for plan's estimate (default 1)
+  expectedStartSeconds: 66             # how long the app takes to start (default 10)
 ```
 
 - The endpoint is public like the rest of the backend: check a shared secret header, as above. Header values may use
@@ -153,6 +155,9 @@ api:
   [Google Cloud Run](/adapters/cloudrun) (Cloud Scheduler: 3 free jobs per billing account, so at most 3 calls, and
   `plan` counts them as `scheduledJobs`).
 - A call can arrive twice or not at all if the service is redeploying: make the job idempotent.
+- Every call wakes the backend and is billed like a request. `plan` estimates what the schedules cost a month in
+  free-tier units (on Cloud Run, vCPU-seconds and GiB-seconds) from how often each cron runs, `expectedSeconds` and,
+  for calls that find it stopped, `expectedStartSeconds`; see [plan](./commands.md#plan).
 
 ## Logs, metrics and traces with `observability`
 

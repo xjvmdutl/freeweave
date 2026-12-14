@@ -1,7 +1,19 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { dedupeAlerts, evaluateAlerts, parseStack, relocationHint, toRecords, type Alert, type FetchLike, type ProviderAdapter, type UsageRecord } from "@freeweave/core";
+import {
+  computeReadings,
+  dedupeAlerts,
+  evaluateAlerts,
+  parseStack,
+  relocationHint,
+  toRecords,
+  type Alert,
+  type ComputeReading,
+  type FetchLike,
+  type ProviderAdapter,
+  type UsageRecord,
+} from "@freeweave/core";
 import { findMetricsTarget, pushQuotaMetrics } from "./otlp.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, stateDir, type State } from "./state.js";
@@ -51,6 +63,25 @@ export function webhookBody(url: string, alerts: readonly Alert[], project: stri
   if (host.endsWith("discord.com") || host.endsWith("discordapp.com")) return { content: text };
   if (host === "hooks.slack.com") return { text };
   return { text, content: text, alerts };
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const pctOf = (r: number) => `${r < 0.1 ? (r * 100).toFixed(1) : Math.round(r * 100)}%`;
+
+/**
+ * One line per provider for its compute-time quotas (Cloud Run vCPU-s and GiB-s, Render instance hours), with the
+ * month-to-date pace and whether the numbers are measured by the provider or estimated.
+ */
+export function renderCompute(readings: readonly ComputeReading[], display: (id: string) => string): string[] {
+  const byProvider = new Map<string, ComputeReading[]>();
+  for (const r of readings) byProvider.set(r.provider, [...(byProvider.get(r.provider) ?? []), r]);
+  return [...byProvider.entries()].map(([provider, rs]) => {
+    const parts = rs.map((r) => {
+      const pace = r.projected === undefined ? "" : `, on pace for ${fmt(r.projected)} this month${r.projected >= r.limit ? " — over the free tier" : ""}`;
+      return `${fmt(r.used)} / ${fmt(r.limit)} ${r.unit} (${pctOf(r.ratio)}${pace})`;
+    });
+    return `  compute · ${display(provider)}: ${parts.join(" · ")} · ${rs[0]!.confidence}`;
+  });
 }
 
 /**
@@ -143,6 +174,7 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
 
     const readings = Object.values(snapshots).reduce((n, s) => n + s.usages.length, 0);
     log(`${t.toISOString().slice(0, 16).replace("T", " ")} UTC · ${readings} readings · ${alerts.length} alert(s), ${toSend.length} new`);
+    for (const line of renderCompute(computeReadings(snapshots, deps.adapters.map((a) => a.meta), t), display)) log(line);
     for (const a of toSend) log(`  ! ${a.message}`);
     if (metrics) {
       try {

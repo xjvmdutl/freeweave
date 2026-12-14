@@ -249,7 +249,13 @@ function prepare(
     return { component: d, layer: r.layer, provider: r.provider, resourceId: r.resourceId, outputs: r.outputs, secrets };
   });
   const proxy = spec.layer === "frontend" ? resolveEnv(spec.proxy, values) : {};
-  const schedules = (spec.layer === "backend" ? spec.schedules : []).map((c) => ({ ...c, headers: resolveEnv(c.headers, { [ENV_SOURCE]: userEnv }) }));
+  const schedules = (spec.layer === "backend" ? spec.schedules : []).map(({ cron, path, method, timeZone, headers }) => ({
+    cron,
+    path,
+    method,
+    timeZone,
+    headers: resolveEnv(headers, { [ENV_SOURCE]: userEnv }),
+  }));
   const mesh = meshInjection(ctx.stack, name, ctx.mesh, values);
   // In report mode a proxy that can't sign sends unsigned calls, as meshIssues warned; given keys, its adapter would refuse.
   const meshProxy = ctx.stack.mesh.mode === "enforce" || proxyCanSign(provider) ? mesh.proxy : undefined;

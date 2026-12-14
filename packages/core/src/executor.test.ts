@@ -155,7 +155,7 @@ describe("apply", () => {
     expect(missing.results[0]!.detail).toMatch(/JWT_SECRET is not set/);
   });
 
-  it("resolves ${env.NAME} in schedule headers and passes the schedules to the adapter", async () => {
+  it("resolves ${env.NAME} in schedule headers and passes the schedules to the adapter, without planning hints", async () => {
     const edge = fakeAdapter("edge", ["backend"], ["backend"]);
     edge.meta.quotas = [{ key: "scheduledJobs", unit: "jobs", period: "none", limit: 3 }];
     const scheduled = stackSchema.parse({
@@ -165,7 +165,8 @@ describe("apply", () => {
         api: {
           layer: "backend",
           runtime: "node-edge",
-          schedules: [{ cron: "*/5 * * * *", path: "/internal/tick", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "${env.SCHEDULER_SECRET}" } }],
+          schedules: [{ cron: "*/5 * * * *", path: "/internal/tick", timeZone: "Asia/Seoul", headers: { "X-Scheduler-Token": "${env.SCHEDULER_SECRET}" }, expectedSeconds: 3 }],
+          expectedStartSeconds: 20,
         },
       },
     });

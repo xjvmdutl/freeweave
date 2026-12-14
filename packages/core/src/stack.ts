@@ -82,9 +82,16 @@ const componentSchema = z.discriminatedUnion("layer", [
           /** IANA time zone the cron is read in, e.g. Asia/Seoul. */
           timeZone: z.string().default("Etc/UTC"),
           headers: z.record(z.string(), z.string()).default({}),
+          /** How long one call runs, in seconds: `plan` estimates what the wake-ups cost from it (default 1). */
+          expectedSeconds: z.number().positive().optional(),
         }),
       )
       .default([]),
+    /**
+     * How long the app takes to start, in seconds (Spring Boot often 10–60). On a provider that scales to zero,
+     * every cold start includes it; `plan` uses it for the cold-start warning and wake-up cost (default 10).
+     */
+    expectedStartSeconds: z.number().nonnegative().optional(),
     env: envSchema,
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),

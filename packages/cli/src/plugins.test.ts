@@ -98,13 +98,14 @@ describe("loadAdapters", () => {
 describe("adapterShapeProblems", () => {
   it("names every missing piece", () => {
     expect(adapterShapeProblems(null)).toEqual(["the default export is not an adapter object"]);
-    const p = adapterShapeProblems({ meta: { id: "x", displayName: "X", network: "x", layers: ["mainframe"], regions: [], quotas: [], tos: {} }, verify() {} });
+    const p = adapterShapeProblems({ meta: { id: "x", displayName: "X", network: "x", layers: ["mainframe"], regions: [], quotas: [], tos: {}, freeTier: [{ instance: { vcpu: "1" } }] }, verify() {} });
     expect(p).toEqual(
       expect.arrayContaining([
         "quota() is missing",
         expect.stringMatching(/meta.layers must be/),
         "meta.tos needs url, commercialAllowed and intentClause",
         "implemented needs { verify, quota, deploy: [] }",
+        expect.stringMatching(/^meta.freeTier must be a list/),
       ]),
     );
   });

@@ -52,7 +52,7 @@ policy:
 | 레이어 | 필드 |
 | --- | --- |
 | `frontend` | `dist`(정적 빌드 폴더), `spa`(모르는 경로에 `index.html`), `proxy`(아래 참고), `framework`(참고용) |
-| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
+| `backend` | `runtime`(`node-edge`, `node`, `python`, `docker`), `main`(진입 파일: TS·JS, `python`이면 `.py`), `bundle`(기본 `true`: esbuild), `hyperdrive`(기본 `true`), `consumes`(메시지를 받을 queue 컴포넌트, 아래 참고), `ingress`(기본 `public`, `internal`이면 연결된 컴포넌트만 부를 수 있음), `publicPaths`(`internal`일 때 누구나 부를 수 있는 경로, [내부 연결](./mesh.md) 참고), `schedules`(cron으로 부르는 HTTP 호출, 아래 참고), `expectedStartSeconds`(앱이 시작되는 데 걸리는 시간, `plan`의 콜드 스타트·스케줄 호출 비용 추정용, 기본 10). `docker`일 때: `repo`(서비스가 빌드할 https Git 주소), `branch`, `path`(리포 안 폴더), `dockerfile`(기본 `./Dockerfile`). Cloud Run에서는 `path`가 stack.yaml 옆의 로컬 폴더이고 `repo`는 필요 없음. Render에서 `node`·`python`일 때: `repo`, `branch`, `path`, 그리고 선택으로 `build`·`start`(없으면 `path`의 package.json 스크립트와 lockfile, Python은 requirements.txt·pyproject.toml과 프레임워크로 정함) |
 | `database` | `engine`(`postgres`, `mysql`, `sqlite`, `mongodb`, `redis`), `expectedSizeMB` |
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
@@ -140,6 +140,8 @@ api:
       method: POST                     # 기본 POST, 또는 GET
       headers:
         X-Scheduler-Token: ${env.SCHEDULER_SECRET}
+      expectedSeconds: 2               # 호출 한 번이 도는 시간, plan의 추정용 (기본 1)
+  expectedStartSeconds: 66             # 앱이 시작되는 데 걸리는 시간 (기본 10)
 ```
 
 - 엔드포인트도 백엔드의 다른 경로처럼 공개되어 있으니 위처럼 공유 비밀 헤더를 확인하세요. 헤더 값에는 `${env.NAME}`을
@@ -147,6 +149,9 @@ api:
 - `schedules`가 있는 백엔드는 스케줄러가 있는 서비스에만 배치됩니다. 지금은 [Google Cloud Run](/ko/adapters/cloudrun)
   뿐입니다(Cloud Scheduler: 결제 계정당 무료 작업 3개, 그래서 호출은 최대 3개이고 `plan`은 `scheduledJobs`로 셉니다).
 - 재배포 중이면 호출이 두 번 오거나 빠질 수 있으니 작업을 멱등하게 만드세요.
+- 호출마다 백엔드가 깨어나고 요청처럼 과금됩니다. `plan`은 cron이 도는 횟수, `expectedSeconds`, 그리고 멈춘 인스턴스를 깨우는
+  호출이면 `expectedStartSeconds`로 한 달 비용을 무료 한도 단위(Cloud Run이면 vCPU-초와 GiB-초)로 추정합니다.
+  [plan](./commands.md#plan) 참고.
 
 ## `observability`로 로그·메트릭·트레이스 모으기
 
