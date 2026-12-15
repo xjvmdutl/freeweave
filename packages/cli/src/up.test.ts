@@ -155,6 +155,23 @@ describe("up", () => {
     expect(b.deployed).toEqual(["api:postgres://u:pw@h/db"]);
   });
 
+  it("deploys or forces only the named component with --only, keeping deployed dependencies", async () => {
+    // Before db is deployed, --only api is skipped on dependency and exits 1.
+    const early = adapters();
+    expect(await run(["--yes", "--only", "api"], early)).toBe(1);
+    expect(early.deployed).toEqual([]);
+
+    await run(["--yes"]);
+    const a = adapters();
+    expect(await run(["--yes", "--force", "--only", "api"], a)).toBe(0);
+    expect(a.deployed).toEqual(["api:postgres://u:pw@h/db"]);
+
+    const bad = adapters();
+    out = [];
+    expect(await run(["--yes", "--only", "nope"], bad)).toBe(1);
+    expect(out.at(-1)).toMatch(/--only nope: no such component/);
+  });
+
   it("always redeploys a backend built from a Git repository, whose source can change remotely", async () => {
     writeFileSync(join(cwd, "stack.yaml"), STACK.replace("main: ./dist/index.js", "main: ./dist/index.js\n    repo: https://github.com/you/app"));
     await run(["--yes"]);

@@ -49,6 +49,7 @@ const VERB: Record<string, string> = {
   create: "create",
   update: "redeploy",
   reuse: "keep (exists)",
+  "skip-only": "skip",
   "skip-unplaced": "skip",
   "skip-unsupported": "skip",
   "skip-dependency": "skip",
@@ -66,6 +67,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       yes: { type: "boolean", short: "y" },
       offline: { type: "boolean" },
       force: { type: "boolean" },
+      only: { type: "string", multiple: true },
       recreate: { type: "string", multiple: true },
       "allow-unguarded": { type: "string", multiple: true },
       "domain-wait": { type: "string", default: "10" },
@@ -86,6 +88,13 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
 
   const file = resolve(deps.cwd, values.file!);
   const stack = parseStack(readFileSync(file, "utf8"));
+  const only = values.only ?? [];
+  for (const name of only) {
+    if (!(name in stack.components)) {
+      error(`--only ${name}: no such component in ${values.file}.`);
+      return 1;
+    }
+  }
   const baseDir = dirname(file);
   const state = loadState(deps.cwd);
   if (!state.tosAcceptedAt) {
@@ -173,7 +182,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   const literals = literalSecrets(stack);
   for (const l of literals) log(`Warning: ${l.component}.env.${l.key} is written in stack.yaml and ${l.why}. It would end up in Git: \`freeweave secrets set ${l.key}\` and use \`\${env.${l.key}}\`.`);
 
-  const actions = previewActions(stack, result.placements, deps.adapters, existing);
+  const actions = previewActions(stack, result.placements, deps.adapters, existing, { only });
   const note = (a: (typeof actions)[number]) => {
     const gone = missing.get(a.component);
     if (a.reason || !gone) return a.reason ?? "";
@@ -190,7 +199,8 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   const work = actions.filter((a) => a.kind === "create" || a.kind === "update");
   if (work.length === 0) {
     log("\nNothing to deploy.");
-    return actions.some((a) => a.kind === "blocked-moved" || a.kind === "skip-unplaced") ? 1 : 0;
+    const skippedOnlyDep = only.length > 0 && actions.some((a) => only.includes(a.component) && a.kind === "skip-dependency");
+    return skippedOnlyDep || actions.some((a) => a.kind === "blocked-moved" || a.kind === "skip-unplaced") ? 1 : 0;
   }
 
   // Every provider we will touch needs a token before anything is created.
@@ -314,6 +324,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     userEnv: userEnv.values,
     force: values.force,
+    only: only.length ? only : undefined,
     log,
   });
 
@@ -348,7 +359,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   const domainsOk = await connectDomains(
     stack,
     state.resources,
-    results.filter((r) => r.status === "done").map((r) => r.component),
+    results.filter((r) => r.status === "done" && (!only.length || only.includes(r.component))).map((r) => r.component),
     {
       adapters: deps.adapters,
       credentialFor: (p) => creds.get(p),

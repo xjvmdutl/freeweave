@@ -8,7 +8,7 @@ import { loadState, saveState } from "../state.js";
 import { secretKey } from "../up.js";
 import { userSecretKey } from "../userenv.js";
 import { createDashboard, sameToken, type Dashboard, type DashboardResponse, type DeployEvent } from "./api.js";
-import { PROVIDER_OUTPUTS } from "./catalog.js";
+import { consoleUrl, PROVIDER_OUTPUTS } from "./catalog.js";
 import { renderDashboardPage } from "./page.js";
 import { dashboardCommand, dashboardServer, listen } from "./command.js";
 
@@ -395,8 +395,8 @@ describe("dashboard API", () => {
       expect(status).toMatchObject({ running: false, exitCode: 0 });
       expect(status.lines).toContain("✓ db: done");
       expect(status.lines).toContain("connection postgres://u:***@db.example/app refused");
-      expect(events[0]).toEqual({ type: "reset" });
-      expect(events.at(-1)).toEqual({ type: "done", exitCode: 0 });
+      expect(events[0]).toEqual({ type: "reset", action: "deploy" });
+      expect(events.at(-1)).toEqual({ type: "done", exitCode: 0, action: "deploy" });
     });
 
     it("deploys with the real `up` and fake adapters", async () => {
@@ -409,6 +409,211 @@ describe("dashboard API", () => {
       expect(a.calls.deployed).toEqual(["db", "api"]);
       expect(status.lines.join("\n")).toMatch(/✓ api: done/);
       expect(loadState(cwd).resources.db).toMatchObject({ provider: "pg" });
+    });
+
+    it("redeploys a single component with --only and --force", async () => {
+      const seenArgs: string[][] = [];
+      const dash = make({
+        up: async (argv) => {
+          seenArgs.push(argv);
+          return 0;
+        },
+      });
+      expect((await call("POST", "/api/deploy", { body: { confirm: "deploy", component: "nope" }, dash })).status).toBe(400);
+      const r = await call("POST", "/api/deploy", { body: { confirm: "deploy", component: "api", force: true }, dash });
+      expect(r.status).toBe(202);
+      expect(r.json().action).toBe("redeploy api");
+      await dash.idle();
+      expect(seenArgs[0]).toEqual(["--yes", "--force", "--only", "api", "-f", join(cwd, "stack.yaml")]);
+    });
+  });
+
+  describe("prebuilt Docker images and scheduled calls", () => {
+    it("adds a prebuilt Docker image block without a missing-main warning", async () => {
+      const r = await edit([{ op: "add", name: "proxy", layer: "backend", fields: { runtime: "docker", image: "nginx:latest" } }]);
+      expect(r.status).toBe(200);
+      const stack = parseStack(file());
+      expect(stack.components.proxy).toMatchObject({ layer: "backend", runtime: "docker", image: "nginx:latest" });
+      expect(r.json().components.proxy.warnings).toEqual([]);
+    });
+
+    it("adds and removes scheduled calls, validates them, and exposes ${env.NAME} headers in Secrets", async () => {
+      const added = await edit([
+        {
+          op: "schedule",
+          component: "api",
+          action: "add",
+          cron: "*/5 * * * *",
+          path: "/internal/tick",
+          method: "POST",
+          timeZone: "Asia/Seoul",
+          expectedSeconds: 2,
+          headers: { "X-Cron-Secret": "${env.CRON_SECRET}" },
+        },
+      ]);
+      expect(added.status).toBe(200);
+      const v = added.json();
+      expect(v.components.api.schedules).toEqual([
+        { cron: "*/5 * * * *", path: "/internal/tick", method: "POST", timeZone: "Asia/Seoul", expectedSeconds: 2, headers: { "X-Cron-Secret": "${env.CRON_SECRET}" } },
+      ]);
+      expect(v.secrets).toContainEqual({ name: "CRON_SECRET", source: null, usedBy: ["api"] });
+
+      // Invalid cron, invalid header names, and component refs in schedule headers are refused.
+      expect((await edit([{ op: "schedule", component: "api", action: "add", cron: "bad", path: "/tick" }])).status).toBe(400);
+      expect((await edit([{ op: "schedule", component: "api", action: "add", cron: "* * * * *", path: "/tick", headers: { __proto__: "x", "Bad Header": "y" } }])).status).toBe(400);
+      expect(
+        (await edit([{ op: "schedule", component: "api", action: "add", cron: "* * * * *", path: "/tick", headers: { X: "${db.url}" } }])).status,
+      ).toBe(400);
+      expect((await edit([{ op: "schedule", component: "db", action: "add", cron: "* * * * *", path: "/tick" }])).status).toBe(400);
+
+      // Checks sees the missing CRON_SECRET and refreshes right after saving it.
+      const before = (await call("GET", "/api/checks")).json();
+      expect(before.todo.some((t: { text: string }) => t.text.includes("CRON_SECRET"))).toBe(true);
+      await call("POST", "/api/secret", { body: { version: await version(), name: "CRON_SECRET", value: "new-secret-value" } });
+      const after = (await call("GET", "/api/checks")).json();
+      expect(after.todo.some((t: { text: string }) => t.text.includes("CRON_SECRET"))).toBe(false);
+
+      // Removing the only schedule removes the key from stack.yaml cleanly.
+      const removed = await edit([{ op: "schedule", component: "api", action: "remove", index: 0 }]);
+      expect(removed.status).toBe(200);
+      expect(removed.json().components.api.schedules).toEqual([]);
+      expect(file()).not.toContain("schedules:");
+    });
+  });
+
+  describe("health, probing and usage fixes", () => {
+    it("reports per-block existence, cold-start expectations, mesh errors and console links, and probes URLs on demand", async () => {
+      let existsCalls = 0;
+      a.list[1]!.meta.freeTier = [{ layers: ["backend"], idleStopMinutes: 15, appStartOnWake: true }];
+      a.list[1]!.exists = async () => (existsCalls++, true);
+      a.list[0]!.exists = async () => false;
+      a.list[0]!.verify = async () => ({ provider: "pg", accountId: "a1" });
+      saveState(cwd, {
+        ...loadState(cwd),
+        resources: {
+          api: { provider: "edge", layer: "backend", resourceId: "w-1", outputs: { url: "https://api.example" }, at: "2026-12-15T00:00:00Z" },
+          db: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: { host: "db.example" }, at: "2026-12-15T00:00:00Z" },
+        },
+        meshProbe: { at: "2026-12-15T00:00:00Z", edges: { "web>api": { status: "unprotected", detail: "answered 200 unsigned" } } },
+      });
+      let probedUrl = "";
+      const dash = make({
+        fetch: (async (url: string) => {
+          probedUrl = url;
+          return { status: 200 } as Response;
+        }) as unknown as typeof fetch,
+      });
+      const h = (await call("GET", "/api/health", { dash })).json();
+      expect(h.blocks.api).toMatchObject({ status: "ok", url: "https://api.example", coldStart: expect.objectContaining({ idleStopMinutes: 15 }) });
+      expect(h.blocks.api.errors).toContain("Mesh web → api: unprotected (answered 200 unsigned)");
+      expect(h.blocks.db.status).toBe("missing");
+      expect(h.blocks.db.errors[0]).toMatch(/missing on pg/);
+      // Cached until ?refresh=1.
+      await call("GET", "/api/health", { dash });
+      expect(existsCalls).toBe(1);
+      await call("GET", "/api/health?refresh=1", { dash });
+      expect(existsCalls).toBe(2);
+
+      // On-demand HTTP probe measures latency and status.
+      const probed = (await call("POST", "/api/health/probe", { body: { component: "api" }, dash })).json();
+      expect(probedUrl).toBe("https://api.example");
+      expect(probed.blocks.api.probe).toMatchObject({ ok: true, status: 200 });
+      expect((await call("POST", "/api/health/probe", { body: { component: "nope" }, dash })).status).toBe(400);
+    });
+
+    it("suggests a relocation fix in /api/usage when a quota is over the warning line", async () => {
+      const pg2: ProviderAdapter = {
+        ...createStubAdapter(meta("pg2", ["database"])),
+        implemented: { verify: true, quota: false, deploy: ["database"] },
+      };
+      a.list.push(pg2);
+      saveState(cwd, {
+        ...loadState(cwd),
+        accounts: { pg: "a1", pg2: "a3", edge: "a2" },
+        resources: { db: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: { host: "db.example" }, at: "2026-12-15T00:00:00Z" } },
+      });
+      const dash = make();
+      const u = (await call("GET", "/api/usage", { dash })).json();
+      const storage = u.providers.find((p: { provider: string }) => p.provider === "pg").usages.find((q: { key: string }) => q.key === "storageMB");
+      expect(storage.warn).toBe(true);
+      expect(storage.fix).toEqual({ kind: "relocate", component: "db", to: "pg2", label: "Relocate db → PG2" });
+    });
+  });
+
+  describe("per-block relocate and delete", () => {
+    it("plans and runs a relocation, requiring the component name typed for stateful data moves", async () => {
+      const pg2: ProviderAdapter = {
+        ...createStubAdapter(meta("pg2", ["database"])),
+        implemented: { verify: true, quota: false, deploy: ["database"] },
+      };
+      a.list.push(pg2);
+      saveState(cwd, {
+        ...loadState(cwd),
+        accounts: { pg: "a1", pg2: "a3", edge: "a2" },
+        resources: { db: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: { host: "db.example" }, at: "2026-12-15T00:00:00Z" } },
+      });
+      const seenArgs: string[][] = [];
+      const dash = make({
+        relocate: async (argv) => {
+          seenArgs.push(argv);
+          return 0;
+        },
+      });
+      const planRes = (await call("GET", "/api/relocate?component=db", { dash })).json();
+      expect(planRes.targets[0]).toMatchObject({ provider: "pg2", plan: expect.objectContaining({ ok: true, approval: "type-name" }) });
+
+      // Wrong confirmation refused for stateful DB.
+      expect((await call("POST", "/api/relocate", { body: { component: "db", action: "apply", to: "pg2", confirm: "relocate" }, dash })).status).toBe(400);
+      const ok = await call("POST", "/api/relocate", { body: { component: "db", action: "apply", to: "pg2", confirm: "db", noFreeze: true }, dash });
+      expect(ok.status).toBe(202);
+      await dash.idle();
+      expect(seenArgs[0]).toEqual(["db", "--to", "pg2", "--apply", "--yes", "--no-freeze", "-f", join(cwd, "stack.yaml")]);
+
+      // In-progress finish/rollback/resume.
+      saveState(cwd, {
+        ...loadState(cwd),
+        relocations: {
+          db: { component: "db", layer: "database", from: "pg", to: "pg2", stage: "switched", startedAt: "x", redeploy: [], old: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: {}, at: "x" } },
+        },
+      });
+      expect((await call("POST", "/api/relocate", { body: { component: "db", action: "finish", confirm: "finish" }, dash })).status).toBe(400);
+      expect((await call("POST", "/api/relocate", { body: { component: "db", action: "finish", confirm: "db" }, dash })).status).toBe(202);
+      await dash.idle();
+      expect(seenArgs[1]).toEqual(["db", "--finish", "--yes", "-f", join(cwd, "stack.yaml")]);
+    });
+
+    it("deletes a deployed block via down, requiring the project name typed for stateful data", async () => {
+      saveState(cwd, {
+        ...loadState(cwd),
+        resources: {
+          api: { provider: "edge", layer: "backend", resourceId: "w-1", outputs: { url: "https://api.example" }, at: "x" },
+          db: { provider: "pg", layer: "database", resourceId: "pg-1", outputs: { host: "db.example" }, at: "x" },
+        },
+      });
+      const seenArgs: string[][] = [];
+      const dash = make({
+        down: async (argv) => {
+          seenArgs.push(argv);
+          return 0;
+        },
+      });
+      // Stateless needs confirm: "delete".
+      expect((await call("POST", "/api/destroy", { body: { component: "api", confirm: "nope" }, dash })).status).toBe(400);
+      expect((await call("POST", "/api/destroy", { body: { component: "api", confirm: "delete" }, dash })).status).toBe(202);
+      await dash.idle();
+      expect(seenArgs[0]).toEqual(["api", "--yes", "-f", join(cwd, "stack.yaml")]);
+
+      // Stateful data deletion MUST have the exact project name typed.
+      expect((await call("POST", "/api/destroy", { body: { component: "db", confirm: "delete" }, dash })).status).toBe(400);
+      expect((await call("POST", "/api/destroy", { body: { component: "db", confirm: "demo" }, dash })).status).toBe(202);
+      await dash.idle();
+      expect(seenArgs[1]).toEqual(["db", "--yes", "--delete-data", "-f", join(cwd, "stack.yaml")]);
+    });
+
+    it("returns 405 on wrong HTTP methods for all API routes", async () => {
+      expect((await call("POST", "/api/checks", { body: {} })).status).toBe(405);
+      expect((await call("POST", "/api/health", { body: {} })).status).toBe(405);
+      expect((await call("GET", "/api/destroy")).status).toBe(405);
     });
   });
 });
@@ -449,7 +654,23 @@ describe("dashboard page", () => {
     const html = renderDashboardPage("nonce123");
     const script = html.slice(html.indexOf(">", html.indexOf("<script")) + 1, html.lastIndexOf("</script>"));
     expect(() => new Function(script)).not.toThrow();
-    for (const fn of ["panelBlock", "panelAdd", "panelPlan", "panelChecks", "panelUsage", "panelDeploy", "panelSecrets"]) expect(script).toContain(`function ${fn}(`);
+    for (const fn of ["panelBlock", "panelAdd", "panelHealth", "panelPlan", "panelChecks", "panelUsage", "panelDeploy", "panelSecrets"]) {
+      expect(script).toContain(`function ${fn}(`);
+    }
+  });
+});
+
+describe("console links", () => {
+  it("builds https provider console URLs for deployed resources and rejects non-https outputs", () => {
+    expect(consoleUrl("cloudrun", "backend", "projects/p1/locations/us-west1/services/p1-api")).toBe(
+      "https://console.cloud.google.com/run/detail/us-west1/p1-api/metrics?project=p1",
+    );
+    expect(consoleUrl("cloudflare", "backend", "my-api", {}, "acc1")).toBe("https://dash.cloudflare.com/acc1/workers/services/view/my-api/production");
+    expect(consoleUrl("render", "backend", "srv-123")).toBe("https://dashboard.render.com/web/srv-123");
+    expect(consoleUrl("supabase", "database", "ref1")).toBe("https://supabase.com/dashboard/project/ref1");
+    expect(consoleUrl("neon", "database", "proj1")).toBe("https://console.neon.tech/app/projects/proj1");
+    expect(consoleUrl("grafana", "observability", "r/p/t/s/c", { grafanaUrl: "javascript:alert(1)" })).toBe("https://grafana.com/profile/org");
+    expect(consoleUrl("unknown", "backend", "id")).toBeNull();
   });
 });
 

@@ -12,11 +12,15 @@ export const userSecretKey = (project: string, name: string) => `secret:${projec
 
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** NAME → components whose env reads `${env.NAME}`, in stack order. */
+/** NAME → components whose env or schedule headers read `${env.NAME}`, in stack order. */
 export function envReferences(stack: Stack): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [component, spec] of Object.entries(stack.components)) {
-    for (const value of Object.values(spec.env)) {
+    const values = [
+      ...Object.values(spec.env),
+      ...(spec.layer === "backend" ? spec.schedules.flatMap((s) => Object.values(s.headers)) : []),
+    ];
+    for (const value of values) {
       for (const ref of referencedOutputs(value)) {
         if (ref.component !== ENV_SOURCE) continue;
         const users = out.get(ref.output) ?? [];
@@ -109,18 +113,24 @@ const looksRandom = (v: string) => v.length >= 32 && /^[A-Za-z0-9+/=_-]+$/.test(
  */
 export function literalSecrets(stack: Stack): { component: string; key: string; why: string }[] {
   const out: { component: string; key: string; why: string }[] = [];
+  const check = (component: string, key: string, value: string, matchKey = key) => {
+    if (value.includes("${")) return;
+    const known = KNOWN_SECRET.find(([re]) => re.test(value));
+    const why = known
+      ? `looks like ${known[1]}`
+      : looksRandom(value)
+        ? "looks like a random key"
+        : SECRET_KEY_NAME.test(matchKey) && value.length >= 8
+          ? "its name says it is secret"
+          : null;
+    if (why) out.push({ component, key, why });
+  };
   for (const [component, spec] of Object.entries(stack.components)) {
-    for (const [key, value] of Object.entries(spec.env)) {
-      if (value.includes("${")) continue;
-      const known = KNOWN_SECRET.find(([re]) => re.test(value));
-      const why = known
-        ? `looks like ${known[1]}`
-        : looksRandom(value)
-          ? "looks like a random key"
-          : SECRET_KEY_NAME.test(key) && value.length >= 8
-            ? "its name says it is secret"
-            : null;
-      if (why) out.push({ component, key, why });
+    for (const [key, value] of Object.entries(spec.env)) check(component, key, value);
+    if (spec.layer === "backend") {
+      spec.schedules.forEach((s, i) => {
+        for (const [hk, hv] of Object.entries(s.headers)) check(component, `schedules[${i}].headers.${hk}`, hv, hk);
+      });
     }
   }
   return out;

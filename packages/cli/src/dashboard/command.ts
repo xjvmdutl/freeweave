@@ -40,7 +40,7 @@ function events(dashboard: Dashboard, req: IncomingMessage, res: ServerResponse)
   });
   const write = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const s = dashboard.deployStatus();
-  write("state", { running: s.running, exitCode: s.exitCode, lines: s.lines });
+  write("state", { running: s.running, action: s.action, exitCode: s.exitCode, lines: s.lines });
   const off = dashboard.subscribe((e: DeployEvent) => write(e.type, e));
   const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
   req.on("close", () => {

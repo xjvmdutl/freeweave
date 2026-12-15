@@ -238,6 +238,37 @@ describe("render deploy", () => {
     expect(calls.indexOf("PATCH /services/srv-1")).toBeLessThan(calls.indexOf("PUT /services/srv-1/env-vars"));
     expect(bodies[0]).toEqual({ serviceDetails: { envSpecificDetails: { buildCommand: "npm ci", startCommand: "node server.js" } } });
   });
+
+  it("creates and redeploys a free service from a prebuilt Docker image without a repo", async () => {
+    const logs: string[] = [];
+    const { fetch, bodies } = fake((m, url) => {
+      if (url.includes("/services?")) return { json: [] };
+      if (m === "POST" && url.endsWith("/services")) return { status: 201, json: { service } };
+      if (url.includes("/deploys?limit=1")) return { json: [{ deploy: { id: "d", status: "live" } }] };
+      return undefined;
+    });
+    const res = await createRenderAdapter({ fetch, sleep: noSleep }).deploy(input({ repo: undefined, path: undefined, image: "nginx:latest" }, logs), { ...cred, accountId: "tea-1" });
+    expect(res).toEqual({ resourceId: "srv-1", outputs: { url: "https://taro-api.onrender.com", serviceId: "srv-1" }, secrets: {} });
+    expect(bodies[0]).toMatchObject({
+      type: "web_service",
+      name: "taro-api",
+      ownerId: "tea-1",
+      image: { ownerId: "tea-1", imagePath: "nginx:latest" },
+      serviceDetails: { runtime: "image", plan: "free", region: "singapore", numInstances: 1 },
+    });
+    expect(logs.some((l) => l.includes("pulling nginx:latest"))).toBe(true);
+
+    // Redeploying an existing image service passes imageUrl to /deploys.
+    const existing = fake((m, url) => {
+      if (url.includes("/services?")) return { json: [{ service }] };
+      if (m === "PUT" && url.endsWith("/env-vars")) return { json: [] };
+      if (m === "POST" && url.endsWith("/deploys")) return { status: 201, json: { id: "d2", status: "created" } };
+      if (url.includes("/deploys?limit=1")) return { json: [{ deploy: { id: "d2", status: "live" } }] };
+      return undefined;
+    });
+    await createRenderAdapter({ fetch: existing.fetch, sleep: noSleep }).deploy(input({ repo: undefined, image: "nginx:1.27" }), { ...cred, accountId: "tea-1" });
+    expect(existing.bodies[1]).toEqual({ imageUrl: "nginx:1.27" });
+  });
 });
 
 describe("nodeCommands", () => {

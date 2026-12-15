@@ -329,6 +329,24 @@ describe("cloudrun deploy", () => {
     await expect(adapterWith(f.fetch).deploy(input({}, { runtime: "node" }), cred)).rejects.toThrow(/runtime: docker/);
     await expect(adapterWith(f.fetch).deploy(input({}, { dockerfile: "./Dockerfile.prod" }), cred)).rejects.toThrow(/No backend\/Dockerfile.prod/);
   });
+
+  it("deploys a prebuilt Docker image directly without Cloud Build or Artifact Registry", async () => {
+    const logs: string[] = [];
+    const f = world({}, true);
+    const result = await adapterWith(f.fetch).deploy(input({ schedules: [tick] }, { path: undefined, image: "nginx:latest" }, logs), cred);
+    expect(result).toEqual({
+      resourceId: SERVICE,
+      outputs: { url: "https://trudy-api-abc-uw.a.run.app", service: "trudy-api", region: "us-west1", image: "nginx:latest" },
+      secrets: {},
+    });
+    expect(f.find("POST", "/builds")).toHaveLength(0);
+    expect(f.find("POST", "repositories?repositoryId")).toHaveLength(0);
+    expect(f.find("POST", "storage.googleapis.com/upload/")).toHaveLength(0);
+    const create = f.find("POST", "/services?serviceId=trudy-api")[0]!;
+    expect((create.body as Record<string, any>).template.containers[0].image).toBe("nginx:latest");
+    expect(f.find("POST", "cloudscheduler")).toHaveLength(1);
+    expect(logs).toContain("deploying prebuilt image nginx:latest");
+  });
 });
 
 describe("cloudrun quota", () => {

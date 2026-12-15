@@ -51,7 +51,7 @@ Usage:
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
                                           (--live also checks each key's permissions and names the role to grant)
-  freeweave up [-f stack.yaml] [--offline] [--force] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
+  freeweave up [-f stack.yaml] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an

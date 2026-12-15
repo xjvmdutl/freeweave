@@ -29,7 +29,8 @@ export interface BuildInput {
 export type ActionKind =
   | "create" // new resource
   | "update" // stateless code redeployed on the same provider
-  | "reuse" // stateful resource already exists: never recreated
+  | "reuse" // stateful resource already exists (or kept during --only): never recreated
+  | "skip-only" // outside the --only filter and not deployed yet
   | "skip-unplaced"
   | "skip-unsupported" // adapter cannot deploy this layer yet
   | "skip-dependency" // something it references was skipped or failed
@@ -63,9 +64,11 @@ export function previewActions(
   placements: readonly Placement[],
   adapters: readonly ProviderAdapter[],
   existing: Readonly<Record<string, ResourceRecord>>,
+  options: { only?: readonly string[] } = {},
 ): Action[] {
   const deps = dependencies(stack);
   const byComponent = new Map(placements.map((p) => [p.component, p]));
+  const wanted = options.only?.length ? new Set(options.only) : null;
   const actions = new Map<string, Action>();
 
   for (const name of deployOrder(stack)) {
@@ -76,7 +79,11 @@ export function previewActions(
     const blockedDep = (deps[name] ?? []).find((d) => actions.get(d)?.kind.startsWith("skip") || actions.get(d)?.kind === "blocked-moved");
 
     let action: Action;
-    if (!placement) {
+    if (wanted && !wanted.has(name)) {
+      action = record
+        ? { component: name, layer, provider: record.provider, kind: "reuse", reason: "kept (--only)" }
+        : { component: name, layer, provider, kind: "skip-only", reason: "skipped (--only)" };
+    } else if (!placement) {
       action = { component: name, layer, provider, kind: "skip-unplaced", reason: "no provider fits (see `freeweave plan -v`)" };
     } else if (blockedDep) {
       action = { component: name, layer, provider, kind: "skip-dependency", reason: `needs ${blockedDep}` };
@@ -128,6 +135,8 @@ export interface ApplyOptions {
   userEnv?: Readonly<Record<string, string | undefined>>;
   /** Redeploy stateless components even when nothing they are built from changed. */
   force?: boolean;
+  /** Deploy or update only these components; already-deployed dependencies are kept for wiring. */
+  only?: readonly string[];
   /** Keys for private wiring, when the stack has internal backends (see mesh.ts). */
   mesh?: MeshMaterial;
   log(message: string): void;
@@ -148,7 +157,7 @@ export interface ApplyResult {
  */
 export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results: ApplyResult[] }> {
   const now = opts.now ?? (() => new Date());
-  const actions = previewActions(opts.stack, opts.placements, opts.adapters, opts.existing);
+  const actions = previewActions(opts.stack, opts.placements, opts.adapters, opts.existing, { only: opts.only });
   const values: Record<string, Outputs> = {}; // outputs + secrets, for wiring
   const secretKeys: Record<string, Set<string>> = {};
   const records: Record<string, ResourceRecord> = { ...opts.existing };
