@@ -2,14 +2,20 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
+  ASSUMED_START_SECONDS,
   buildTopology,
+  computeReadings,
   deployOrder,
   editStackYaml,
   ENV_SOURCE,
+  freeTierBehaviorOf,
   freeTierWarnings,
   LAYERS,
   parseStack,
   plan,
+  planDestroy,
+  planRelocation,
+  STATEFUL,
   type ComponentSpec,
   type Layer,
   type PlanResult,
@@ -18,7 +24,10 @@ import {
   type Stack,
   type StackChange,
 } from "@freeweave/core";
+import { downCommand, type DownDeps } from "../down.js";
+import { checkResources, type ResourceCheck } from "../existence.js";
 import { quotaLabel } from "../graph/html.js";
+import { relocateCommand, type RelocateDeps } from "../relocate.js";
 import type { SecretStore } from "../secrets.js";
 import { storeUserSecret } from "../secretscmd.js";
 import { deployedMap, loadState, type State } from "../state.js";
@@ -27,7 +36,7 @@ import { blocksDeploy, runPreflight } from "../preflight.js";
 import { blocks, chargeable, checkSpendGuards, LAG_NOTE } from "../spendguard.js";
 import { upCommand, type UpDeps } from "../up.js";
 import { envReferences, literalSecrets, parseDotenv, resolveUserEnv, scrubSecrets, SECRET_NAME } from "../userenv.js";
-import { editableField, fieldsFor, knownOutputs, type FieldDef } from "./catalog.js";
+import { consoleUrl, editableField, fieldsFor, knownOutputs, type FieldDef } from "./catalog.js";
 import { renderDashboardPage } from "./page.js";
 
 export interface DashboardRequest {
@@ -44,7 +53,18 @@ export interface DashboardResponse {
   body: string;
 }
 
-export type DeployEvent = { type: "reset" } | { type: "line"; line: string } | { type: "done"; exitCode: number };
+export type DeployEvent =
+  | { type: "reset"; action?: string }
+  | { type: "line"; line: string }
+  | { type: "done"; exitCode: number; action?: string };
+
+export interface ProbeResult {
+  checkedAt: string;
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  error: string | null;
+}
 
 export interface DashboardDeps {
   adapters: readonly ProviderAdapter[];
@@ -63,6 +83,12 @@ export interface DashboardDeps {
   usageTtlMs?: number;
   /** Runs the deploy; `upCommand` unless a test replaces it. */
   up?: (args: string[], deps: UpDeps) => Promise<number>;
+  /** Deletes a deployed resource; `downCommand` unless a test replaces it. */
+  down?: (args: string[], deps: DownDeps) => Promise<number>;
+  /** Moves a deployed resource; `relocateCommand` unless a test replaces it. */
+  relocate?: (args: string[], deps: RelocateDeps) => Promise<number>;
+  /** Live HTTP probe for `/api/health/probe`; `globalThis.fetch` unless a test replaces it. */
+  fetch?: typeof fetch;
 }
 
 export interface Dashboard {
@@ -75,7 +101,14 @@ export interface Dashboard {
   guard(req: DashboardRequest): DashboardResponse | null;
   /** Deploy log lines as they come; returns the unsubscribe. */
   subscribe(listener: (e: DeployEvent) => void): () => void;
-  deployStatus(): { running: boolean; startedAt: string | null; finishedAt: string | null; exitCode: number | null; lines: readonly string[] };
+  deployStatus(): {
+    running: boolean;
+    action: string | null;
+    startedAt: string | null;
+    finishedAt: string | null;
+    exitCode: number | null;
+    lines: readonly string[];
+  };
   /** Resolves once no deploy is running. */
   idle(): Promise<void>;
 }
@@ -149,7 +182,14 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   const shownFile = relative(deps.cwd, file) || file;
   const metas = deps.adapters.map((a) => a.meta);
   const listeners = new Set<(e: DeployEvent) => void>();
-  const run = { running: false, startedAt: null as string | null, finishedAt: null as string | null, exitCode: null as number | null, lines: [] as string[] };
+  const run = {
+    running: false,
+    action: null as string | null,
+    startedAt: null as string | null,
+    finishedAt: null as string | null,
+    exitCode: null as number | null,
+    lines: [] as string[],
+  };
   let running: Promise<void> | null = null;
   type Usage = { at: Date; snapshots: Record<string, QuotaSnapshot>; problems: string[] };
   let usage: Usage | null = null;
@@ -157,6 +197,11 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   type Checks = Awaited<ReturnType<typeof computeChecks>>;
   let checks: { at: Date; value: Checks } | null = null;
   let checksInFlight: Promise<Checks> | null = null;
+  type Existence = { at: Date; list: ResourceCheck[] };
+  let existence: Existence | null = null;
+  let existenceInFlight: Promise<Existence> | null = null;
+  const probes = new Map<string, ProbeResult>();
+  const recentErrors = new Map<string, string[]>();
 
   const dashboard: Dashboard = {
     token,
@@ -208,17 +253,35 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         if (path === "/api/plan") return json(200, planView());
         if (path === "/api/usage") return json(200, await usageView(url.searchParams.get("refresh") === "1"));
         if (path === "/api/checks") return json(200, await checksView(url.searchParams.get("refresh") === "1"));
+        if (path === "/api/health") return json(200, await healthView(url.searchParams.get("refresh") === "1"));
+        if (path === "/api/relocate") return json(200, relocateView(url.searchParams.get("component"), url.searchParams.get("to")));
         if (path === "/api/deploy") return json(200, dashboard.deployStatus());
       } else if (req.method === "POST") {
         const routes: Record<string, (body: Record<string, unknown>) => Promise<DashboardResponse>> = {
           "/api/edit": edit,
           "/api/secret": setSecret,
           "/api/deploy": startDeploy,
+          "/api/relocate": startRelocate,
+          "/api/destroy": startDestroy,
+          "/api/health/probe": probeHealth,
         };
         const route = routes[path];
         if (route) return await route(parseBody(req));
       }
-      const known = ["/", "/api/stack", "/api/plan", "/api/usage", "/api/deploy", "/api/edit", "/api/secret"].includes(path);
+      const known = [
+        "/",
+        "/api/stack",
+        "/api/plan",
+        "/api/usage",
+        "/api/checks",
+        "/api/health",
+        "/api/health/probe",
+        "/api/relocate",
+        "/api/destroy",
+        "/api/deploy",
+        "/api/edit",
+        "/api/secret",
+      ].includes(path);
       return errorBody(known ? 405 : 404, known ? `${req.method} is not allowed here.` : "Not found.");
     } catch (e) {
       if (e instanceof HttpError) return errorBody(e.status, e.message);
@@ -321,20 +384,65 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         env[k] = why ? null : v;
         if (why) hidden[k] = why;
       }
+      const schedules =
+        spec.layer === "backend"
+          ? spec.schedules.map((s) => ({
+              cron: s.cron,
+              path: s.path,
+              method: s.method,
+              timeZone: s.timeZone,
+              expectedSeconds: s.expectedSeconds ?? null,
+              headers: Object.fromEntries(
+                Object.entries(s.headers).map(([hk, hv]) => [
+                  hk,
+                  !hv.includes("${") && (/(auth|token|secret|key|pass)/i.test(hk) || scrubSecrets(hv) !== hv) ? null : hv,
+                ]),
+              ),
+            }))
+          : undefined;
       components[name] = {
         layer: spec.layer,
+        stateful: STATEFUL.has(spec.layer),
         fields: pickFields(spec, fields[spec.layer]),
         env,
         hidden,
         proxy: spec.layer === "frontend" ? spec.proxy : undefined,
         consumes: spec.layer === "backend" ? spec.consumes : undefined,
+        schedules,
         provider: node.provider,
         status: node.status,
         outputs: knownOutputs(spec.layer, node.provider, record?.outputs),
-        deployed: record ? { provider: record.provider, resourceId: record.resourceId, outputs: record.outputs, at: record.at } : null,
+        deployed: record
+          ? {
+              provider: record.provider,
+              resourceId: record.resourceId,
+              outputs: record.outputs,
+              at: record.at,
+              consoleUrl: consoleUrl(record.provider, record.layer, record.resourceId, record.outputs, state.accounts[record.provider]),
+            }
+          : null,
+        relocation: state.relocations[name]
+          ? {
+              from: state.relocations[name]!.from,
+              to: state.relocations[name]!.to,
+              stage: state.relocations[name]!.stage,
+              startedAt: state.relocations[name]!.startedAt,
+            }
+          : null,
         warnings: pathWarnings(spec),
       };
     }
+    const orphans = Object.entries(state.resources)
+      .filter(([name]) => !(name in stack.components))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, r]) => ({
+        component: name,
+        provider: r.provider,
+        layer: r.layer,
+        resourceId: r.resourceId,
+        stateful: STATEFUL.has(r.layer),
+        consoleUrl: consoleUrl(r.provider, r.layer, r.resourceId, r.outputs, state.accounts[r.provider]),
+      }));
     return {
       file: shownFile,
       version,
@@ -343,6 +451,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       regionHint: stack.regionHint ?? null,
       preview,
       components,
+      orphans,
       topology: { clusters: topology.clusters, nodes: topology.nodes, edges: topology.edges, unplaced: topology.unplaced, summary: topology.summary },
       secrets: secretsView(stack, state),
       schema: {
@@ -352,6 +461,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         providers: Object.fromEntries(metas.map((m) => [m.id, m.displayName])),
       },
       deploying: run.running,
+      action: run.action,
     };
   }
 
@@ -371,7 +481,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       if (p && !existsSync(resolve(baseDir, p))) out.push(`${field}: ${p} not found next to ${shownFile}`);
     };
     if (spec.layer === "frontend") check("dist", spec.dist);
-    if (spec.layer === "backend" && !spec.repo) check("main", spec.main);
+    if (spec.layer === "backend" && !spec.repo && !spec.image) check("main", spec.main);
     return out;
   }
 
@@ -438,6 +548,54 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       await usageInFlight;
     }
     const u = usage!;
+    let stack: Stack | null = null;
+    try {
+      stack = readStack().stack;
+    } catch {
+      /* stack may be broken */
+    }
+    const readings = computeReadings(u.snapshots, metas, now());
+    const projectedFor = (provider: string, key: string) => {
+      const r = readings.find((x) => x.provider === provider && x.key === key);
+      return r?.projected !== undefined ? Math.round(r.projected) : null;
+    };
+    const registered = new Set(Object.keys(state.accounts));
+    const fixFor = (provider: string, key: string, warn: boolean, projected: number | null, limit: number) => {
+      const overProjected = projected !== null && limit > 0 && projected > limit;
+      if (!warn && !overProjected) return null;
+      if (key === "artifactStorageMB" && provider === "cloudrun" && stack) {
+        const comp = Object.entries(state.resources).find(([c, r]) => {
+          const sp = stack.components[c];
+          return r.provider === "cloudrun" && sp?.layer === "backend" && !sp.image;
+        })?.[0];
+        if (comp) return { kind: "redeploy" as const, component: comp, label: `Redeploy ${comp} (cleans old images)` };
+      }
+      if (!stack) return null;
+      const meta = metas.find((m) => m.id === provider);
+      const qDef = meta?.quotas.find((q) => q.key === key);
+      const candidates = Object.entries(state.resources).filter(
+        ([c, r]) => r.provider === provider && stack.components[c] && (!qDef?.layers || qDef.layers.includes(r.layer)),
+      );
+      for (const [comp] of candidates) {
+        for (const alt of metas) {
+          if (alt.id === provider || !registered.has(alt.id)) continue;
+          const rp = planRelocation({
+            stack,
+            component: comp,
+            to: alt.id,
+            adapters: deps.adapters,
+            registered,
+            resources: state.resources,
+            snapshots: u.snapshots,
+            history: state.history,
+            inProgress: Object.keys(state.relocations),
+            now: now(),
+          });
+          if (rp.ok) return { kind: "relocate" as const, component: comp, to: alt.id, label: `Relocate ${comp} → ${alt.displayName}` };
+        }
+      }
+      return null;
+    };
     return {
       takenAt: u.at.toISOString(),
       warnAt,
@@ -448,7 +606,21 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         warnings: (s.warnings ?? []).map(scrubSecrets),
         usages: s.usages.map((q) => {
           const ratio = q.limit > 0 ? q.used / q.limit : 0;
-          return { key: q.key, label: quotaLabel(q.key), used: q.used, limit: q.limit, ratio, warn: ratio >= warnAt, resetsAt: q.resetsAt ?? null };
+          const warn = ratio >= warnAt;
+          const projected = projectedFor(s.provider, q.key);
+          const fix = fixFor(s.provider, q.key, warn, projected, q.limit);
+          return {
+            key: q.key,
+            label: quotaLabel(q.key),
+            used: q.used,
+            limit: q.limit,
+            ratio,
+            warn,
+            projected,
+            projectedRatio: projected !== null && q.limit > 0 ? projected / q.limit : null,
+            fix,
+            resetsAt: q.resetsAt ?? null,
+          };
         }),
       })),
       problems: u.problems.map(scrubSecrets),
@@ -526,6 +698,156 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     };
   }
 
+  /**
+   * Health per block: whether the deployed resource still exists on its provider (read-only metadata check,
+   * never wakes sleeping services), expected cold-start behaviour, provider console link, recent errors
+   * (existence, mesh probe, last HTTP probe, last failed action), and the latest on-demand HTTP probe result.
+   */
+  async function healthView(refresh: boolean) {
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const fresh = existence && now().getTime() - existence.at.getTime() < (deps.usageTtlMs ?? USAGE_TTL_MS);
+    if (refresh || !fresh) {
+      existenceInFlight ??= checkResources(state, deps.adapters, deps.store, env, (c) => c in stack.components)
+        .then((list): Existence => (existence = { at: now(), list }))
+        .finally(() => (existenceInFlight = null));
+      await existenceInFlight;
+    }
+    const exMap = new Map(existence!.list.map((c) => [c.component, c]));
+    const { result } = planFor(stack, state);
+    const placed = new Map(result.placements.map((p) => [p.component, p.provider]));
+
+    const blocks: Record<string, unknown> = {};
+    for (const [name, spec] of Object.entries(stack.components)) {
+      const record = state.resources[name];
+      const providerId = record?.provider ?? placed.get(name) ?? null;
+      const meta = providerId ? metas.find((m) => m.id === providerId) : undefined;
+      const check = exMap.get(name);
+      const status = !record ? "not-deployed" : (check?.status ?? "unknown");
+      const statusReason = check?.reason ? scrubSecrets(check.reason) : null;
+      const rawUrl = record?.outputs.domainUrl ?? record?.outputs.url;
+      const url = rawUrl && /^https:\/\//i.test(rawUrl) ? rawUrl : null;
+      const behavior = meta ? freeTierBehaviorOf(meta, spec.layer) : undefined;
+      const coldStart = behavior?.idleStopMinutes !== undefined
+        ? {
+            idleStopMinutes: behavior.idleStopMinutes,
+            expectedSeconds:
+              behavior.wakeSeconds ??
+              (behavior.appStartOnWake ? (spec.layer === "backend" ? (spec.expectedStartSeconds ?? ASSUMED_START_SECONDS) : null) : null),
+            note: behavior.wakeSeconds
+              ? `sleeps after ${behavior.idleStopMinutes} min · ~${behavior.wakeSeconds} s wake`
+              : behavior.appStartOnWake
+                ? `sleeps after ${behavior.idleStopMinutes} min · ~${spec.layer === "backend" ? (spec.expectedStartSeconds ?? ASSUMED_START_SECONDS) : ASSUMED_START_SECONDS} s cold start`
+                : `sleeps after ${behavior.idleStopMinutes} min`,
+          }
+        : null;
+      const probe = probes.get(name) ?? null;
+      const errors: string[] = [];
+      if (status === "missing") errors.push(`Resource ${record!.resourceId} is missing on ${providerId}.`);
+      else if (status === "unknown" && statusReason) errors.push(statusReason);
+      if (probe && !probe.ok) errors.push(probe.error ?? `HTTP ${probe.status}`);
+      for (const [edgeId, edge] of Object.entries(state.meshProbe?.edges ?? {})) {
+        const [from, to] = edgeId.split(">");
+        if ((from === name || to === name) && (edge.status === "unprotected" || edge.status === "rejected" || edge.status === "unverified")) {
+          errors.push(`Mesh ${from} → ${to}: ${edge.status}${edge.detail ? ` (${scrubSecrets(edge.detail)})` : ""}`);
+        }
+      }
+      for (const err of recentErrors.get(name) ?? []) errors.push(err);
+      blocks[name] = {
+        component: name,
+        layer: spec.layer,
+        provider: providerId,
+        status,
+        statusReason,
+        url,
+        consoleUrl: record ? consoleUrl(record.provider, record.layer, record.resourceId, record.outputs, state.accounts[record.provider]) : null,
+        coldStart,
+        probe,
+        errors: errors.map(scrubSecrets),
+      };
+    }
+    return { takenAt: existence!.at.toISOString(), blocks };
+  }
+
+  /**
+   * On-demand live HTTP probe of one (or every) deployed component with an https:// URL output.
+   * Only URLs recorded in state.json are probed (never user-supplied URLs), with redirect: "manual"
+   * and a short timeout. Never returns response bodies or headers.
+   */
+  async function probeHealth(body: Record<string, unknown>): Promise<DashboardResponse> {
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const wanted = body.component === undefined ? Object.keys(stack.components) : [str(body.component, "component", 40)];
+    for (const c of wanted) {
+      if (!(c in stack.components)) throw new HttpError(400, `No component "${c}" in stack.yaml.`);
+    }
+    const doFetch = deps.fetch ?? globalThis.fetch;
+    await Promise.all(
+      wanted.map(async (name) => {
+        const record = state.resources[name];
+        const url = record?.outputs.domainUrl ?? record?.outputs.url;
+        if (!url || !/^https:\/\//i.test(url)) return;
+        const t0 = now().getTime();
+        try {
+          const r = await doFetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+          const latencyMs = Math.max(0, now().getTime() - t0);
+          probes.set(name, {
+            checkedAt: now().toISOString(),
+            ok: r.status < 500,
+            status: r.status,
+            latencyMs,
+            error: r.status >= 500 ? `HTTP ${r.status}` : null,
+          });
+        } catch (e) {
+          const latencyMs = Math.max(0, now().getTime() - t0);
+          probes.set(name, {
+            checkedAt: now().toISOString(),
+            ok: false,
+            status: null,
+            latencyMs,
+            error: scrubSecrets(e instanceof Error ? e.message : String(e)),
+          });
+        }
+      }),
+    );
+    return json(200, await healthView(false));
+  }
+
+  /** Dry-run relocation plan(s) for one deployed component. Pure: no changes. */
+  function relocateView(comp: string | null, to: string | null) {
+    if (!comp) throw new HttpError(400, "Query parameter `component` is required.");
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const spec = stack.components[comp];
+    if (!spec) throw new HttpError(404, `No component "${comp}" in stack.yaml.`);
+    const record = state.resources[comp];
+    if (!record) throw new HttpError(400, `"${comp}" is not deployed yet.`);
+    const registered = new Set(Object.keys(state.accounts));
+    const planTo = (target: string) =>
+      planRelocation({
+        stack,
+        component: comp,
+        to: target,
+        adapters: deps.adapters,
+        registered,
+        resources: state.resources,
+        snapshots: usage?.snapshots ?? {},
+        history: state.history,
+        inProgress: Object.keys(state.relocations),
+        now: now(),
+      });
+    const inProgress = state.relocations[comp]
+      ? { from: state.relocations[comp]!.from, to: state.relocations[comp]!.to, stage: state.relocations[comp]!.stage, startedAt: state.relocations[comp]!.startedAt }
+      : null;
+    if (to) {
+      return { component: comp, current: record.provider, inProgress, plan: planTo(to) };
+    }
+    const candidates = deps.adapters
+      .filter((a) => a.meta.id !== record.provider && a.meta.layers.includes(spec.layer))
+      .map((a) => ({ provider: a.meta.id, displayName: a.meta.displayName, plan: planTo(a.meta.id) }));
+    return { component: comp, current: record.provider, inProgress, targets: candidates };
+  }
+
   // ---------- writing ----------
 
   function assertIdle() {
@@ -549,6 +871,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     for (const op of body.changes) next = editStackYaml(next.text, toChanges(next.stack, op), { wiring: false });
     deployOrder(next.stack);
     writeFileSync(file, next.text);
+    checks = null;
     const removed = body.changes.filter((op) => op?.op === "remove").map((op) => String(op.component));
     const state = loadState(deps.cwd);
     const stillDeployed = removed.filter((c) => state.resources[c]);
@@ -573,37 +896,158 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     }
     await storeUserSecret(deps.store, deps.cwd, stack.project, name, value);
     if (next !== null) writeFileSync(file, next);
+    checks = null;
     return json(200, { ...view(), saved: name });
   }
 
-  async function startDeploy(body: Record<string, unknown>): Promise<DashboardResponse> {
-    if (body.confirm !== "deploy") throw new HttpError(400, 'Confirm in the page first (send {"confirm":"deploy"}).');
-    if (run.running) throw new HttpError(409, "A deploy is already running.");
-    readStack();
-    Object.assign(run, { running: true, startedAt: now().toISOString(), finishedAt: null, exitCode: null, lines: [] });
-    emit({ type: "reset" });
-    const push = (s: string) => {
+  function startTask(
+    action: string,
+    header: string,
+    component: string | null,
+    work: (log: (s: string) => void, error: (s: string) => void) => Promise<number>,
+  ): DashboardResponse {
+    if (run.running) throw new HttpError(409, "An operation is already running.");
+    Object.assign(run, { running: true, action, startedAt: now().toISOString(), finishedAt: null, exitCode: null, lines: [] });
+    emit({ type: "reset", action });
+    const errs: string[] = [];
+    const push = (s: string, isErr = false) => {
       for (const line of String(s).split("\n")) {
         const clean = scrubSecrets(line);
         run.lines.push(clean);
         if (run.lines.length > MAX_LOG_LINES) run.lines.shift();
+        if (isErr && clean.trim()) errs.push(clean.trim());
         emit({ type: "line", line: clean });
       }
     };
-    push(`$ freeweave up -f ${shownFile} --yes   (from the dashboard)`);
-    const up = deps.up ?? upCommand;
+    push(header);
     running = (async () => {
       let code = 1;
       try {
-        code = await up(["--yes", "-f", file], { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log: push, error: push });
+        code = await work(
+          (s) => push(s, false),
+          (s) => push(s, true),
+        );
       } catch (e) {
-        push(`✗ ${e instanceof Error ? e.message : String(e)}`);
+        const msg = `✗ ${e instanceof Error ? e.message : String(e)}`;
+        push(msg, true);
       }
+      if (component) {
+        if (code === 0) {
+          recentErrors.delete(component);
+          probes.delete(component);
+        } else {
+          const tail = errs.length ? errs.slice(-3) : run.lines.filter((l) => l.startsWith("✗")).slice(-3);
+          recentErrors.set(component, tail.length ? tail : [`${action} exited with code ${code}`]);
+        }
+      }
+      // Invalidate caches so the next read reflects the deployed/relocated/deleted state.
+      existence = null;
+      checks = null;
       Object.assign(run, { running: false, finishedAt: now().toISOString(), exitCode: code });
-      emit({ type: "done", exitCode: code });
+      emit({ type: "done", exitCode: code, action });
       running = null;
     })();
-    return json(202, { started: true, startedAt: run.startedAt });
+    return json(202, { started: true, action, startedAt: run.startedAt });
+  }
+
+  async function startDeploy(body: Record<string, unknown>): Promise<DashboardResponse> {
+    if (body.confirm !== "deploy") throw new HttpError(400, 'Confirm in the page first (send {"confirm":"deploy"}).');
+    const { stack } = readStack();
+    const target = body.component === undefined ? null : str(body.component, "component", 40);
+    if (target && !stack.components[target]) throw new HttpError(400, `No component "${target}" in stack.yaml.`);
+    const force = body.force === true;
+    const argv = ["--yes", ...(force ? ["--force"] : []), ...(target ? ["--only", target] : []), "-f", file];
+    const label = target ? (force ? `redeploy ${target}` : `deploy ${target}`) : "deploy";
+    const cmdLine = `$ freeweave up -f ${shownFile}${target ? ` --only ${target}` : ""}${force ? " --force" : ""} --yes   (from the dashboard)`;
+    const up = deps.up ?? upCommand;
+    return startTask(label, cmdLine, target, (log, error) =>
+      up(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+    );
+  }
+
+  async function startRelocate(body: Record<string, unknown>): Promise<DashboardResponse> {
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const comp = str(body.component, "component", 40);
+    if (!stack.components[comp]) throw new HttpError(400, `No component "${comp}" in stack.yaml.`);
+    const action = str(body.action, "action", 20);
+    const noFreeze = body.noFreeze === true;
+    const reloc = deps.relocate ?? relocateCommand;
+
+    if (action === "apply") {
+      const to = str(body.to, "to", 40);
+      const rp = planRelocation({
+        stack,
+        component: comp,
+        to,
+        adapters: deps.adapters,
+        registered: new Set(Object.keys(state.accounts)),
+        resources: state.resources,
+        snapshots: usage?.snapshots ?? {},
+        history: state.history,
+        inProgress: Object.keys(state.relocations),
+        now: now(),
+      });
+      if (!rp.ok) throw new HttpError(400, `Cannot relocate ${comp} to ${to}: ${rp.blockers.map((b) => b.reason).join("; ")}`);
+      if (rp.approval === "type-name") {
+        if (body.confirm !== comp) throw new HttpError(400, `Type "${comp}" to confirm copying its data to ${to}.`);
+      } else if (body.confirm !== "relocate") {
+        throw new HttpError(400, 'Confirm in the page first (send {"confirm":"relocate"}).');
+      }
+      const argv = [comp, "--to", to, "--apply", "--yes", ...(noFreeze ? ["--no-freeze"] : []), "-f", file];
+      const cmdLine = `$ freeweave relocate ${comp} --to ${to} --apply --yes${noFreeze ? " --no-freeze" : ""} -f ${shownFile}   (from the dashboard)`;
+      return startTask(`relocate ${comp} → ${to}`, cmdLine, comp, (log, error) =>
+        reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+      );
+    }
+
+    const saved = state.relocations[comp];
+    if (!saved) throw new HttpError(400, `No relocation of "${comp}" is under way.`);
+    if (action === "resume") {
+      if (body.confirm !== "resume") throw new HttpError(400, 'Confirm first (send {"confirm":"resume"}).');
+      const argv = [comp, "--resume", ...(noFreeze ? ["--no-freeze"] : []), "-f", file];
+      return startTask(`resume relocate ${comp}`, `$ freeweave relocate ${comp} --resume -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+        reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+      );
+    }
+    if (action === "finish") {
+      const need = STATEFUL.has(saved.layer) ? comp : "finish";
+      if (body.confirm !== need) throw new HttpError(400, STATEFUL.has(saved.layer) ? `Type "${comp}" to delete the original on ${saved.from}.` : 'Confirm first (send {"confirm":"finish"}).');
+      const argv = [comp, "--finish", "--yes", "-f", file];
+      return startTask(`finish relocate ${comp}`, `$ freeweave relocate ${comp} --finish --yes -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+        reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+      );
+    }
+    if (action === "rollback") {
+      if (body.confirm !== "rollback") throw new HttpError(400, 'Confirm first (send {"confirm":"rollback"}).');
+      const argv = [comp, "--rollback", "--yes", "-f", file];
+      return startTask(`rollback relocate ${comp}`, `$ freeweave relocate ${comp} --rollback --yes -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+        reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+      );
+    }
+    throw new HttpError(400, `Unknown relocate action "${action}".`);
+  }
+
+  async function startDestroy(body: Record<string, unknown>): Promise<DashboardResponse> {
+    const { stack } = readStack();
+    const state = loadState(deps.cwd);
+    const comp = str(body.component, "component", 40);
+    const { targets } = planDestroy(stack, state.resources, { only: [comp] });
+    const target = targets[0];
+    if (!target) throw new HttpError(400, `"${comp}" is not deployed.`);
+    if (target.stateful) {
+      if (body.confirm !== stack.project) {
+        throw new HttpError(400, `Deleting data requires the project name typed ("${stack.project}").`);
+      }
+    } else if (body.confirm !== "delete") {
+      throw new HttpError(400, 'Confirm in the page first (send {"confirm":"delete"}).');
+    }
+    const argv = [comp, "--yes", ...(target.stateful ? ["--delete-data"] : []), "-f", file];
+    const cmdLine = `$ freeweave down ${comp} --yes${target.stateful ? " --delete-data" : ""} -f ${shownFile}   (from the dashboard)`;
+    const down = deps.down ?? downCommand;
+    return startTask(`delete ${comp}`, cmdLine, comp, (log, error) =>
+      down(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
+    );
   }
 
   return dashboard;
@@ -706,6 +1150,51 @@ export function toChanges(stack: Stack, op: Op): StackChange[] {
       const list = spec.consumes.filter((q) => q !== queue);
       if (op.add === true) list.push(queue);
       return [{ path: c(name, "consumes"), value: list.length ? list : undefined }];
+    }
+    case "schedule": {
+      const [name, spec] = component(stack, op);
+      if (spec.layer !== "backend") throw new HttpError(400, "Only a backend can have scheduled calls.");
+      const existing = spec.schedules.map((s) => ({
+        cron: s.cron,
+        path: s.path,
+        ...(s.method !== "POST" ? { method: s.method } : {}),
+        ...(s.timeZone !== "Etc/UTC" ? { timeZone: s.timeZone } : {}),
+        ...(Object.keys(s.headers).length ? { headers: s.headers } : {}),
+        ...(s.expectedSeconds !== undefined ? { expectedSeconds: s.expectedSeconds } : {}),
+      }));
+      if (op.action === "add") {
+        const entry: Record<string, unknown> = {
+          cron: str(op.cron, "cron", 100).trim(),
+          path: str(op.path, "path", 500).trim(),
+        };
+        if (op.method !== undefined && op.method !== null && op.method !== "") entry.method = str(op.method, "method", 10).trim().toUpperCase();
+        if (op.timeZone !== undefined && op.timeZone !== null && String(op.timeZone).trim() !== "") entry.timeZone = str(op.timeZone, "timeZone", 100).trim();
+        if (op.expectedSeconds !== undefined && op.expectedSeconds !== null && op.expectedSeconds !== "") {
+          if (typeof op.expectedSeconds !== "number" || !Number.isFinite(op.expectedSeconds)) throw new HttpError(400, "expectedSeconds must be a number.");
+          entry.expectedSeconds = op.expectedSeconds;
+        }
+        if (op.headers !== undefined && op.headers !== null) {
+          if (typeof op.headers !== "object" || Array.isArray(op.headers)) throw new HttpError(400, "headers must be an object.");
+          const hdrs: Record<string, string> = {};
+          for (const [hk, hv] of Object.entries(op.headers as Record<string, unknown>)) {
+            const k = str(hk, "header name", 200).trim();
+            if (!k) continue;
+            if (!/^[A-Za-z0-9-]+$/.test(k)) throw new HttpError(400, `Invalid header name "${k}": use letters, digits and hyphens.`);
+            hdrs[k] = str(hv, k, 1000);
+          }
+          if (Object.keys(hdrs).length) entry.headers = hdrs;
+        }
+        return [{ path: c(name, "schedules"), value: [...existing, entry] }];
+      }
+      if (op.action === "remove") {
+        const idx = op.index;
+        if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0 || idx >= existing.length) {
+          throw new HttpError(400, "Invalid schedule index.");
+        }
+        const next = existing.filter((_, i) => i !== idx);
+        return [{ path: c(name, "schedules"), value: next.length ? next : undefined }];
+      }
+      throw new HttpError(400, `Unknown schedule action "${String(op.action)}".`);
     }
     case "top": {
       const field = op.field;

@@ -24,7 +24,8 @@ const FIELDS: Record<Layer, FieldDef[]> = {
     { name: "domain", kind: "string", help: "Custom domain, e.g. app.example.com: up attaches it and prints the DNS records to add" },
   ],
   backend: [
-    { name: "runtime", kind: "choice", help: "node-edge (a Worker), node, python, or docker (built from repo)" },
+    { name: "runtime", kind: "choice", help: "node-edge (a Worker), node, python, or docker (built from repo/path, or a prebuilt image)" },
+    { name: "image", kind: "string", help: "Prebuilt Docker image (e.g. nginx:latest, ghcr.io/org/app:1.0) with runtime: docker" },
     { name: "main", kind: "string", help: "Entry file, relative to stack.yaml (TS/JS, or .py for python)" },
     { name: "path", kind: "string", help: "Folder to build from (inside repo for docker, node or python on Render)" },
     { name: "repo", kind: "string", help: "https Git URL the provider builds from (docker, or node/python on Render)" },
@@ -122,4 +123,76 @@ export function knownOutputs(layer: Layer, provider: string | null, deployed: Re
   }
   for (const name of Object.keys(deployed)) if (!out.has(name)) out.set(name, false);
   return [...out].map(([name, secret]) => ({ name, secret }));
+}
+
+/**
+ * Link to this deployed resource in its provider's web console, or null when none is known.
+ * Uses only public identifiers (accountId, resourceId, public outputs) and always returns https:// or null.
+ */
+export function consoleUrl(
+  provider: string,
+  layer: Layer,
+  resourceId: string,
+  outputs: Readonly<Record<string, string>> = {},
+  accountId?: string,
+): string | null {
+  const enc = encodeURIComponent;
+  let url: string | null = null;
+  switch (provider) {
+    case "cloudflare": {
+      const base = accountId ? `https://dash.cloudflare.com/${enc(accountId)}` : "https://dash.cloudflare.com";
+      if (!accountId) url = base;
+      else if (layer === "frontend" || layer === "backend") url = `${base}/workers/services/view/${enc(resourceId)}/production`;
+      else if (layer === "database") url = `${base}/workers/d1/databases/${enc(resourceId)}`;
+      else if (layer === "storage") url = `${base}/r2/default/buckets/${enc(resourceId)}`;
+      else if (layer === "queue") url = `${base}/workers/queues/queues/${enc(resourceId)}`;
+      else url = base;
+      break;
+    }
+    case "cloudrun": {
+      const m = /^projects\/([^/]+)\/locations\/([^/]+)\/services\/([^/]+)$/.exec(resourceId);
+      url = m
+        ? `https://console.cloud.google.com/run/detail/${enc(m[2]!)}/${enc(m[3]!)}/metrics?project=${enc(m[1]!)}`
+        : "https://console.cloud.google.com/run";
+      break;
+    }
+    case "render":
+      url = `https://dashboard.render.com/web/${enc(resourceId)}`;
+      break;
+    case "vercel":
+      url = "https://vercel.com/dashboard";
+      break;
+    case "netlify":
+      url = outputs.site ? `https://app.netlify.com/sites/${enc(outputs.site)}` : "https://app.netlify.com";
+      break;
+    case "supabase":
+      url = `https://supabase.com/dashboard/project/${enc(outputs.ref ?? resourceId)}`;
+      break;
+    case "neon":
+      url = `https://console.neon.tech/app/projects/${enc(outputs.projectId ?? resourceId)}`;
+      break;
+    case "turso":
+      url = "https://app.turso.tech";
+      break;
+    case "atlas": {
+      const projectId = outputs.projectId ?? resourceId.split("/")[0];
+      url = projectId ? `https://cloud.mongodb.com/v2/${enc(projectId)}#/clusters` : "https://cloud.mongodb.com";
+      break;
+    }
+    case "tidb":
+      url = "https://tidbcloud.com/console/clusters";
+      break;
+    case "upstash":
+      url = layer === "queue" ? "https://console.upstash.com/qstash" : `https://console.upstash.com/redis/${enc(resourceId)}`;
+      break;
+    case "b2":
+      url = "https://secure.backblaze.com/b2_buckets.htm";
+      break;
+    case "grafana":
+      url = outputs.grafanaUrl && /^https:\/\//i.test(outputs.grafanaUrl) ? outputs.grafanaUrl : "https://grafana.com/profile/org";
+      break;
+    default:
+      url = null;
+  }
+  return url && /^https:\/\//i.test(url) ? url : null;
 }

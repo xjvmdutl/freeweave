@@ -161,8 +161,12 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
       if (spec.runtime !== "docker" && spec.runtime !== "node" && spec.runtime !== "python") {
         throw new Error(`Render deploys runtime: docker, node or python backends; ${input.component} is ${spec.runtime}.`);
       }
-      if (!spec.repo) {
-        throw new Error(`Set components.${input.component}.repo to the Git repository Render should build (e.g. https://github.com/you/app).`);
+      const prebuilt = spec.runtime === "docker" ? spec.image : undefined;
+      if (!spec.repo && !prebuilt) {
+        throw new Error(
+          `Set components.${input.component}.repo to the Git repository Render should build (e.g. https://github.com/you/app)` +
+            (spec.runtime === "docker" ? `, or components.${input.component}.image to a prebuilt Docker image (e.g. nginx:latest).` : "."),
+        );
       }
       const client = api(cred);
       const ownerId = await ownerOf(cred);
@@ -174,41 +178,59 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
       if (service) {
         if (node) await client.patch(`/services/${service.id}`, { serviceDetails: { envSpecificDetails: node } });
         await client.put(`/services/${service.id}/env-vars`, envVars);
-        await client.post(`/services/${service.id}/deploys`, {});
-        input.log(`Render service ${service.id} redeploying`);
+        await client.post(`/services/${service.id}/deploys`, prebuilt ? { imageUrl: prebuilt } : {});
+        input.log(`Render service ${service.id} redeploying${prebuilt ? ` ${prebuilt}` : ""}`);
       } else {
         const rootDir = (spec.path ?? "").replace(/^\.\/?/, "").replace(/\/$/, "");
         try {
-          const { data } = await client.post<{ service: Service; deployId?: string }>("/services", {
-            type: "web_service",
-            name: input.resourceName,
-            ownerId,
-            repo: spec.repo,
-            ...(spec.branch ? { branch: spec.branch } : {}),
-            ...(rootDir ? { rootDir } : {}),
-            autoDeployTrigger: "off",
-            envVars,
-            serviceDetails: {
-              runtime: node ? spec.runtime : "docker",
-              plan: "free",
-              region: renderRegion(input.regionHint),
-              numInstances: 1,
-              envSpecificDetails: node ?? { dockerfilePath: spec.dockerfile ?? "./Dockerfile", dockerContext: "." },
-            },
-          });
+          const payload = prebuilt
+            ? {
+                type: "web_service",
+                name: input.resourceName,
+                ownerId,
+                image: { ownerId, imagePath: prebuilt },
+                autoDeployTrigger: "off",
+                envVars,
+                serviceDetails: {
+                  runtime: "image",
+                  plan: "free",
+                  region: renderRegion(input.regionHint),
+                  numInstances: 1,
+                },
+              }
+            : {
+                type: "web_service",
+                name: input.resourceName,
+                ownerId,
+                repo: spec.repo,
+                ...(spec.branch ? { branch: spec.branch } : {}),
+                ...(rootDir ? { rootDir } : {}),
+                autoDeployTrigger: "off",
+                envVars,
+                serviceDetails: {
+                  runtime: node ? spec.runtime : "docker",
+                  plan: "free",
+                  region: renderRegion(input.regionHint),
+                  numInstances: 1,
+                  envSpecificDetails: node ?? { dockerfilePath: spec.dockerfile ?? "./Dockerfile", dockerContext: "." },
+                },
+              };
+          const { data } = await client.post<{ service: Service; deployId?: string }>("/services", payload);
           service = data.service;
         } catch (e) {
           if (e instanceof ProviderApiError && e.status === 402) {
             throw new Error(`${e.message}. Render asked for payment details; FreeWeave only creates free services, so nothing was created.`);
           }
-          if (e instanceof ProviderApiError && e.status >= 400 && e.status < 500 && /repo|git|github|access/i.test(e.detail)) {
+          if (!prebuilt && e instanceof ProviderApiError && e.status >= 400 && e.status < 500 && /repo|git|github|access/i.test(e.detail)) {
             throw new Error(
               `${e.message}. Render can only build repositories it can read: add GitHub under Account Settings → Git Deployment Credentials in the Render dashboard (needed even if you signed up with GitHub's app installed), and give the Render GitHub app access to ${spec.repo}.`,
             );
           }
           throw e;
         }
-        input.log(`Render service ${service.id} created in ${service.serviceDetails?.region ?? renderRegion(input.regionHint)} (free plan); building ${spec.repo}`);
+        input.log(
+          `Render service ${service.id} created in ${service.serviceDetails?.region ?? renderRegion(input.regionHint)} (free plan); ${prebuilt ? `pulling ${prebuilt}` : `building ${spec.repo}`}`,
+        );
         if (node) input.log(`build: ${node.buildCommand} · start: ${node.startCommand} (the app must listen on ${spec.runtime === "python" ? "0.0.0.0:$PORT" : "process.env.PORT"})`);
         if (spec.runtime === "python") input.log("Python version: Render's default for new services, or .python-version at the repo root");
       }

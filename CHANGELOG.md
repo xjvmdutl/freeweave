@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.0
+
+- Dashboard, the rest of #128 (part 3). Every block can now be operated from the dashboard:
+  - **Prebuilt image**: a backend can set `image:` (e.g. `ghcr.io/org/app:1.0`, needs `runtime: docker`). Cloud Run
+    deploys it as is, with no Cloud Build or Artifact Registry; Render creates an image-backed web service. The image
+    must listen on `PORT` (8080 on Cloud Run), so plain `nginx` (port 80) won't do: use e.g.
+    `nginxinc/nginx-unprivileged`.
+  - **Scheduled calls**: the Add tab has a cron preset and a backend's panel lists, adds and removes its `schedules`.
+    A header that looks like a secret is stored as `${env.NAME}`; those names show up in the secrets list and the
+    Checks to-do, and a literal secret in a schedule header is warned about like any other.
+  - **Health**: a Health tab and a card per block: does the resource still exist at its provider, the expected cold
+    start, the last mesh and action errors, a link to the provider's console. An HTTP probe of the block's recorded
+    `https://` URL runs only when you ask (no redirects followed, time-limited).
+  - **Header chips** for spend guards and the month-end projection; the Usage tab's limit warnings get a **Fix**
+    button (move the service, or redeploy Cloud Run to clean old images).
+  - **Redeploy, relocate, delete** per block, with the live log. Relocate shows the dry-run plan per candidate
+    provider, then apply / resume / finish / rollback; moving a database's data needs its name typed. Delete runs
+    `down` for that block (data blocks need the project name typed) and can also remove orphans no longer in
+    `stack.yaml`.
+- `up --only <component>` deploys just that component, keeping what's already deployed for its dependencies (with
+  `--force`, redeploys it). It exits 1 when the component is skipped because a dependency isn't deployed yet.
+- Saving a secret or editing the stack refreshes the Checks tab at once instead of after the 3-minute cache.
+
 ## 0.8.0
 
 - Dashboard: a **Checks** tab (#128, part 2). It reads, from the providers, each placed provider's spend guard, the

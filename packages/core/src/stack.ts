@@ -64,6 +64,16 @@ const componentSchema = z.discriminatedUnion("layer", [
     branch: z.string().optional(),
     dockerfile: z.string().optional(),
     /**
+     * Prebuilt container image (e.g. nginx:latest, ghcr.io/org/app:1.0) with `runtime: docker`.
+     * Deployed directly by providers that run container images (Cloud Run, Render) without building a Dockerfile.
+     */
+    image: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/, "a container image reference such as nginx:latest or ghcr.io/org/app:1.0")
+      .refine((v) => !v.includes("..") && !v.includes("//"), "a container image reference without .. or //")
+      .optional(),
+    /**
      * runtime: node or python on a provider that builds from `repo` (Render): the build and start
      * commands, run in `path`. Omitted, they come from package.json (`build` and `start` scripts) and the
      * lockfile, or for Python from requirements.txt / pyproject.toml and the framework (FastAPI, Flask, Django).
@@ -180,6 +190,9 @@ export const stackSchema = z.object({
     .superRefine((components, ctx) => {
       const seen = new Map<string, string>();
       for (const [name, spec] of Object.entries(components)) {
+        if (spec.layer === "backend" && spec.image && spec.runtime !== "docker") {
+          ctx.addIssue({ code: "custom", path: [name, "image"], message: "image requires runtime: docker" });
+        }
         const domain = "domain" in spec ? spec.domain : undefined;
         if (!domain) continue;
         const other = seen.get(domain);

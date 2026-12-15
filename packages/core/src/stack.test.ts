@@ -45,4 +45,20 @@ describe("parseStack", () => {
       errors("project: a\nusage: personal\ncomponents: {web: {layer: frontend, domain: a.example.com}, api: {layer: backend, domain: A.example.com}}"),
     ).toContain("components.api.domain: a.example.com is already the domain of web");
   });
+
+  it("accepts a prebuilt Docker image on a docker backend and rejects invalid references or other runtimes", () => {
+    const stack = parseStack(
+      "project: a\nusage: personal\ncomponents: {web: {layer: backend, runtime: docker, image: ghcr.io/org/app:1.2.3}}",
+    );
+    expect(stack.components.web).toMatchObject({ runtime: "docker", image: "ghcr.io/org/app:1.2.3" });
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: backend, runtime: node, image: nginx:latest}}")).toContain(
+      "components.web.image: image requires runtime: docker",
+    );
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: backend, runtime: docker, image: 'nginx latest'}}")).toContain(
+      "components.web.image",
+    );
+    expect(errors("project: a\nusage: personal\ncomponents: {web: {layer: backend, runtime: docker, image: 'foo/../bar'}}")).toContain(
+      "components.web.image",
+    );
+  });
 });

@@ -593,42 +593,52 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
       const key = parseKey(cred.token);
       const region = cloudRunRegion(input.regionHint);
       const calls = input.schedules ?? [];
-      if (spec.repo) input.log(`building the local ${spec.path ?? "."}, not ${spec.repo}: Cloud Run builds from the files next to stack.yaml`);
+      if (!spec.image && spec.repo) input.log(`building the local ${spec.path ?? "."}, not ${spec.repo}: Cloud Run builds from the files next to stack.yaml`);
 
       await enableApis(key);
       const ownJobs = await checkSchedules(key, region, input, calls);
-      await ensureRepository(key, region);
-      const bucket = await ensureBucket(key, region);
       const runtimeAccount = await ensureRuntimeAccount(key);
 
-      // Build context: `path` (relative to stack.yaml) as the Docker context, `dockerfile` relative to it.
-      const dir = (spec.path ?? "").replace(/^\.\/?/, "").replace(/\/$/, "");
-      const files = await buildContext(input, dir);
-      const dockerfile = (spec.dockerfile ?? "Dockerfile").replace(/^\.\//, "");
-      if (!files.some((f) => f.path === dockerfile)) {
-        throw new Error(`No ${dir ? `${dir}/` : ""}${dockerfile} to build ${input.component} from (a .dockerignore must not exclude it).`);
-      }
-      const archive = tarGz(files);
-      const stamp = now().toISOString().replace(/\D/g, "").slice(0, 14);
-      const object = `source/${input.resourceName}-${stamp}.tar.gz`;
-      await g.upload(key, `${UPLOAD}/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(object)}`, archive, "application/gzip");
-      input.log(`uploaded ${files.length} files (${(archive.length / 1024 / 1024).toFixed(1)} MB) for Cloud Build`);
+      let containerImage: string;
+      let builtDigest: string | null = null;
+      if (spec.image) {
+        containerImage = spec.image;
+        input.log(`deploying prebuilt image ${spec.image}`);
+      } else {
+        await ensureRepository(key, region);
+        const bucket = await ensureBucket(key, region);
 
-      const image = `${region}-docker.pkg.dev/${key.project_id}/${REPO}/${input.resourceName}:${stamp}`;
-      let digest: string;
-      try {
-        digest = await runBuild(key, input, bucket, object, image, dockerfile);
-      } finally {
-        await g.del(key, `${STORAGE}/b/${bucket}/o/${encodeURIComponent(object)}`).catch(() => undefined);
-      }
+        // Build context: `path` (relative to stack.yaml) as the Docker context, `dockerfile` relative to it.
+        const dir = (spec.path ?? "").replace(/^\.\/?/, "").replace(/\/$/, "");
+        const files = await buildContext(input, dir);
+        const dockerfile = (spec.dockerfile ?? "Dockerfile").replace(/^\.\//, "");
+        if (!files.some((f) => f.path === dockerfile)) {
+          throw new Error(`No ${dir ? `${dir}/` : ""}${dockerfile} to build ${input.component} from (a .dockerignore must not exclude it).`);
+        }
+        const archive = tarGz(files);
+        const stamp = now().toISOString().replace(/\D/g, "").slice(0, 14);
+        const object = `source/${input.resourceName}-${stamp}.tar.gz`;
+        await g.upload(key, `${UPLOAD}/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(object)}`, archive, "application/gzip");
+        input.log(`uploaded ${files.length} files (${(archive.length / 1024 / 1024).toFixed(1)} MB) for Cloud Build`);
 
-      const size = await imageSize(key, region, input.resourceName, digest);
-      if (size !== undefined && size > MAX_IMAGE_BYTES) {
-        // Only the new image: the one the service runs now stays.
-        await g.del(key, `${packageUrl(key, region, input.resourceName)}/versions/${encodeURIComponent(digest)}?force=true`).catch(() => undefined);
-        throw new Error(
-          `The image is ${Math.round(size / 1024 ** 2)} MB; Artifact Registry stores 0.5 GiB for free, so it was deleted and nothing was deployed. Use a smaller base image (a JRE, not a JDK; distroless or alpine) and a multi-stage build.`,
-        );
+        const image = `${region}-docker.pkg.dev/${key.project_id}/${REPO}/${input.resourceName}:${stamp}`;
+        let digest: string;
+        try {
+          digest = await runBuild(key, input, bucket, object, image, dockerfile);
+        } finally {
+          await g.del(key, `${STORAGE}/b/${bucket}/o/${encodeURIComponent(object)}`).catch(() => undefined);
+        }
+
+        const size = await imageSize(key, region, input.resourceName, digest);
+        if (size !== undefined && size > MAX_IMAGE_BYTES) {
+          // Only the new image: the one the service runs now stays.
+          await g.del(key, `${packageUrl(key, region, input.resourceName)}/versions/${encodeURIComponent(digest)}?force=true`).catch(() => undefined);
+          throw new Error(
+            `The image is ${Math.round(size / 1024 ** 2)} MB; Artifact Registry stores 0.5 GiB for free, so it was deleted and nothing was deployed. Use a smaller base image (a JRE, not a JDK; distroless or alpine) and a multi-stage build.`,
+          );
+        }
+        builtDigest = digest;
+        containerImage = `${image.slice(0, image.lastIndexOf(":"))}@${digest}`;
       }
 
       const parent = `projects/${key.project_id}/locations/${region}`;
@@ -647,7 +657,7 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
           maxInstanceRequestConcurrency: 80,
           containers: [
             {
-              image: `${image.slice(0, image.lastIndexOf(":"))}@${digest}`,
+              image: containerImage,
               env,
               ports: [{ containerPort: 8080 }],
               // cpuIdle: CPU only during requests (request-based billing). No startup boost: it would bill extra vCPU.
@@ -681,12 +691,12 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
       const url = service.uri ?? service.urls?.[0];
       if (!url) throw new Error(`Cloud Run service ${input.resourceName} is ready but has no URL.`);
 
-      await deleteOldImages(key, region, input.resourceName, digest, input);
+      if (builtDigest) await deleteOldImages(key, region, input.resourceName, builtDigest, input);
       await syncSchedules(key, region, input, url, calls, ownJobs);
 
       return {
         resourceId: serviceName,
-        outputs: { url, service: input.resourceName, region, image: `${image.slice(0, image.lastIndexOf(":"))}@${digest}` },
+        outputs: { url, service: input.resourceName, region, image: containerImage },
         secrets: {},
       };
     },
