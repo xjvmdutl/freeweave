@@ -460,7 +460,9 @@ describe("dashboard API", () => {
 
       // Invalid cron, invalid header names, and component refs in schedule headers are refused.
       expect((await edit([{ op: "schedule", component: "api", action: "add", cron: "bad", path: "/tick" }])).status).toBe(400);
-      expect((await edit([{ op: "schedule", component: "api", action: "add", cron: "* * * * *", path: "/tick", headers: { __proto__: "x", "Bad Header": "y" } }])).status).toBe(400);
+      for (const headers of [JSON.parse('{"__proto__":"x"}'), { "Bad Header": "y" }]) {
+        expect((await edit([{ op: "schedule", component: "api", action: "add", cron: "* * * * *", path: "/tick", headers }])).status).toBe(400);
+      }
       expect(
         (await edit([{ op: "schedule", component: "api", action: "add", cron: "* * * * *", path: "/tick", headers: { X: "${db.url}" } }])).status,
       ).toBe(400);
