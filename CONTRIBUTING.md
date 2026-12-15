@@ -55,6 +55,23 @@ whose default export is the adapter. Users install it into their project and the
 1. Bump `version` in `packages/core/package.json` and `packages/cli/package.json` (they stay equal) and add a
    `## x.y.z` section to `CHANGELOG.md`.
 2. Merge to `main`, then tag: `git tag vx.y.z && git push origin vx.y.z`.
-3. The Release workflow tests, publishes `@freeweave/core` and then `freeweave` to npm (with provenance) and
-   creates the GitHub Release from the changelog section. It uses npm trusted publishing: each package's
-   settings on npmjs.com trust `xjvmdutl/freeweave` `release.yml`, so no npm token is stored in the repository.
+3. The Release workflow tests, publishes `@freeweave/core`, `freeweave` and `@freeweave/mesh` to npm (with
+   provenance; mesh only when its own version isn't on npm yet) and creates the GitHub Release from the
+   changelog section. A package that fails to publish doesn't stop the others or the GitHub Release; the last
+   step checks every version is on the registry and fails the job, with a table in the run summary, if one is
+   missing. Fix the cause and re-run the failed job: published versions and an existing release are skipped.
+
+Publishing uses npm trusted publishing, so no npm token is stored in the repository. **Every published package**
+(`@freeweave/core`, `freeweave`, `@freeweave/mesh`, and any new one) needs a Trusted Publisher on npmjs.com
+(package → Settings → Trusted Publisher):
+
+| Field | Value |
+| --- | --- |
+| Publisher | GitHub Actions |
+| Organization or user / Repository | `xjvmdutl` / `freeweave` |
+| Workflow filename | `release.yml` (the file name, not the path) |
+| Environment name | empty |
+| Allowed actions | **Allow `npm publish`** checked (off by default; without it only `npm stage publish` works) |
+
+Without it the publish fails with `ENEEDAUTH`. A new connection shows *Pending validation* until its first
+publish. Saving it asks for your npm two-factor authentication.

@@ -40,37 +40,13 @@ jobs:
             fi
           done
 
-      # Core first: community adapters import its types. Each step skips a version
-      # that is already on npm, so a failed release can be re-run from the start.
-      - name: Publish @freeweave/core to npm
-        working-directory: packages/core
-        run: |
-          if npm view "@freeweave/core@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
-            echo "@freeweave/core@${GITHUB_REF_NAME#v} is already published"
-          else
-            npm publish --provenance --access public
-          fi
-
-      - name: Publish freeweave to npm
-        working-directory: packages/cli
-        run: |
-          if npm view "freeweave@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
-            echo "freeweave@${GITHUB_REF_NAME#v} is already published"
-          else
-            npm publish --provenance --access public
-          fi
-
-      # @freeweave/mesh has its own version (it changes rarely and backends pin it):
-      # publish whatever version packages/mesh carries, if npm doesn't have it yet.
-      - name: Publish @freeweave/mesh to npm
-        working-directory: packages/mesh
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "@freeweave/mesh@$VERSION" version >/dev/null 2>&1; then
-            echo "@freeweave/mesh@$VERSION is already published"
-          else
-            npm publish --provenance --access public
-          fi
+      # Core first: community adapters import its types. A version already on npm is skipped, and a
+      # package that fails doesn't stop the others or the GitHub Release: the last step fails the job
+      # instead, so a failed release can be re-run from the start. @freeweave/mesh has its own version
+      # (it changes rarely and backends pin it); it is published whenever npm doesn't have it yet.
+      - name: Publish to npm
+        id: publish
+        run: scripts/release-npm.sh publish packages/core packages/cli packages/mesh
 
       - name: GitHub Release
         run: |
@@ -82,3 +58,8 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+
+      # Every package's version must be on the registry, or the job fails with a summary of what's missing.
+      - name: Check npm has every package
+        if: always() && steps.publish.conclusion == 'success'
+        run: scripts/release-npm.sh verify packages/core packages/cli packages/mesh
