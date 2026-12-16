@@ -159,7 +159,7 @@ export async function keysCommand(args: string[], deps: KeysDeps): Promise<numbe
 function printSetup(adapter: ProviderAdapter, options: SetupOptions, log: (s: string) => void): void {
   const m = adapter.meta;
   if (!adapter.setup) {
-    log(`${m.displayName}: the token it needs and its permissions are on https://freeweave.dev/adapters/${m.id}. Then: freeweave keys add ${m.id}`);
+    log(`${m.displayName}: the token it needs and its permissions are on https://xjvmdutl.github.io/freeweave/adapters/${m.id}. Then: freeweave keys add ${m.id}`);
     return;
   }
   const guide = adapter.setup(options);

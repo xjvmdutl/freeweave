@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { internalBackends, meshEdges, meshIssues, meshMaterial, parseStack, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
+import { internalBackends, meshEdges, meshIssues, meshMaterial, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
+import { loadStackOrError } from "./files.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import type { SecretStore } from "./secrets.js";
 import { loadState, saveState, type State } from "./state.js";
@@ -72,7 +71,8 @@ export async function meshCommand(args: string[], deps: MeshDeps): Promise<numbe
     return 1;
   }
   const { values } = parseArgs({ args: rest, options: { file: { type: "string", short: "f", default: "stack.yaml" } } });
-  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  if (!stack) return 1;
   if (internalBackends(stack).length === 0) {
     log("No backend has ingress: internal, so there is no mesh to check.");
     return 0;

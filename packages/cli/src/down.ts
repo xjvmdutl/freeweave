@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { parseStack, planDestroy, type ProviderAdapter } from "@freeweave/core";
+import { planDestroy, type ProviderAdapter } from "@freeweave/core";
 import { checkResources } from "./existence.js";
+import { loadStackOrError } from "./files.js";
 import { table } from "./format.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, projectMismatch, saveState } from "./state.js";
@@ -40,7 +39,8 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     },
   });
 
-  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  if (!stack) return 1;
   const state = loadState(deps.cwd);
   const mismatch = projectMismatch(state, stack.project);
   if (mismatch) {

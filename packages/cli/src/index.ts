@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { deployOrder, freeTierWarnings, parseStack, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
+import { deployOrder, freeTierWarnings, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
 import { checkResources, renderResources } from "./existence.js";
+import { loadStackOrError } from "./files.js";
 import { loadAdapters } from "./plugins.js";
 import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
@@ -80,7 +81,7 @@ Usage:
                                           Continue, undo, or complete a move (--finish deletes the original)
   freeweave mesh status [-f stack.yaml]   Probe every internal backend: is it closed, and does it accept its callers?
   freeweave doctor                        Check ToS reviews, unverified limits and spend guards
-  freeweave mcp                           Serve status, plan, up and doctor as MCP tools over stdio
+  freeweave mcp                           Serve detect, keys_setup, status, plan, up and doctor as MCP tools over stdio
   freeweave --version                     Print the version
 `;
 
@@ -214,7 +215,8 @@ async function main(argv: string[]): Promise<number> {
           verbose: { type: "boolean", short: "v" },
         },
       });
-      const stack = parseStack(readFileSync(values.file!, "utf8"));
+      const stack = loadStackOrError(cwd, values.file!, console.error);
+      if (!stack) return 1;
       const state = loadState(cwd);
       const registered = new Set([
         ...Object.keys(state.accounts),

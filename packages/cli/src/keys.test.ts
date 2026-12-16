@@ -119,7 +119,7 @@ describe("keys add", () => {
       expect(out.slice(1)).toEqual(["1. open the console", "2. copy the token"]);
       out = [];
       expect(await setup(["add", "cf", "--setup"], verifying)).toBe(0);
-      expect(out[0]).toContain("https://freeweave.dev/adapters/cf");
+      expect(out[0]).toContain("https://xjvmdutl.github.io/freeweave/adapters/cf");
     });
 
     it("points to --setup when a token can't be verified", async () => {

@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   apply,
   internalBackends,
-  parseStack,
   plan,
   previewActions,
   STATEFUL,
@@ -18,7 +16,7 @@ import { bundleWorker } from "./bundle.js";
 import { literalSecrets, resolveUserEnv } from "./userenv.js";
 import { describeMesh, loadMesh, masterKeyName, meshIssues, reportMeshIssues } from "./mesh.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
-import { listFilesUnder } from "./files.js";
+import { listFilesUnder, loadStackOrError } from "./files.js";
 import { checkResources } from "./existence.js";
 import { connectDomains } from "./domains.js";
 import { renderPlan, table } from "./format.js";
@@ -87,7 +85,8 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   }
 
   const file = resolve(deps.cwd, values.file!);
-  const stack = parseStack(readFileSync(file, "utf8"));
+  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  if (!stack) return 1;
   const only = values.only ?? [];
   for (const name of only) {
     if (!(name in stack.components)) {

@@ -22,8 +22,17 @@ describe("freeweave mcp", () => {
     const client = await connect(async () => 0);
     const { tools } = await client.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-    expect(Object.keys(byName).sort()).toEqual(["freeweave_detect", "freeweave_doctor", "freeweave_plan", "freeweave_status", "freeweave_up"]);
+    expect(Object.keys(byName).sort()).toEqual([
+      "freeweave_detect",
+      "freeweave_doctor",
+      "freeweave_keys_setup",
+      "freeweave_plan",
+      "freeweave_status",
+      "freeweave_up",
+    ]);
     expect(byName.freeweave_plan!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_keys_setup!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_keys_setup!.annotations?.openWorldHint).toBe(false);
     expect(byName.freeweave_up!.annotations?.readOnlyHint).toBe(false);
   });
 
@@ -59,6 +68,26 @@ describe("freeweave mcp", () => {
     const done = await client.callTool({ name: "freeweave_up", arguments: { confirm: true, offline: true } });
     expect(calls.at(-1)).toEqual(["up", "--offline", "--yes"]);
     expect(textOf(done)).toBe("Deployed 2 component(s).");
+  });
+
+  it("returns provider key setup steps without touching tokens", async () => {
+    const client = await connect(async (argv) => {
+      calls.push(argv);
+      if (argv[2] === "nope") {
+        console.error('Unknown provider "nope".');
+        return 1;
+      }
+      console.log("Cloud Run: setup script");
+      return 0;
+    });
+    const ok = await client.callTool({ name: "freeweave_keys_setup", arguments: { provider: "cloudrun", project: "p1", keyless: true } });
+    expect(calls.at(-1)).toEqual(["keys", "add", "cloudrun", "--setup", "--project", "p1", "--keyless"]);
+    expect(ok.isError).toBeFalsy();
+    expect(textOf(ok)).toBe("Cloud Run: setup script");
+
+    const bad = await client.callTool({ name: "freeweave_keys_setup", arguments: { provider: "nope" } });
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toMatch(/Unknown provider/);
   });
 
   it("reports a failing command as a tool error", async () => {
