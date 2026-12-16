@@ -1,0 +1,29 @@
+# FreeWeave
+
+> FreeWeave is an open-source CLI that combines free tiers across clouds into one stack, with each provider's terms enforced in code. From one `stack.yaml` it places each component (frontend, backend, database, storage, queue, observability) on a provider's free plan using live usage, deploys it, wires URLs and connection strings between components, and warns before a free-tier limit runs out.
+
+- Free and MIT-licensed; no hosted service or paid tier. Runs locally or in CI with your own provider accounts.
+- Install: `npm i -g freeweave` or `npx freeweave` (Node.js 20+).
+- Thirteen providers: Cloudflare (Workers, D1, R2, Queues), Vercel, Netlify, Render, Google Cloud Run, Neon, Supabase, TiDB Cloud, Turso, MongoDB Atlas, Upstash, Backblaze B2, Grafana Cloud.
+- Terms enforced in code, cannot be turned off: one account per provider, no automated sign-up, commercial filter (`usage: commercial`), no moving back to a provider within 30 days, no automatic moves where terms forbid working around limits.
+- No-card start: Netlify or Vercel (frontend), Render (backend), Neon, Supabase, Turso or Upstash (database), all with GitHub login.
+- Not a self-hosted PaaS (unlike Coolify or Dokploy): there is no server of your own; components run on managed free plans.
+
+## Docs
+
+- [Getting started](https://xjvmdutl.github.io/freeweave/guide/getting-started): install, write stack.yaml, register keys, deploy; no-credit-card quickstart
+- [FAQ](https://xjvmdutl.github.io/freeweave/guide/faq): is it free, which providers, provider terms, commercial use, limits
+- [Comparison](https://xjvmdutl.github.io/freeweave/guide/comparison): vs combining free tiers by hand, vs Coolify and Dokploy
+- [stack.yaml](https://xjvmdutl.github.io/freeweave/guide/stack-yaml): the configuration format
+- [Commands](https://xjvmdutl.github.io/freeweave/guide/commands): init, keys, plan, up, down, status, watch, relocate, graph, dashboard, mcp
+- [Compliance](https://xjvmdutl.github.io/freeweave/guide/compliance): how provider terms are enforced
+- [Spend guards](https://xjvmdutl.github.io/freeweave/guide/spend-guards): keeping providers that can bill at $0
+- [Private wiring (mesh)](https://xjvmdutl.github.io/freeweave/guide/mesh): `ingress: internal`, signed calls between clouds
+- [Claude Code (MCP)](https://xjvmdutl.github.io/freeweave/guide/mcp): MCP server for AI coding agents
+- [Adapters](https://xjvmdutl.github.io/freeweave/adapters/): per-provider limits, terms facts and token setup
+
+## Optional
+
+- [GitHub repository](https://github.com/xjvmdutl/freeweave)
+- [npm package](https://www.npmjs.com/package/freeweave)
+- [Korean docs](https://xjvmdutl.github.io/freeweave/ko/)

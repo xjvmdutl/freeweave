@@ -2,7 +2,9 @@
 
 **Your cloud stack. $0/month.**
 
-Run a real app across free cloud providers: one config, several clouds, private connections between them, and
+FreeWeave is an open-source CLI that combines free tiers across clouds into one stack, with each provider's terms
+enforced in code.
+It runs a real app across free cloud providers: one config, several clouds, private connections between them, and
 free-tier usage you can see before it runs out.
 
 [![npm](https://img.shields.io/npm/v/freeweave.svg)](https://www.npmjs.com/package/freeweave)
@@ -487,7 +489,7 @@ The planner is a pure function: same input, same plan.
 
 | Package | What |
 | --- | --- |
-| [`freeweave`](https://www.npmjs.com/package/freeweave) | The CLI, with all twelve adapters bundled in |
+| [`freeweave`](https://www.npmjs.com/package/freeweave) | The CLI, with all thirteen adapters bundled in |
 | [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, terms guards, planner, wiring, quota forecast, and the `ProviderAdapter` type for adapter authors |
 | [`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh) | Signs and checks calls to `ingress: internal` backends (Node 20+, Workers) |
 
@@ -495,7 +497,7 @@ What each adapter reads and deploys: [Adapters](https://xjvmdutl.github.io/freew
 
 ## Roadmap
 
-Done so far: placement, deploys and wiring on twelve providers, `watch`, `relocate` with Postgres data, `graph`, MCP,
+Done so far: placement, deploys and wiring on thirteen providers, `watch`, `relocate` with Postgres data, `graph`, MCP,
 community adapters, private wiring and keychain secrets. Every release is in the [changelog](CHANGELOG.md).
 
 Next:
