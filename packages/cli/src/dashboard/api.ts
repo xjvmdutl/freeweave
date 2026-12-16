@@ -852,7 +852,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (!comp) throw new HttpError(400, "Query parameter `component` is required.");
     const { stack } = readStack();
     const state = loadState(deps.cwd);
-    const spec = stack.components[comp];
+    const spec = hasComponent(stack, comp) ? stack.components[comp] : undefined;
     if (!spec) throw new HttpError(404, `No component "${comp}" in stack.yaml.`);
     const record = state.resources[comp];
     if (!record) throw new HttpError(400, `"${comp}" is not deployed yet.`);
@@ -1047,7 +1047,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (body.confirm !== "deploy") throw new HttpError(400, 'Confirm in the page first (send {"confirm":"deploy"}).');
     const { stack } = readStack();
     const target = body.component === undefined ? null : str(body.component, "component", 40);
-    if (target && !stack.components[target]) throw new HttpError(400, `No component "${target}" in stack.yaml.`);
+    if (target && !hasComponent(stack, target)) throw new HttpError(400, `No component "${target}" in stack.yaml.`);
     const force = body.force === true;
     const argv = ["--yes", ...(force ? ["--force"] : []), ...(target ? ["--only", target] : []), "-f", file];
     const label = target ? (force ? `redeploy ${target}` : `deploy ${target}`) : "deploy";
@@ -1062,7 +1062,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     const { stack } = readStack();
     const state = loadState(deps.cwd);
     const comp = str(body.component, "component", 40);
-    if (!stack.components[comp]) throw new HttpError(400, `No component "${comp}" in stack.yaml.`);
+    if (!hasComponent(stack, comp)) throw new HttpError(400, `No component "${comp}" in stack.yaml.`);
     const action = str(body.action, "action", 20);
     const noFreeze = body.noFreeze === true;
     const reloc = deps.relocate ?? relocateCommand;
@@ -1150,9 +1150,12 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
 type Op = Record<string, unknown>;
 
+/** Own keys only: a name like "constructor" must not match Object.prototype. */
+const hasComponent = (stack: Stack, name: string): boolean => Object.hasOwn(stack.components, name);
+
 function component(stack: Stack, op: Op): [string, ComponentSpec] {
   const name = op.component;
-  if (typeof name !== "string" || !stack.components[name]) throw new HttpError(400, `No component "${String(name)}" in stack.yaml.`);
+  if (typeof name !== "string" || !hasComponent(stack, name)) throw new HttpError(400, `No component "${String(name)}" in stack.yaml.`);
   return [name, stack.components[name]!];
 }
 
@@ -1200,8 +1203,9 @@ export function toChanges(stack: Stack, op: Op): StackChange[] {
     case "add": {
       const name = str(op.name, "The name", 40);
       if (!COMPONENT_NAME.test(name)) throw new HttpError(400, "A component name starts with a letter: letters, digits, - and _ (at most 40).");
+      if (name in Object.prototype) throw new HttpError(400, `"${name}" is a reserved name: pick another component name.`);
       if (name === ENV_SOURCE) throw new HttpError(400, `"${ENV_SOURCE}" is reserved for \${env.NAME}.`);
-      if (stack.components[name]) throw new HttpError(400, `There is already a component "${name}".`);
+      if (hasComponent(stack, name)) throw new HttpError(400, `There is already a component "${name}".`);
       const layer = op.layer as Layer;
       if (!LAYERS.includes(layer)) throw new HttpError(400, `Unknown layer "${String(op.layer)}".`);
       const spec: Record<string, unknown> = { layer };

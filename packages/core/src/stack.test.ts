@@ -22,6 +22,13 @@ describe("parseStack", () => {
     expect(errors("project: a\nusage: personal\ncomponents: {w: {layer: frontend, proxy: {api: x}}}")).toContain("components.w.proxy.api: a path prefix such as /api");
   });
 
+  it("refuses component names that collide with Object.prototype keys", () => {
+    for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+      expect(errors(`project: a\nusage: personal\ncomponents: {${name}: {layer: database, engine: postgres}}`)).toContain(`components.${name}: "${name}" is a reserved name`);
+    }
+    expect(errors("project: a\nusage: personal\ncomponents: {construct: {layer: database, engine: postgres}}")).toBe("");
+  });
+
   it("takes a backend's start time and each schedule's run time for the free-tier estimates", () => {
     const stack = parseStack(
       "project: a\nusage: personal\ncomponents: {api: {layer: backend, runtime: docker, expectedStartSeconds: 66, schedules: [{cron: '*/5 * * * *', path: /tick, expectedSeconds: 2}]}}",

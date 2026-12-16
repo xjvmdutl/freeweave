@@ -143,7 +143,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const REF = (c, o) => "$" + "{" + c + "." + o + "}";
 let V = null, selected = null, tab = "block", planCache = null, usageCache = null, checksCache = null, healthCache = null;
-let deployLog = [], deployState = { running: false, action: null, exitCode: null };
+let deployLog = [], deployState = { running: false, action: null, exitCode: null }, taskEvents = 0;
 
 async function api(method, path, body) {
   const headers = { "X-FreeWeave-Token": TOKEN };
@@ -369,6 +369,14 @@ function confirmRemove(name) {
     + '<div class="actions"><button data-close>Cancel</button><button class="danger" data-ok>Remove from stack.yaml</button></div>',
     () => change([{ op: "remove", component: name }]).then((ok) => { if (ok) selected = null; render(); return ok; }));
 }
+// A fast failure can stream "done" before the POST that started it returns: only mark the task running if no event came first.
+async function startTask(path, body, action) {
+  const seen = taskEvents;
+  await api("POST", path, body);
+  tab = "deploy";
+  if (taskEvents === seen) deployState = { running: true, action: action, exitCode: null };
+  render();
+}
 async function openDeploy() {
   let p;
   try { p = await api("GET", "/api/plan"); } catch (e) { toast(e.message, true); return; }
@@ -378,7 +386,7 @@ async function openDeploy() {
     + '<table class="kv"><tr><th>component</th><th>provider</th><th>action</th></tr>' + rows + "</table>" + unplaced
     + '<div class="actions"><button data-close>Cancel</button><button class="primary" data-ok>Deploy</button></div>',
     async () => {
-      try { await api("POST", "/api/deploy", { confirm: "deploy" }); tab = "deploy"; deployState = { running: true, action: "deploy", exitCode: null }; render(); return true; }
+      try { await startTask("/api/deploy", { confirm: "deploy" }, "deploy"); return true; }
       catch (e) { toast(e.message, true); return false; }
     });
 }
@@ -390,8 +398,8 @@ function openSingleDeploy(name, force) {
     + '<div class="actions"><button data-close>Cancel</button><button class="primary" data-ok>' + verb + "</button></div>",
     async () => {
       try {
-        await api("POST", "/api/deploy", { confirm: "deploy", component: name, force: !!force });
-        tab = "deploy"; deployState = { running: true, action: (force ? "redeploy " : "deploy ") + name, exitCode: null }; render(); return true;
+        await startTask("/api/deploy", { confirm: "deploy", component: name, force: !!force }, (force ? "redeploy " : "deploy ") + name);
+        return true;
       } catch (e) { toast(e.message, true); return false; }
     });
 }
@@ -416,8 +424,8 @@ async function openRelocate(name, preselectTo) {
       const confirm = t.plan.approval === "type-name" ? (typed ? typed.value.trim() : "") : "relocate";
       const noFreezeEl = dlg.querySelector("[name=noFreeze]");
       try {
-        await api("POST", "/api/relocate", { component: name, action: "apply", to: to, confirm: confirm, noFreeze: !!(noFreezeEl && noFreezeEl.checked) });
-        tab = "deploy"; deployState = { running: true, action: "relocate " + name + " → " + to, exitCode: null }; render(); return true;
+        await startTask("/api/relocate", { component: name, action: "apply", to: to, confirm: confirm, noFreeze: !!(noFreezeEl && noFreezeEl.checked) }, "relocate " + name + " → " + to);
+        return true;
       } catch (e) { toast(e.message, true); return false; }
     });
   const sel = d.querySelector("[name=to]"), okBtn = d.querySelector("[data-ok]");
@@ -456,8 +464,8 @@ function openRelocateStep(name, action, reloc, stateful) {
     async (dlg) => {
       const confirm = needName ? dlg.querySelector("[name=confirmName]").value.trim() : action;
       try {
-        await api("POST", "/api/relocate", { component: name, action: action, confirm: confirm });
-        tab = "deploy"; deployState = { running: true, action: action + " relocate " + name, exitCode: null }; render(); return true;
+        await startTask("/api/relocate", { component: name, action: action, confirm: confirm }, action + " relocate " + name);
+        return true;
       } catch (e) { toast(e.message, true); return false; }
     });
 }
@@ -474,8 +482,8 @@ function openDestroy(name, info) {
     async (dlg) => {
       const confirm = info.stateful ? dlg.querySelector("[name=confirmProj]").value.trim() : "delete";
       try {
-        await api("POST", "/api/destroy", { component: name, confirm: confirm });
-        tab = "deploy"; deployState = { running: true, action: "delete " + name, exitCode: null }; render(); return true;
+        await startTask("/api/destroy", { component: name, confirm: confirm }, "delete " + name);
+        return true;
       } catch (e) { toast(e.message, true); return false; }
     });
 }
@@ -922,10 +930,11 @@ function appendLog(line) {
 }
 function listen() {
   const es = new EventSource("/api/deploy/events?token=" + encodeURIComponent(TOKEN));
-  es.addEventListener("state", (ev) => { const s = JSON.parse(ev.data); deployState = { running: s.running, action: s.action || null, exitCode: s.exitCode }; deployLog = s.lines; render(); });
-  es.addEventListener("reset", (ev) => { const s = JSON.parse(ev.data); deployLog = []; deployState = { running: true, action: s.action || null, exitCode: null }; if (tab === "deploy") renderPanel(); renderTabs(); });
+  es.addEventListener("state", (ev) => { taskEvents++; const s = JSON.parse(ev.data); deployState = { running: s.running, action: s.action || null, exitCode: s.exitCode }; deployLog = s.lines; render(); });
+  es.addEventListener("reset", (ev) => { taskEvents++; const s = JSON.parse(ev.data); deployLog = []; deployState = { running: true, action: s.action || null, exitCode: null }; if (tab === "deploy") renderPanel(); renderTabs(); });
   es.addEventListener("line", (ev) => appendLog(JSON.parse(ev.data).line));
   es.addEventListener("done", (ev) => {
+    taskEvents++;
     const s = JSON.parse(ev.data);
     const code = s.exitCode, label = s.action || "operation";
     deployState = { running: false, action: label, exitCode: code };
