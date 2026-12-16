@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ENV_SOURCE, parseStack, referencedOutputs, type Stack } from "@freeweave/core";
+import { ENV_SOURCE, referencedOutputs, type Stack } from "@freeweave/core";
+import { readStackFile, StackNotFoundError } from "./files.js";
 import { table } from "./format.js";
 import { promptHidden, readStdin } from "./prompt.js";
 import type { SecretStore } from "./secrets.js";
@@ -110,11 +111,11 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
     return 1;
   }
   const file = resolve(deps.cwd, values.file!);
-  let stack;
+  let stack: Stack;
   try {
-    stack = parseStack(readFileSync(file, "utf8"));
+    stack = readStackFile(deps.cwd, values.file!);
   } catch (e) {
-    error(`Can't read ${values.file}: ${e instanceof Error ? e.message : String(e)}`);
+    error(e instanceof StackNotFoundError ? e.message : `Can't read ${values.file}: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
   const state = loadState(deps.cwd);
@@ -187,12 +188,12 @@ type BundleOptions = { file?: string; output?: string; "no-tokens"?: boolean };
 async function bundleCommand(sub: "export" | "import", path: string | undefined, values: BundleOptions, deps: SecretsDeps): Promise<number> {
   const error = deps.error ?? console.error;
   const env = deps.env ?? process.env;
-  const file = resolve(deps.cwd, values.file ?? "stack.yaml");
+  const stackArg = values.file ?? "stack.yaml";
   let stack: Stack;
   try {
-    stack = parseStack(readFileSync(file, "utf8"));
+    stack = readStackFile(deps.cwd, stackArg);
   } catch (e) {
-    error(`Can't read ${values.file ?? "stack.yaml"}: ${e instanceof Error ? e.message : String(e)}`);
+    error(e instanceof StackNotFoundError ? e.message : `Can't read ${stackArg}: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
   const state = loadState(deps.cwd);

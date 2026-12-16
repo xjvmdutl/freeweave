@@ -9,6 +9,7 @@ claude mcp add freeweave -- npx -y freeweave mcp
 | Tool | Changes anything? |
 | --- | --- |
 | `freeweave_detect` | No: returns a `stack.yaml` draft for the agent to refine from the code |
+| `freeweave_keys_setup` | No: prints how to create a provider token and register it with `freeweave keys add` |
 | `freeweave_plan` | No |
 | `freeweave_status` | No |
 | `freeweave_doctor` | No |

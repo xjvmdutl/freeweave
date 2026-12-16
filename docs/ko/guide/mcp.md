@@ -9,6 +9,7 @@ claude mcp add freeweave -- npx -y freeweave mcp
 | 도구 | 바꾸는 게 있나 |
 | --- | --- |
 | `freeweave_detect` | 없음. 에이전트가 코드를 보고 다듬을 `stack.yaml` 초안을 돌려줌 |
+| `freeweave_keys_setup` | 없음. 프로바이더 토큰 발급 방법과 `freeweave keys add` 등록 안내를 돌려줌 |
 | `freeweave_plan` | 없음 |
 | `freeweave_status` | 없음 |
 | `freeweave_doctor` | 없음 |

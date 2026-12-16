@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildTopology, evaluateAlerts, parseStack, plan, type Alert, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import { buildTopology, evaluateAlerts, plan, type Alert, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import { loadStackOrError } from "../files.js";
 import type { SecretStore } from "../secrets.js";
 import { deployedMap, loadState, stateDir } from "../state.js";
 import { collectSnapshots } from "../status.js";
@@ -53,7 +54,8 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
     return 1;
   }
 
-  const stack = parseStack(readFileSync(resolve(deps.cwd, values.file!), "utf8"));
+  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  if (!stack) return 1;
   const state = loadState(deps.cwd);
   const metas = deps.adapters.map((a) => a.meta);
   const registered = new Set(Object.keys(state.accounts));

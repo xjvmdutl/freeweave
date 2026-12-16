@@ -370,7 +370,7 @@ freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_detect`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
+`freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
 토큰은 평소처럼 키체인에서 읽고 도구에는 넘기지 않습니다. `freeweave_up`은 `confirm: true`로 다시 호출하기 전까지 미리보기만 보여 줍니다.
 
 ## 로드맵

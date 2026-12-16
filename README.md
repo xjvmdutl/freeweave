@@ -173,7 +173,7 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Grafana Cloud | `ORG_SLUG:glc_…`: a Cloud Access Policy token for the organization (*orgs:read*, *stacks:read*, *org-billing-info:read* to read; plus *stacks:write*, *stacks:delete*, *accesspolicies:read/write/delete* to deploy) | Stacks, active metric series, logs and traces ingested this month, and anything billed |
 | Backblaze B2 | `KEY_ID:APPLICATION_KEY`: an application key for all buckets (*listBuckets*, *writeBuckets*, *deleteBuckets*, *listKeys*, *writeKeys*, *deleteKeys*), or the master key | Account only — B2 publishes no usage API |
 | Render | API key (Account Settings → API Keys) | Free instance hours this month, estimated from the free web services (no usage API) |
-| Google Cloud Run | `freeweave keys add cloudrun --setup` prints one gcloud script (APIs, service accounts, exactly the roles needed), then a service-account JSON key: `freeweave keys add cloudrun --token-stdin < key.json`. Keyless where the organization blocks keys: impersonation, or Workload Identity Federation in CI ([its page](https://freeweave.dev/adapters/cloudrun)) | The billing account (the free tier is counted on it), and this month's vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud Scheduler jobs, for the key's project |
+| Google Cloud Run | `freeweave keys add cloudrun --setup` prints one gcloud script (APIs, service accounts, exactly the roles needed), then a service-account JSON key: `freeweave keys add cloudrun --token-stdin < key.json`. Keyless where the organization blocks keys: impersonation, or Workload Identity Federation in CI ([its page](https://xjvmdutl.github.io/freeweave/adapters/cloudrun)) | The billing account (the free tier is counted on it), and this month's vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud Scheduler jobs, for the key's project |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 | Netlify | Personal access token | Account only — Netlify publishes no credit usage API |
 
@@ -470,7 +470,7 @@ fails to load or reuses a built-in id is skipped with a note.
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave mcp` serves `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_detect` and `freeweave_doctor` over stdio, in the
+`freeweave mcp` serves `freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up` and `freeweave_doctor` over stdio, in the
 directory it starts in. Tokens come from the keychain as usual; the tools never see them. `freeweave_up` only previews
 until it is called again with `confirm: true`, so the agent has to show you what it will create first.
 

@@ -181,7 +181,7 @@ No key was made; $ME may now impersonate the deployer. Where you run FreeWeave, 
   gcloud auth application-default login --impersonate-service-account $DEPLOYER
   freeweave keys add cloudrun --token-stdin < ~/.config/gcloud/application_default_credentials.json
 (Windows: %APPDATA%\\\\gcloud\\\\application_default_credentials.json.) For CI, use Workload Identity Federation:
-https://freeweave.dev/guide/getting-started#google-cloud-run-without-a-key
+https://xjvmdutl.github.io/freeweave/guide/getting-started#google-cloud-run-without-a-key
 Check the roles any time with: freeweave plan --live
 EOF
 fi

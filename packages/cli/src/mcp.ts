@@ -136,6 +136,33 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
   );
 
   server.registerTool(
+    "freeweave_keys_setup",
+    {
+      title: "Provider credential setup guide",
+      description:
+        "Prints the steps (and for Cloud Run, a gcloud script to review) to create an API token or credential for a provider, " +
+        "then register it with `freeweave keys add <provider>`. Read-only: runs nothing and never sees or stores tokens — " +
+        "have the user run `freeweave keys add <provider>` in their own terminal so the token stays out of the conversation.",
+      inputSchema: {
+        provider: z
+          .string()
+          .min(1)
+          .describe("Provider id (e.g. cloudflare, neon, render, cloudrun, supabase, vercel, netlify, b2, tidb, turso, upstash, atlas, grafana)"),
+        project: z.string().optional().describe("GCP project id (Cloud Run only)"),
+        keyless: z.boolean().optional().describe("Set up impersonation instead of a service-account JSON key (Cloud Run only)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ provider, project, keyless }) => {
+      const argv = ["keys", "add", provider, "--setup"];
+      if (project) argv.push("--project", project);
+      if (keyless) argv.push("--keyless");
+      const r = await exec(argv);
+      return text(r.output, r.code !== 0);
+    },
+  );
+
+  server.registerTool(
     "freeweave_doctor",
     {
       title: "Check terms reviews and spend guards",

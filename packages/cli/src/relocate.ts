@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   advanceRelocation,
   finishRelocation,
-  parseStack,
   planRelocation,
   rollbackRelocation,
   startRun,
@@ -22,7 +20,7 @@ import {
 import { bundleWorker } from "./bundle.js";
 import { loadMesh } from "./mesh.js";
 import { resolveUserEnv } from "./userenv.js";
-import { listFilesUnder } from "./files.js";
+import { listFilesUnder, loadStackOrError } from "./files.js";
 import { checkTools, copyDatabase, execTool, freeze, unfreeze, type Exec } from "./pgcopy.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, projectMismatch, saveState, type State } from "./state.js";
@@ -113,7 +111,8 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
   }
 
   const file = resolve(deps.cwd, values.file!);
-  const stack = parseStack(readFileSync(file, "utf8"));
+  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  if (!stack) return 1;
   const state = loadState(deps.cwd);
   const mismatch = projectMismatch(state, stack.project);
   if (mismatch) {
