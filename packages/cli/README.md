@@ -1,6 +1,8 @@
 # freeweave
 
-**Weave free-tier cloud services into one stack — without breaking anyone's terms.**
+**Combine free tiers across clouds into one stack, with each provider's terms enforced in code.**
+
+FreeWeave is an open-source CLI for deploying one app across several providers' free plans.
 
 Register one account per provider, describe your app in `stack.yaml`, and FreeWeave places each part (frontend, backend,
 database, storage, queue, observability) on a free plan that fits, deploys it and wires the parts together.

@@ -10,6 +10,8 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: t.stack, link: `${prefix}/guide/stack-yaml` },
       { text: t.commands, link: `${prefix}/guide/commands` },
       { text: t.dashboard, link: `${prefix}/guide/dashboard` },
+      { text: t.faq, link: `${prefix}/guide/faq` },
+      { text: t.comparison, link: `${prefix}/guide/comparison` },
     ],
   },
   {
@@ -45,18 +47,22 @@ const guide = (prefix: string, t: Record<string, string>) => [
   },
 ];
 
-const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", dashboard: "Dashboard", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
-const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", dashboard: "대시보드", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
+const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", dashboard: "Dashboard", faq: "FAQ", comparison: "Comparison", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
+const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", dashboard: "대시보드", faq: "자주 묻는 질문", comparison: "비교", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
 
 export default defineConfig({
   title: "FreeWeave",
-  description: "Weave free-tier cloud services into one stack, within each provider's terms.",
+  description: "Combine free tiers across clouds into one stack, with each provider's terms enforced in code.",
   // Served from GitHub Pages at /freeweave/; set DOCS_BASE=/ for a custom domain.
   base: process.env.DOCS_BASE ?? "/freeweave/",
   cleanUrls: true,
+  sitemap: { hostname: "https://xjvmdutl.github.io/freeweave/" },
   lastUpdated: true,
   srcExclude: ["README.md", "scripts/**"],
-  head: [["meta", { name: "theme-color", content: "#0f766e" }]],
+  head: [
+    ["meta", { name: "theme-color", content: "#0f766e" }],
+    ["link", { rel: "alternate", type: "text/plain", title: "llms.txt", href: "/freeweave/llms.txt" }],
+  ],
   themeConfig: {
     socialLinks: [{ icon: "github", link: repo }],
     search: { provider: "local" },
