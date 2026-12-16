@@ -26,6 +26,7 @@ freeweave keys add neon
 
 키는 서비스에 실제로 확인한 뒤 OS 키체인(macOS 키체인, Windows 자격 증명 관리자, Linux Secret Service)에 저장합니다.
 같은 서비스의 두 번째 계정은 거부합니다. 어떤 토큰을 어떤 권한으로 만들지는 [어댑터 페이지](/ko/adapters/)에 있습니다.
+터미널 대신 `freeweave dashboard`의 **Secrets** 탭(또는 **Checks** 탭의 **Connect…** 버튼)에서도 바로 검증·등록할 수 있습니다.
 CI에서는 `FREEWEAVE_<PROVIDER>_TOKEN` 환경 변수를 씁니다.
 
 어떤 토큰을 어떤 범위로 만들지 모르겠으면 먼저 물어보세요.
@@ -91,6 +92,46 @@ $0 상한입니다. 무엇이 없는지는 `freeweave guard`가 보여 줍니다
 freeweave watch --webhook https://discord.com/api/webhooks/...
 freeweave graph --live --open
 ```
+
+## 가장 빠른 시작: GitHub 로그인만으로 (카드 등록 없음)
+
+처음 배포할 때 결제 계정이나 신용카드 등록이 부담스럽다면, **Continue with GitHub** 버튼만으로 카드 없이 가입할 수 있는
+조합부터 시작하세요.
+
+| 레이어 | 서비스 (GitHub 로그인, 카드 불필요) |
+| --- | --- |
+| 프론트엔드 | Netlify (상업용 가능), Vercel (`usage: personal`) |
+| 백엔드 | Render (Node.js, Python, Docker) |
+| 데이터베이스 | Neon (Postgres), Supabase (Postgres), Turso (SQLite), Upstash (Redis) |
+
+일반적인 풀스택 앱(정적 프론트엔드 + 백엔드 + Postgres)은 카드 등록 없이 아래 `stack.yaml` 하나로 시작할 수 있습니다.
+
+```yaml
+project: my-app
+usage: personal          # 상업용이면 "commercial" (Vercel Hobby 등 비상업 플랜 자동 제외)
+
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    spa: true
+    proxy:
+      /api: ${api.url}
+  api:
+    layer: backend
+    runtime: node        # node | python | docker
+    repo: https://github.com/you/my-app
+    path: ./api
+    env:
+      DATABASE_URL: ${db.url}
+  db:
+    layer: database
+    engine: postgres
+```
+
+`npx freeweave init --accept-tos`로 초기화한 뒤, `npx freeweave dashboard`를 열어 **Checks** 탭의 **Connect…** 버튼으로
+각 토큰을 바로 붙여 넣거나 터미널에서 `npx freeweave keys add <provider>`를 실행하면 됩니다. 과금 가능성이 있는 서비스
+(Google Cloud Run, Backblaze B2)는 실제로 필요해졌을 때 추가해도 늦지 않습니다.
 
 ## 예제로 해 보기
 

@@ -28,9 +28,12 @@ the page reloads it instead of overwriting it.
   take a secret output: its env is public. Click a wire to remove it.
 - **Edit**: a block's settings (the fields stack.yaml has for its layer, `image`, `domain`, `pin` and backend `schedules`),
   its env, and the stack's `usage` and `regionHint`.
-- **Secrets**: a value typed into a block's secret field goes to the OS keychain, as `freeweave secrets set` does, and
-  the block gets `NAME: ${env.NAME}`. It is never shown again; the Secrets tab lists names and where each value comes
-  from. An env value written into stack.yaml that looks like a key is hidden in the page too.
+- **Provider keys & Secrets**: register or remove cloud provider API tokens directly in the **Secrets** tab (or via
+  **Connect…** on the **Checks** tab); tokens are verified against the provider, checked against the one-account rule,
+  and saved to the OS keychain without ever being sent back to the page. A value typed into a block's secret field
+  likewise goes to the OS keychain, as `freeweave secrets set` does, and the block gets `NAME: ${env.NAME}`. It is
+  never shown again; the Secrets tab lists names and where each value comes from. An env value written into stack.yaml
+  that looks like a key is hidden in the page too.
 - **Health**: per-block resource existence (read-only metadata), expected cold-start time, recent errors (existence,
   mesh probe, failed actions), direct links to each provider's console, and an on-demand **Probe URL** button to
   measure live HTTP status and response latency.

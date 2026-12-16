@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import {
   ASSUMED_START_SECONDS,
   buildTopology,
+  ComplianceError,
   computeReadings,
   deployOrder,
   editStackYaml,
@@ -15,6 +16,7 @@ import {
   plan,
   planDestroy,
   planRelocation,
+  registerAccount,
   STATEFUL,
   type ComponentSpec,
   type Layer,
@@ -28,9 +30,9 @@ import { downCommand, type DownDeps } from "../down.js";
 import { checkResources, type ResourceCheck } from "../existence.js";
 import { quotaLabel } from "../graph/html.js";
 import { relocateCommand, type RelocateDeps } from "../relocate.js";
-import type { SecretStore } from "../secrets.js";
+import { envVarFor, type SecretStore } from "../secrets.js";
 import { storeUserSecret } from "../secretscmd.js";
-import { deployedMap, loadState, type State } from "../state.js";
+import { deployedMap, loadState, saveState, type State } from "../state.js";
 import { collectSnapshots } from "../status.js";
 import { blocksDeploy, runPreflight } from "../preflight.js";
 import { blocks, chargeable, checkSpendGuards, LAG_NOTE } from "../spendguard.js";
@@ -260,6 +262,8 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         const routes: Record<string, (body: Record<string, unknown>) => Promise<DashboardResponse>> = {
           "/api/edit": edit,
           "/api/secret": setSecret,
+          "/api/keys": setProviderKey,
+          "/api/keys/remove": removeProviderKey,
           "/api/deploy": startDeploy,
           "/api/relocate": startRelocate,
           "/api/destroy": startDestroy,
@@ -281,6 +285,8 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         "/api/deploy",
         "/api/edit",
         "/api/secret",
+        "/api/keys",
+        "/api/keys/remove",
       ].includes(path);
       return errorBody(known ? 405 : 404, known ? `${req.method} is not allowed here.` : "Not found.");
     } catch (e) {
@@ -454,6 +460,8 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       orphans,
       topology: { clusters: topology.clusters, nodes: topology.nodes, edges: topology.edges, unplaced: topology.unplaced, summary: topology.summary },
       secrets: secretsView(stack, state),
+      providers: providersView(state, result),
+      tosAccepted: Boolean(state.tosAcceptedAt),
       schema: {
         layers: LAYERS,
         fields,
@@ -499,6 +507,32 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       source: env[name] !== undefined ? "shell" : saved.has(name) ? "keychain" : fromFile.has(name) ? ".env" : null,
       usedBy: refs.get(name) ?? [],
     }));
+  }
+
+  /**
+   * Registered and available providers with setup guidance. Token values are never read or returned.
+   */
+  function providersView(state: State, result: PlanResult) {
+    const placed = new Set(result.placements.map((p) => p.provider));
+    return deps.adapters
+      .map((a) => {
+        const guide = a.setup ? a.setup({}) : null;
+        return {
+          id: a.meta.id,
+          displayName: a.meta.displayName,
+          layers: a.meta.layers,
+          accountId: state.accounts[a.meta.id] ?? null,
+          fromEnv: Boolean(env[envVarFor(a.meta.id)]),
+          envVar: envVarFor(a.meta.id),
+          placed: placed.has(a.meta.id),
+          canVerify: a.implemented.verify,
+          canCharge: Boolean(a.meta.spend?.canCharge),
+          docsUrl: `https://xjvmdutl.github.io/freeweave/adapters/${a.meta.id}`,
+          setupSteps: guide?.steps ?? null,
+          hasScript: Boolean(guide?.script),
+        };
+      })
+      .sort((a, b) => Number(b.placed) - Number(a.placed) || Number(Boolean(b.accountId)) - Number(Boolean(a.accountId)) || a.displayName.localeCompare(b.displayName));
   }
 
   function planView() {
@@ -649,10 +683,10 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     const { result } = planFor(stack, state);
     const placed = [...new Set(result.placements.map((p) => p.provider))];
     const registered = placed.filter((p) => p in state.accounts);
-    const todo: { text: string; command?: string }[] = [];
+    const todo: { text: string; command?: string; provider?: string }[] = [];
     const clean = (xs: readonly string[] | undefined) => (xs ?? []).map(scrubSecrets);
 
-    for (const p of placed.filter((x) => !(x in state.accounts))) todo.push({ text: `Register ${p}: the plan puts components there`, command: `freeweave keys add ${p} --setup` });
+    for (const p of placed.filter((x) => !(x in state.accounts))) todo.push({ text: `Register ${p}: the plan puts components there`, command: `freeweave keys add ${p} --setup`, provider: p });
     for (const u of result.unplaced) todo.push({ text: `${u.component} has no free provider among the registered ones` });
 
     const guards = (await checkSpendGuards(state, deps.adapters, deps.store, env, registered)).map((c) => ({
@@ -689,7 +723,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     }
     return {
       takenAt: now().toISOString(),
-      todo: todo.map((t) => ({ text: scrubSecrets(t.text), command: t.command ? scrubSecrets(t.command) : null })),
+      todo: todo.map((t) => ({ text: scrubSecrets(t.text), command: t.command ? scrubSecrets(t.command) : null, ...(t.provider ? { provider: t.provider } : {}) })),
       guards,
       unregisteredBilling,
       lagNote: LAG_NOTE,
@@ -898,6 +932,65 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (next !== null) writeFileSync(file, next);
     checks = null;
     return json(200, { ...view(), saved: name });
+  }
+
+  /** Verify a provider API token and store it in the OS keychain. Tokens only ever come in, never out. */
+  async function setProviderKey(body: Record<string, unknown>): Promise<DashboardResponse> {
+    assertIdle();
+    const provider = body.provider;
+    if (typeof provider !== "string" || !provider) throw new HttpError(400, "Choose a provider.");
+    const adapter = deps.adapters.find((a) => a.meta.id === provider);
+    if (!adapter) throw new HttpError(400, `Unknown provider "${provider}".`);
+    const state = loadState(deps.cwd);
+    if (!state.tosAcceptedAt) throw new HttpError(400, "Run `freeweave init` and accept the ToS notice first.");
+    if (typeof body.token !== "string") throw new HttpError(400, "Send the token as a string.");
+    const token = body.token.trim();
+    if (!token) throw new HttpError(400, "Empty token: nothing saved.");
+    const requestedAccount = typeof body.accountId === "string" && body.accountId.trim() ? body.accountId.trim() : undefined;
+
+    let accountId: string;
+    let label: string | undefined;
+    if (adapter.implemented.verify) {
+      try {
+        const identity = await adapter.verify({ provider, token, accountId: requestedAccount });
+        accountId = identity.accountId;
+        label = identity.label;
+      } catch (e) {
+        const raw = e instanceof Error ? e.message : String(e);
+        const safe = scrubSecrets(raw).split(token).join("[redacted]");
+        throw new HttpError(400, `Could not verify the token: ${safe}`);
+      }
+    } else {
+      if (!requestedAccount) throw new HttpError(400, `${adapter.meta.displayName} cannot verify tokens yet; provide an account ID.`);
+      accountId = requestedAccount;
+    }
+
+    try {
+      state.accounts = registerAccount(state.accounts, { provider, accountId, label });
+    } catch (e) {
+      if (e instanceof ComplianceError) throw new HttpError(409, `Refused: ${e.message}`);
+      throw e;
+    }
+    await deps.store.set(provider, token);
+    saveState(deps.cwd, state);
+    checks = null;
+    usage = null;
+    return json(200, { ...view(), registered: { provider, accountId, label: label ?? null } });
+  }
+
+  /** Forget a provider's token from the keychain and state.json. */
+  async function removeProviderKey(body: Record<string, unknown>): Promise<DashboardResponse> {
+    assertIdle();
+    const provider = body.provider;
+    if (typeof provider !== "string" || !provider) throw new HttpError(400, "Choose a provider.");
+    if (!deps.adapters.some((a) => a.meta.id === provider)) throw new HttpError(400, `Unknown provider "${provider}".`);
+    await deps.store.delete(provider).catch(() => false);
+    const state = loadState(deps.cwd);
+    delete state.accounts[provider];
+    saveState(deps.cwd, state);
+    checks = null;
+    usage = null;
+    return json(200, { ...view(), removed: provider });
   }
 
   function startTask(
