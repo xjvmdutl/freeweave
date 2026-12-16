@@ -14,7 +14,7 @@ cmd=${1:-}
 shift || true
 results=${RELEASE_RESULTS:-release-results.txt}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-attempts=${VERIFY_ATTEMPTS:-12}
+attempts=${VERIFY_ATTEMPTS:-24}
 delay=${VERIFY_DELAY:-15}
 
 pkg() { node -p "require('./$1/package.json').$2"; }
