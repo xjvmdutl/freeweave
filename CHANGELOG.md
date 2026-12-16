@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.1
+
+- Missing `stack.yaml` hint (#142): `plan`, `up`, `down`, `graph`, `mesh`, `relocate`, and `secrets` now print
+  ``stack.yaml not found. Run `freeweave init` first, or point at one with -f.`` (matching `dashboard`) instead of a
+  raw Node.js `ENOENT` error.
+- MCP `freeweave_keys_setup` tool (#142): exposes `freeweave keys add <provider> --setup` as a read-only MCP tool so
+  agents can guide users through creating provider credentials and running `freeweave keys add <provider>` in their own
+  terminal without tokens entering the conversation.
+- Fixed dead `freeweave.dev` documentation links in `keys add --setup`, the Cloud Run keyless setup script, and the
+  README to point at `https://xjvmdutl.github.io/freeweave/` (#142).
+- Release workflow (#141): a failed npm publish no longer blocks the other packages or the GitHub Release, and the job
+  verifies every published version against the npm registry at the end.
+
 ## 0.9.0
 
 - Dashboard, the rest of #128 (part 3). Every block can now be operated from the dashboard:
