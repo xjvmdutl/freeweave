@@ -190,6 +190,8 @@ export const stackSchema = z.object({
     .superRefine((components, ctx) => {
       const seen = new Map<string, string>();
       for (const [name, spec] of Object.entries(components)) {
+        // Component names are looked up as plain-object keys everywhere: "constructor" would collide with Object.prototype.
+        if (name in Object.prototype) ctx.addIssue({ code: "custom", path: [name], message: `"${name}" is a reserved name: pick another component name` });
         if (spec.layer === "backend" && spec.image && spec.runtime !== "docker") {
           ctx.addIssue({ code: "custom", path: [name, "image"], message: "image requires runtime: docker" });
         }

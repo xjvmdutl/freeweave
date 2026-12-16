@@ -1,185 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { createStubAdapter, parseStack, type AdapterMeta, type Layer, type ProviderAdapter } from "../packages/core/dist/index.js";
-import { createDashboard, type Dashboard } from "../packages/cli/dist/dashboard/api.js";
-import { dashboardServer, listen } from "../packages/cli/dist/dashboard/command.js";
-import { MemoryStore } from "../packages/cli/dist/secrets.js";
-import { loadState, saveState } from "../packages/cli/dist/state.js";
-import { secretKey } from "../packages/cli/dist/up.js";
+import { expect, test } from "@playwright/test";
+import { parseStack } from "../packages/core/dist/index.js";
+import { loadState } from "../packages/cli/dist/state.js";
 import { userSecretKey } from "../packages/cli/dist/userenv.js";
-
-const LITERAL_KEY = ["sk", "live", "abcdefghijklmnopqrstuvwx"].join("_");
-const STACK = `# Hand-written comment should survive dashboard edits
-project: e2e-demo
-usage: personal
-components:
-  api:
-    layer: backend
-    runtime: node-edge
-    main: ./api/index.js
-    env:
-      DATABASE_URL: \${db.url}
-      STRIPE_KEY: ${LITERAL_KEY}
-  db:
-    layer: database
-    engine: postgres
-`;
-
-function makeMeta(id: string, layers: Layer[]): AdapterMeta {
-  return {
-    id,
-    displayName: id.toUpperCase(),
-    network: id,
-    layers,
-    runtimes: ["node-edge", "docker"],
-    engines: ["postgres"],
-    regions: ["global-edge", "us-east"],
-    quotas: [{ key: "storageMB", limit: 500, unit: "MB", window: "total", layers: ["database"] }],
-    limitsVerified: true,
-    tos: { url: "https://example.com", commercialAllowed: true, intentClause: false, reviewedAt: "2026-12-04" },
-    usageApi: "official",
-  };
-}
-
-interface Harness {
-  cwd: string;
-  store: MemoryStore;
-  dashboard: Dashboard;
-  server: Server;
-  url: string;
-  baseUrl: string;
-  close(): Promise<void>;
-}
-
-async function startDashboard(opts: {
-  accounts?: Record<string, string>;
-  deployed?: boolean;
-  up?: Parameters<typeof createDashboard>[0]["up"];
-} = {}): Promise<Harness> {
-  const cwd = mkdtempSync(join(tmpdir(), "fw-e2e-"));
-  writeFileSync(join(cwd, "stack.yaml"), STACK);
-  mkdirSync(join(cwd, "api"));
-  writeFileSync(join(cwd, "api", "index.js"), "export default {}");
-  mkdirSync(join(cwd, "web", "dist"), { recursive: true });
-  writeFileSync(join(cwd, "web", "dist", "index.html"), "<h1>hi</h1>");
-
-  const store = new MemoryStore();
-  const state = loadState(cwd);
-  state.tosAcceptedAt = "2026-12-04T00:00:00Z";
-  state.accounts = opts.accounts ?? { pg: "acct-pg", edge: "acct-edge" };
-  state.secrets = ["OLD_SECRET"];
-  if (opts.deployed) {
-    state.project = "e2e-demo";
-    state.resources = {
-      db: {
-        provider: "pg",
-        layer: "database",
-        resourceId: "pg-db-1",
-        outputs: { host: "db.example" },
-        at: "2026-12-10T00:00:00Z",
-      },
-      api: {
-        provider: "edge",
-        layer: "backend",
-        resourceId: "edge-api-1",
-        outputs: { url: "https://api.e2e.example" },
-        at: "2026-12-10T00:00:00Z",
-      },
-    };
-  }
-  saveState(cwd, state);
-
-  await store.set(secretKey("e2e-demo", "db"), JSON.stringify({ url: "postgres://u:hunter2@db.example/app" }));
-  await store.set(userSecretKey("e2e-demo", "OLD_SECRET"), "old-secret-value");
-
-  const pg: ProviderAdapter = {
-    ...createStubAdapter(makeMeta("pg", ["database", "storage", "queue"])),
-    implemented: { verify: true, quota: true, deploy: ["database"] },
-    setup: () => ({
-      steps: ["Open PG console", "Create a scoped API token"],
-    }),
-    verify: async ({ token }) => {
-      if (token.startsWith("bad-")) throw new Error(`Invalid token ${token}`);
-      return { provider: "pg", accountId: token.includes("second") ? "acct-pg-2" : "acct-pg", label: "Demo PG" };
-    },
-    quota: async () => ({
-      provider: "pg",
-      takenAt: new Date().toISOString(),
-      confidence: "official",
-      usages: [
-        { key: "storageMB", used: 425, limit: 500 },
-        { key: "databases", used: 1, limit: 10 },
-      ],
-    }),
-    exists: async () => ({ exists: true }),
-  };
-
-  const edge: ProviderAdapter = {
-    ...createStubAdapter(makeMeta("edge", ["frontend", "backend"])),
-    implemented: { verify: true, quota: false, deploy: ["frontend", "backend"] },
-    verify: async () => ({ provider: "edge", accountId: "acct-edge", label: "Demo Edge" }),
-    exists: async () => ({ exists: true }),
-  };
-
-  const fakeFetch: typeof fetch = async () =>
-    new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
-
-  const dashboard = createDashboard({
-    adapters: [pg, edge],
-    store,
-    cwd,
-    file: "stack.yaml",
-    port: 0,
-    env: { FREEWEAVE_PG_TOKEN: "pg-env-token", FREEWEAVE_EDGE_TOKEN: "edge-env-token" },
-    token: "e2e-test-token-0123456789abcdef",
-    fetch: fakeFetch,
-    up:
-      opts.up ??
-      (async (_argv, deps) => {
-        deps.log?.("Planning e2e-demo…");
-        deps.log?.("✓ db: created on pg");
-        deps.error?.("debug: postgres://u:hunter2@db.example/app");
-        deps.log?.("✓ api: deployed on edge");
-        return 0;
-      }),
-  });
-
-  const server = dashboardServer(dashboard);
-  const port = await listen(server, dashboard, 0);
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const url = `${baseUrl}/?token=${dashboard.token}`;
-
-  return {
-    cwd,
-    store,
-    dashboard,
-    server,
-    url,
-    baseUrl,
-    async close() {
-      await dashboard.idle().catch(() => undefined);
-      server.closeAllConnections?.();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      rmSync(cwd, { recursive: true, force: true });
-    },
-  };
-}
-
-/** Capture uncaught page errors and JS/CSP console errors (optionally ignoring expected HTTP status codes). */
-function trackErrors(page: Page, allowHttpStatuses: number[] = []): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (msg) => {
-    if (msg.type() !== "error") return;
-    const text = msg.text();
-    if (allowHttpStatuses.some((s) => text.includes(`status of ${s} (`))) return;
-    errors.push(`console.error: ${text}`);
-  });
-  return errors;
-}
+import { LITERAL_KEY, startDashboard, trackErrors } from "./harness.js";
 
 test.describe("freeweave dashboard E2E", () => {
   test("rejects unauthenticated requests and renders canvas, chips, and tabs with zero errors", async ({ page }) => {
@@ -345,6 +170,48 @@ test.describe("freeweave dashboard E2E", () => {
       const logText = await page.locator("#log").textContent();
       expect(logText).not.toContain("hunter2");
 
+      expect(errors).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a deploy that fails instantly leaves the page idle, not stuck on \"deploy…\"", async ({ page }) => {
+    const h = await startDashboard({
+      deployed: true,
+      up: async (_argv, deps) => {
+        deps.error?.("boom: quota exceeded");
+        throw new Error("provider exploded");
+      },
+    });
+    try {
+      const errors = trackErrors(page);
+      await page.goto(h.url);
+      await page.locator("#deploy").click();
+      await page.locator("#dlg [data-ok]").click();
+      await expect(page.locator("#toast")).toContainText("deploy stopped with errors");
+      await expect(page.locator("#log")).toContainText("✗ provider exploded");
+      await expect(page.locator("#busy")).toHaveText("");
+      await expect(page.locator("#deploy")).toBeEnabled();
+      expect(errors).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("Object.prototype names like constructor are refused as component names", async ({ page }) => {
+    const h = await startDashboard();
+    try {
+      const errors = trackErrors(page, [400]);
+      await page.goto(h.url);
+      const before = readFileSync(join(h.cwd, "stack.yaml"), "utf8");
+      await page.locator('[data-tab="add"]').click();
+      await page.locator("#addkind").selectOption("frontend");
+      await page.locator("#addname").fill("constructor");
+      await page.locator('#addform input[name="dist"]').fill("./web/dist");
+      await page.locator('#addform button[type="submit"]').click();
+      await expect(page.locator("#toast")).toContainText('"constructor" is a reserved name');
+      expect(readFileSync(join(h.cwd, "stack.yaml"), "utf8")).toBe(before);
       expect(errors).toEqual([]);
     } finally {
       await h.close();
