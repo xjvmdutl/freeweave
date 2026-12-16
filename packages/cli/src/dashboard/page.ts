@@ -797,7 +797,7 @@ function panelChecks(p) {
   const mark = (ok) => (ok ? "✓ " : "✗ ");
   p.innerHTML = '<h3>Checks <button class="sm" id="crefresh">Refresh</button></h3><div class="help">What stands between this stack and a deploy that stays free' + (c.takenAt ? ", checked at " + esc(c.takenAt) : "") + ". <b>Deploy</b> runs the same checks and stops on a missing spend guard or permission.</div>"
     + (c.error ? '<div class="note bad">' + esc(c.error) + "</div>" : "")
-    + "<h4>To do</h4>" + (c.todo.length ? c.todo.map((t) => '<div class="note bad">' + esc(t.text) + cmd(t.command) + "</div>").join("") : '<div class="note">Nothing left to set up.</div>')
+    + "<h4>To do</h4>" + (c.todo.length ? c.todo.map((t) => '<div class="note bad">' + esc(t.text) + cmd(t.command) + (t.provider ? ' <button class="sm" data-connect="' + esc(t.provider) + '">Connect…</button>' : "") + "</div>").join("") : '<div class="note">Nothing left to set up.</div>')
     + "<h4>Spend guards</h4>"
     + (c.guards.length || (c.unregisteredBilling || []).length ? "" : '<div class="note">No provider in this plan can bill you.</div>')
     + c.guards.map((g) => '<div class="note' + (g.blocks ? " bad" : "") + '"><b>' + mark(!g.blocks) + esc(g.provider) + "</b>: " + esc(g.guard) + " — " + (g.status === "present" ? "in place" : g.status === "missing" ? "missing" : g.confirmedAt ? "confirmed by you " + esc(g.confirmedAt.slice(0, 10)) : "can't check")
@@ -815,6 +815,14 @@ function panelChecks(p) {
     + (c.freeTier.warnings.length ? c.freeTier.warnings.map((w) => '<div class="note warn"><b>' + esc(w.component) + "</b> on " + esc(w.provider) + ": " + esc(w.message) + "</div>").join("")
       + '<div class="help">Assumes ' + c.freeTier.assumptions.map(esc).join("; ") + "</div>" : '<div class="note">Nothing the free plans do to these components needs a warning.</div>');
   $("#crefresh").addEventListener("click", () => { checksCache = null; panelChecks(p); fetchChecks(true); });
+  p.querySelectorAll("[data-connect]").forEach((el) => el.addEventListener("click", () => {
+    keyProvider = el.getAttribute("data-connect");
+    tab = "secrets";
+    renderTabs();
+    renderPanel();
+    const tok = $("#ktok");
+    if (tok) tok.focus();
+  }));
 }
 function panelDeploy(p) {
   const s = deployState;
@@ -823,13 +831,83 @@ function panelDeploy(p) {
     + '<pre class="log" id="log"></pre>';
   const log = $("#log"); log.textContent = deployLog.join("\\n"); log.scrollTop = log.scrollHeight;
 }
+let keyProvider = null;
 function panelSecrets(p) {
+  const providers = V.providers || [];
+  if (!keyProvider || !providers.some((x) => x.id === keyProvider)) {
+    const pick = providers.find((x) => x.placed && !x.accountId) || providers.find((x) => !x.accountId) || providers[0];
+    keyProvider = pick ? pick.id : null;
+  }
+  const cur = providers.find((x) => x.id === keyProvider) || null;
+  const provRows = providers
+    .filter((x) => x.accountId || x.placed || x.fromEnv)
+    .map((x) => "<tr><td><b>" + esc(x.displayName) + "</b>" + (x.placed ? ' <span class="pill">in plan</span>' : "") + "</td><td>"
+      + (x.accountId ? "✓ " + esc(x.accountId) + (x.fromEnv ? ' <span class="pill">env</span>' : "") : '<b style="color:var(--hot)">not registered</b>')
+      + "</td><td>"
+      + (x.accountId ? '<button class="sm" data-krm="' + esc(x.id) + '">Remove</button>' : '<button class="sm" data-ksel="' + esc(x.id) + '">Connect</button>')
+      + "</td></tr>").join("");
+  const guideHtml = cur
+    ? '<div class="note">'
+      + '<a href="' + esc(cur.docsUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(cur.displayName) + " token &amp; permissions guide ↗</a>"
+      + (cur.canCharge ? ' · <span class="pill">spend guard required</span>' : "")
+      + (cur.fromEnv ? "<br><code>" + esc(cur.envVar) + "</code> is set in the shell and wins over the keychain." : "")
+      + (cur.setupSteps ? "<ol>" + cur.setupSteps.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>" : "")
+      + (cur.hasScript ? '<div class="help">Script setup: <code>freeweave keys add ' + esc(cur.id) + " --setup</code></div>" : "")
+      + "</div>"
+    : "";
   const rows = V.secrets.map((s) => "<tr><td>" + esc(s.name) + "</td><td>" + (s.source ? esc(s.source) : '<b style="color:var(--hot)">missing</b>') + "</td><td>" + (s.usedBy.map(esc).join(", ") || "(not used)") + "</td></tr>").join("");
-  p.innerHTML = '<h3>Secrets</h3><div class="help">Values for <code>' + esc(REF("env", "NAME")) + "</code>: names and where each value comes from (shell, keychain, .env). Values are never shown.</div>"
+  p.innerHTML = '<h3>Cloud providers</h3><div class="help">Tokens are verified against the provider and stored in the OS keychain (same as <code>freeweave keys add</code>). Values are never shown again.</div>'
+    + '<table class="kv"><tr><th>provider</th><th>account</th><th></th></tr>' + (provRows || '<tr><td colspan="3" class="help">No providers registered yet.</td></tr>') + "</table>"
+    + (providers.length
+      ? '<h4>Connect a provider</h4>'
+        + (V.tosAccepted === false ? '<div class="note warn">Run <code>freeweave init</code> and accept the ToS notice before adding keys.</div>' : "")
+        + '<div class="row"><label>provider</label><select id="kprov">' + providers.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === keyProvider ? " selected" : "") + ">" + esc(x.displayName) + (x.placed ? " (in plan)" : "") + (x.accountId ? " ✓" : "") + "</option>").join("") + "</select></div>"
+        + guideHtml
+        + '<div class="inline"><input type="password" id="ktok" placeholder="API token" autocomplete="off">'
+        + (cur && !cur.canVerify ? '<input type="text" id="kacct" placeholder="account ID (required)">' : "")
+        + '<button class="primary" id="ksave">Verify &amp; save</button></div>'
+      : "")
+    + '<h3>App secrets</h3><div class="help">Values for <code>' + esc(REF("env", "NAME")) + "</code>: names and where each value comes from (shell, keychain, .env). Values are never shown.</div>"
     + '<table class="kv"><tr><th>name</th><th>value from</th><th>used by</th></tr>' + (rows || '<tr><td colspan="3" class="help">none</td></tr>') + "</table>"
     + '<h4>Set a value</h4><div class="inline"><input type="text" id="sname" placeholder="NAME"><input type="password" id="svalue" placeholder="value" autocomplete="off"><button id="sset">Save to keychain</button></div>'
     + '<div class="help">Same as <code>freeweave secrets set NAME</code>. A value set in the shell still wins over the keychain.</div>';
+  p.querySelectorAll("[data-ksel]").forEach((el) => el.addEventListener("click", () => { keyProvider = el.getAttribute("data-ksel"); renderPanel(); const tok = $("#ktok"); if (tok) tok.focus(); }));
+  p.querySelectorAll("[data-krm]").forEach((el) => el.addEventListener("click", () => removeProviderKey(el.getAttribute("data-krm"))));
+  if ($("#kprov")) $("#kprov").addEventListener("change", (ev) => { keyProvider = ev.target.value; renderPanel(); });
+  if ($("#ksave")) $("#ksave").addEventListener("click", () => saveProviderKey(keyProvider, $("#ktok"), $("#kacct")));
   $("#sset").addEventListener("click", () => saveSecret($("#sname").value.trim(), $("#svalue"), null));
+}
+async function saveProviderKey(provider, tokInput, acctInput) {
+  const token = tokInput ? tokInput.value : "";
+  const accountId = acctInput ? acctInput.value.trim() : "";
+  if (tokInput) tokInput.value = "";
+  const btn = $("#ksave");
+  if (btn) btn.disabled = true;
+  try {
+    const body = { provider, token };
+    if (accountId) body.accountId = accountId;
+    const res = await api("POST", "/api/keys", body);
+    V = res;
+    render();
+    fetchChecks(true);
+    fetchUsage(true);
+    toast("Connected " + provider + " (" + res.registered.accountId + "). Token saved to the keychain.");
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function removeProviderKey(provider) {
+  try {
+    V = await api("POST", "/api/keys/remove", { provider });
+    render();
+    fetchChecks(true);
+    fetchUsage(true);
+    toast("Removed " + provider + ".");
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 // ---------- header, live log, start ----------

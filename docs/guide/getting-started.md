@@ -27,7 +27,9 @@ freeweave keys add neon
 
 Each key is verified against the provider, then stored in the OS keychain (macOS Keychain, Windows Credential Manager,
 Linux Secret Service). FreeWeave refuses a second account on the same provider. Which token to create, and which
-permissions it needs, is on each [adapter page](/adapters/). In CI, set `FREEWEAVE_<PROVIDER>_TOKEN` instead.
+permissions it needs, is on each [adapter page](/adapters/). You can also register and remove provider keys from
+`freeweave dashboard` (the **Secrets** tab, or via **Connect…** on the **Checks** tab). In CI, set
+`FREEWEAVE_<PROVIDER>_TOKEN` instead.
 
 Not sure which token, or which scopes? Ask first:
 
@@ -93,6 +95,47 @@ billing kill switch, or caps at $0. `freeweave guard` shows what is missing.
 freeweave watch --webhook https://discord.com/api/webhooks/...
 freeweave graph --live --open
 ```
+
+## Fastest start: GitHub login only (no credit card)
+
+If you don't want to set up billing accounts or enter a credit card on your first deploy, start with providers that
+sign in with **Continue with GitHub** and have no-card free plans:
+
+| Layer | Providers (GitHub login, no card) |
+| --- | --- |
+| Frontend | Netlify (commercial OK), Vercel (`usage: personal`) |
+| Backend | Render (Node.js, Python, or Docker) |
+| Database | Neon (Postgres), Supabase (Postgres), Turso (SQLite), Upstash (Redis) |
+
+A typical full-stack app (static frontend + backend + Postgres) only needs three GitHub-linked accounts and zero
+credit cards:
+
+```yaml
+project: my-app
+usage: personal          # use "commercial" to skip non-commercial plans such as Vercel Hobby
+
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    spa: true
+    proxy:
+      /api: ${api.url}
+  api:
+    layer: backend
+    runtime: node        # node | python | docker
+    repo: https://github.com/you/my-app
+    path: ./api
+    env:
+      DATABASE_URL: ${db.url}
+  db:
+    layer: database
+    engine: postgres
+```
+
+Run `npx freeweave init --accept-tos`, then either open `npx freeweave dashboard` and click **Connect…** on the
+**Checks** tab to paste each token, or run `npx freeweave keys add <provider>` in your terminal. Providers that can
+bill you (Google Cloud Run, Backblaze B2) can wait until you actually need them.
 
 ## Try the example
 

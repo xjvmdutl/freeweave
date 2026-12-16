@@ -105,7 +105,7 @@ describe("dashboard API", () => {
   afterEach(() => {
     // Whatever each test did, no response carried a secret value or a provider token.
     const all = seen.map((r) => r.body).join("\n");
-    for (const secret of ["hunter2", "old-secret-value", "pg-provider-token", "edge-provider-token", LITERAL_KEY, "new-secret-value"]) {
+    for (const secret of ["hunter2", "old-secret-value", "pg-provider-token", "edge-provider-token", LITERAL_KEY, "new-secret-value", "new-provider-secret-tok"]) {
       expect(all).not.toContain(secret);
     }
   });
@@ -362,6 +362,57 @@ describe("dashboard API", () => {
       expect((await call("POST", "/api/secret", { body: { version: v, name: "OK", value: "" } })).status).toBe(400);
       expect((await call("POST", "/api/secret", { body: { version: v, name: "OK", value: "new-secret-value", component: "nope", key: "OK" } })).status).toBe(400);
       expect(await store.get(userSecretKey("demo", "OK"))).toBeNull();
+    });
+  });
+
+  describe("provider keys", () => {
+    it("verifies and stores a provider token in the keychain, refuses a second account, and removes it", async () => {
+      saveState(cwd, { ...loadState(cwd), accounts: {} });
+      const verifying: ProviderAdapter = {
+        ...a.list[0]!,
+        setup: () => ({ steps: ["Open console", "Create token"] }),
+        verify: async ({ token }) => {
+          if (token === "bad-tok-new-provider-secret-tok") throw new Error(`Invalid token ${token}`);
+          return { provider: "pg", accountId: token.includes("second") ? "acct-2" : "acct-1", label: "My Org" };
+        },
+      };
+      const dash = make({ adapters: [verifying, a.list[1]!] });
+
+      // Bad token error is scrubbed so the token never echoes back.
+      const bad = await call("POST", "/api/keys", { body: { provider: "pg", token: "bad-tok-new-provider-secret-tok" }, dash });
+      expect(bad.status).toBe(400);
+      expect(bad.json().error).toContain("[redacted]");
+      expect(await store.get("pg")).toBeNull();
+
+      // Valid token verifies, saves to keychain, and updates state + view.
+      const ok = await call("POST", "/api/keys", { body: { provider: "pg", token: "new-provider-secret-tok\n" }, dash });
+      expect(ok.status).toBe(200);
+      expect(ok.json().registered).toEqual({ provider: "pg", accountId: "acct-1", label: "My Org" });
+      expect(await store.get("pg")).toBe("new-provider-secret-tok");
+      expect(loadState(cwd).accounts.pg).toBe("acct-1");
+      const pgInfo = ok.json().providers.find((x: { id: string }) => x.id === "pg");
+      expect(pgInfo).toMatchObject({ id: "pg", accountId: "acct-1", setupSteps: ["Open console", "Create token"], docsUrl: "https://xjvmdutl.github.io/freeweave/adapters/pg" });
+
+      // One account per provider (ComplianceError -> 409).
+      const second = await call("POST", "/api/keys", { body: { provider: "pg", token: "second-new-provider-secret-tok" }, dash });
+      expect(second.status).toBe(409);
+      expect(second.json().error).toContain("Refused:");
+      expect(loadState(cwd).accounts.pg).toBe("acct-1");
+
+      // Remove clears keychain and state.
+      const rm = await call("POST", "/api/keys/remove", { body: { provider: "pg" }, dash });
+      expect(rm.status).toBe(200);
+      expect(rm.json().removed).toBe("pg");
+      expect(await store.get("pg")).toBeNull();
+      expect(loadState(cwd).accounts.pg).toBeUndefined();
+    });
+
+    it("refuses adding keys before ToS is accepted and rejects unknown or empty inputs", async () => {
+      saveState(cwd, { ...loadState(cwd), tosAcceptedAt: null, accounts: {} });
+      expect((await call("POST", "/api/keys", { body: { provider: "pg", token: "new-provider-secret-tok" } })).status).toBe(400);
+      expect((await call("POST", "/api/keys", { body: { provider: "unknown", token: "new-provider-secret-tok" } })).status).toBe(400);
+      expect((await call("POST", "/api/keys", { body: { provider: "pg", token: "   " } })).status).toBe(400);
+      expect((await call("POST", "/api/keys/remove", { body: { provider: "unknown" } })).status).toBe(400);
     });
   });
 
