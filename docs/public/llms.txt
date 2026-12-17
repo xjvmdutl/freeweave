@@ -12,7 +12,9 @@
 ## Docs
 
 - [Getting started](https://xjvmdutl.github.io/freeweave/guide/getting-started): install, write stack.yaml, register keys, deploy; no-credit-card quickstart
+- [Deploy a full-stack app for free without a credit card](https://xjvmdutl.github.io/freeweave/guide/free-full-stack): Netlify or Vercel + Render + Neon, step by step
 - [FAQ](https://xjvmdutl.github.io/freeweave/guide/faq): is it free, which providers, provider terms, commercial use, limits
+- [Cloud free tier limits compared](https://xjvmdutl.github.io/freeweave/free-tier-limits): free-plan limits of all thirteen providers by layer (database, backend, frontend, storage, queue, observability), with commercial-use terms and review dates
 - [Comparison](https://xjvmdutl.github.io/freeweave/guide/comparison): vs combining free tiers by hand, vs Coolify and Dokploy
 - [stack.yaml](https://xjvmdutl.github.io/freeweave/guide/stack-yaml): the configuration format
 - [Commands](https://xjvmdutl.github.io/freeweave/guide/commands): init, keys, plan, up, down, status, watch, relocate, graph, dashboard, mcp

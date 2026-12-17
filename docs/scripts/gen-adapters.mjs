@@ -123,10 +123,71 @@ function index(lang) {
   return out.join("\n") + "\n";
 }
 
+// One page comparing every free plan by layer: the question people (and AI search) ask is "which free tier
+// for my database / backend / frontend", not "what does provider X give".
+const L = {
+  en: {
+    title: "Cloud free tier limits compared",
+    desc: (n, d) => `Free-tier limits of ${n} cloud providers (Cloudflare, Vercel, Netlify, Render, Google Cloud Run, Neon, Supabase, TiDB Cloud, Turso, MongoDB Atlas, Upstash, Backblaze B2, Grafana Cloud) side by side, by layer, with commercial-use terms. Last reviewed ${d}.`,
+    lead: (n, d) => `These are the free-plan limits of ${n} cloud providers, grouped by what you would host on them. Every number comes from the provider's official pricing or docs page (linked on each provider's page) and is the same number FreeWeave's planner enforces. Last reviewed **${d}**; providers change their plans, so check the source before you rely on one.`,
+    layers: { database: "Databases", backend: "Backends and functions", frontend: "Frontends and static sites", storage: "Object storage", queue: "Queues", observability: "Observability" },
+    cols: ["Provider", "Free limits", "Free-plan behaviour", "Commercial use", "Reviewed"],
+    yes: "yes", no: "no (non-commercial)", none: "—",
+    after: "FreeWeave reads live usage from these providers and places each component of your `stack.yaml` on a plan with room left; `freeweave watch` warns before a limit runs out. See [Getting started](/guide/getting-started).",
+    providerPage: "/adapters/",
+  },
+  ko: {
+    title: "클라우드 무료 플랜 한도 비교",
+    desc: (n, d) => `클라우드 ${n}곳(Cloudflare, Vercel, Netlify, Render, Google Cloud Run, Neon, Supabase, TiDB Cloud, Turso, MongoDB Atlas, Upstash, Backblaze B2, Grafana Cloud)의 무료 플랜 한도를 레이어별로 나란히 비교하고 상업적 이용 가능 여부도 함께 보여 줍니다. 마지막 검토 ${d}.`,
+    lead: (n, d) => `클라우드 ${n}곳의 무료 플랜 한도를 무엇을 올릴지(레이어) 기준으로 묶었습니다. 모든 숫자는 각 서비스의 공식 가격·문서 페이지에서 가져왔고(서비스별 페이지에 출처 링크), FreeWeave planner가 실제로 적용하는 값과 같습니다. 마지막 검토 **${d}**. 플랜은 바뀔 수 있으니 중요한 결정 전에는 출처를 확인하세요.`,
+    layers: { database: "데이터베이스", backend: "백엔드·함수", frontend: "프론트엔드·정적 사이트", storage: "오브젝트 스토리지", queue: "큐", observability: "관측" },
+    cols: ["서비스", "무료 한도", "무료 플랜 동작", "상업적 이용", "검토일"],
+    yes: "가능", no: "불가 (비상업용)", none: "—",
+    after: "FreeWeave는 이 서비스들의 실시간 사용량을 읽어 `stack.yaml`의 컴포넌트마다 여유가 남은 플랜에 배치하고, `freeweave watch`가 한도가 바닥나기 전에 알려 줍니다. [빠르게 시작하기](/ko/guide/getting-started)를 보세요.",
+    providerPage: "/ko/adapters/",
+  },
+};
+
+const QL = { en: {"workerRequests": "Worker requests", "storageMB": "Storage", "storageGB": "Storage", "d1RowsRead": "D1 rows read", "d1RowsWritten": "D1 rows written", "r2ClassA": "R2 Class A operations", "r2ClassB": "R2 Class B operations", "hyperdriveConfigs": "Hyperdrive configs", "hyperdriveQueries": "Hyperdrive queries", "queues": "Queues", "queueOps": "Queue operations", "queueMessages": "Messages", "doRequests": "Durable Object requests", "doDurationGBs": "Durable Object duration", "doRowsRead": "Durable Object rows read", "doRowsWritten": "Durable Object rows written", "doStorageGB": "Durable Object storage", "vcpuSeconds": "vCPU time", "gibSeconds": "Memory time", "requests": "Requests", "egressGB": "Egress", "buildMinutes": "Build minutes", "artifactStorageMB": "Image storage", "scheduledJobs": "Scheduled jobs", "stacks": "Stacks", "activeSeries": "Active metric series", "logsGB": "Logs", "tracesGB": "Traces", "buckets": "Buckets", "clusters": "Clusters", "freeClusters": "Free clusters", "activeProjects": "Active projects", "databases": "Databases", "rowsRead": "Rows read", "rowsWritten": "Rows written", "commands": "Commands", "bandwidthGB": "Bandwidth", "credits": "Credits", "functionInvocations": "Function invocations", "activeCpuHours": "Active CPU", "instanceHours": "Instance hours"}, ko: {"workerRequests": "Worker 요청", "storageMB": "저장 용량", "storageGB": "저장 용량", "d1RowsRead": "D1 읽은 행", "d1RowsWritten": "D1 쓴 행", "r2ClassA": "R2 Class A 작업", "r2ClassB": "R2 Class B 작업", "hyperdriveConfigs": "Hyperdrive 설정", "hyperdriveQueries": "Hyperdrive 쿼리", "queues": "큐", "queueOps": "큐 작업", "queueMessages": "메시지", "doRequests": "Durable Object 요청", "doDurationGBs": "Durable Object 실행 시간", "doRowsRead": "Durable Object 읽은 행", "doRowsWritten": "Durable Object 쓴 행", "doStorageGB": "Durable Object 저장 용량", "vcpuSeconds": "vCPU 시간", "gibSeconds": "메모리 시간", "requests": "요청", "egressGB": "외부 전송량", "buildMinutes": "빌드 시간", "artifactStorageMB": "이미지 저장 용량", "scheduledJobs": "예약 작업", "stacks": "스택", "activeSeries": "활성 메트릭 시리즈", "logsGB": "로그", "tracesGB": "트레이스", "buckets": "버킷", "clusters": "클러스터", "freeClusters": "무료 클러스터", "activeProjects": "활성 프로젝트", "databases": "DB", "rowsRead": "읽은 행", "rowsWritten": "쓴 행", "commands": "명령", "bandwidthGB": "대역폭", "credits": "크레딧", "functionInvocations": "함수 호출", "activeCpuHours": "활성 CPU", "instanceHours": "인스턴스 시간"} };
+const ENGINE = { postgres: "Postgres", mysql: "MySQL", sqlite: "SQLite", mongodb: "MongoDB", redis: "Redis" };
+
+function limitsPage(lang) {
+  const t = T[lang], l = L[lang];
+  const reviewed = adapters.map((a) => a.meta.tos.reviewedAt).filter(Boolean).sort().at(-1);
+  const n = adapters.length;
+  const out = ["---", `description: "${l.desc(n, reviewed).replace(/"/g, '\\"')}"`, "aside: false", "pageClass: fw-wide", "---", "", t.gen, "", `# ${l.title}`, "", l.lead(n, reviewed)];
+  for (const layer of Object.keys(l.layers)) {
+    const rows = adapters.filter((a) => a.meta.layers.includes(layer));
+    if (!rows.length) continue;
+    out.push("", `## ${l.layers[layer]}`, "", `| ${l.cols.join(" | ")} |`, `| ${l.cols.map(() => "---").join(" | ")} |`);
+    for (const { meta: m } of rows) {
+      const qs = m.quotas.filter((q) => !q.layers || q.layers.includes(layer));
+      const limits = qs.map((q) => {
+        const unit = q.unit === "count" ? "" : ` ${q.unit}`;
+        const scope = q.scope === "resource" ? `, ${t.scopes.resource}` : "";
+        const per = q.period === "none" ? "" : ` / ${t.periods[q.period]}`;
+        return `${QL[lang][q.key] ?? q.key}: ${fmt(q.limit)}${unit}${per}${scope}`;
+      });
+      const engines = layer === "database" && m.engines?.length ? [`**${m.engines.map((e) => ENGINE[e] ?? e).join(", ")}**`] : [];
+      const beh = [];
+      for (const b of m.freeTier ?? []) {
+        if (b.layers && !b.layers.includes(layer)) continue;
+        if (b.idleStopMinutes !== undefined) beh.push(t.idle(b.idleStopMinutes, b.wakeSeconds));
+        if (b.pausedAfterIdleDays !== undefined) beh.push(t.paused(b.pausedAfterIdleDays));
+        if (b.instance) beh.push(t.instance(b.instance));
+      }
+      out.push(`| [${m.displayName}](${l.providerPage}${m.id}) | ${[...engines, ...limits].join("<br>") || l.none} | ${beh.join("<br>") || l.none} | ${m.tos.commercialAllowed ? l.yes : l.no} | ${m.tos.reviewedAt ?? t.never} |`);
+    }
+  }
+  out.push("", l.after);
+  return out.join("\n") + "\n";
+}
+
 for (const lang of ["en", "ko"]) {
   const dir = join(root, lang === "en" ? "adapters" : "ko/adapters");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "index.md"), index(lang));
   for (const a of adapters) writeFileSync(join(dir, `${a.meta.id}.md`), page(a, lang));
+  writeFileSync(join(root, lang === "en" ? "free-tier-limits.md" : "ko/free-tier-limits.md"), limitsPage(lang));
 }
 console.log(`adapter pages: ${adapters.map((a) => a.meta.id).join(", ")} (en, ko)`);
