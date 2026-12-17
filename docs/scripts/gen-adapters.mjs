@@ -155,7 +155,8 @@ function limitsPage(lang) {
   const t = T[lang], l = L[lang];
   const reviewed = adapters.map((a) => a.meta.tos.reviewedAt).filter(Boolean).sort().at(-1);
   const n = adapters.length;
-  const out = ["---", `description: "${l.desc(n, reviewed).replace(/"/g, '\\"')}"`, "aside: false", "pageClass: fw-wide", "---", "", t.gen, "", `# ${l.title}`, "", l.lead(n, reviewed)];
+  // A JSON string is a valid YAML scalar, with every quote and backslash escaped.
+  const out = ["---", `description: ${JSON.stringify(l.desc(n, reviewed))}`, "aside: false", "pageClass: fw-wide", "---", "", t.gen, "", `# ${l.title}`, "", l.lead(n, reviewed)];
   for (const layer of Object.keys(l.layers)) {
     const rows = adapters.filter((a) => a.meta.layers.includes(layer));
     if (!rows.length) continue;
