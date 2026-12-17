@@ -1,0 +1,81 @@
+/* FreeWeave colors: the three threads of the logo (teal, indigo, orange). */
+:root {
+  --vp-c-brand-1: #0f766e;
+  --vp-c-brand-2: #0d9488;
+  --vp-c-brand-3: #14b8a6;
+  --vp-c-brand-soft: rgba(20, 184, 166, 0.14);
+  --fw-indigo: #6366f1;
+  --fw-orange: #f97316;
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #0d9488 10%, #6366f1 55%, #f97316 95%);
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, rgba(20, 184, 166, 0.55) 30%, rgba(99, 102, 241, 0.45) 60%, rgba(249, 115, 22, 0.4));
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #2dd4bf;
+  --vp-c-brand-2: #14b8a6;
+  --vp-c-brand-3: #0d9488;
+  --vp-c-brand-soft: rgba(45, 212, 191, 0.16);
+  --vp-home-hero-name-background: linear-gradient(120deg, #2dd4bf 10%, #818cf8 55%, #fb923c 95%);
+}
+
+@media (min-width: 640px) {
+  :root { --vp-home-hero-image-filter: blur(72px); }
+}
+
+/* Home page sections below the features. */
+.fw-section {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+@media (min-width: 640px) { .fw-section { padding: 0 48px; } }
+@media (min-width: 960px) { .fw-section { padding: 0 64px; } }
+
+.fw-section h2 {
+  border-top: none !important;
+  margin-top: 56px !important;
+  padding-top: 0 !important;
+}
+.fw-lede { color: var(--vp-c-text-2); margin-top: 4px; }
+
+.fw-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+.fw-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+  text-decoration: none !important;
+  color: var(--vp-c-text-1) !important;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.fw-provider:hover { border-color: var(--vp-c-brand-2); transform: translateY(-1px); }
+.fw-provider strong { font-size: 15px; }
+.fw-provider span { font-size: 13px; color: var(--vp-c-text-2); }
+
+.fw-shot {
+  margin: 20px 0 0;
+  border-radius: 12px;
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+}
+.fw-caption { font-size: 13px; color: var(--vp-c-text-2); margin-top: 8px; text-align: center; }
+
+.fw-cta {
+  margin: 56px 0 72px;
+  padding: 28px 32px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(20, 184, 166, 0.12), rgba(99, 102, 241, 0.12) 55%, rgba(249, 115, 22, 0.12));
+  border: 1px solid var(--vp-c-divider);
+}
+.fw-cta p { margin: 6px 0 0; }
