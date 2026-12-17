@@ -153,10 +153,14 @@ const ENGINE = { postgres: "Postgres", mysql: "MySQL", sqlite: "SQLite", mongodb
 
 function limitsPage(lang) {
   const t = T[lang], l = L[lang];
-  const reviewed = adapters.map((a) => a.meta.tos.reviewedAt).filter(Boolean).sort().at(-1);
+  const dates = adapters.map((a) => a.meta.tos.reviewedAt).filter(Boolean).sort();
+  const reviewed = dates.at(-1);
+  // The year in the title is the year of the *oldest* review, so "(2027)" only appears once every provider has been
+  // re-checked in 2027: people search "free tier limits 2027", and the year must not claim more than the data.
+  const title = `${l.title} (${dates[0].slice(0, 4)})`;
   const n = adapters.length;
   // A JSON string is a valid YAML scalar, with every quote and backslash escaped.
-  const out = ["---", `description: ${JSON.stringify(l.desc(n, reviewed))}`, "aside: false", "pageClass: fw-wide", "---", "", t.gen, "", `# ${l.title}`, "", l.lead(n, reviewed)];
+  const out = ["---", `description: ${JSON.stringify(l.desc(n, reviewed))}`, "aside: false", "pageClass: fw-wide", "---", "", t.gen, "", `# ${title}`, "", l.lead(n, reviewed)];
   for (const layer of Object.keys(l.layers)) {
     const rows = adapters.filter((a) => a.meta.layers.includes(layer));
     if (!rows.length) continue;
