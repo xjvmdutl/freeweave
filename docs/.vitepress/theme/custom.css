@@ -79,3 +79,11 @@
   border: 1px solid var(--vp-c-divider);
 }
 .fw-cta p { margin: 6px 0 0; }
+
+/* Wide tables (free tier limits compared): use the full content width and keep the limits column readable. */
+.fw-wide .VPDoc.has-sidebar .content-container,
+.fw-wide .VPDoc .content-container { max-width: 1100px; }
+.fw-wide .vp-doc table { display: table; width: 100%; }
+.fw-wide .vp-doc td:nth-child(2) { min-width: 320px; }
+.fw-wide .vp-doc td:first-child,
+.fw-wide .vp-doc td:last-child { white-space: nowrap; }

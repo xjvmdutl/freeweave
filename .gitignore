@@ -19,5 +19,7 @@ packages/core/LICENSE
 # docs: generated adapter pages and build output
 docs/adapters/
 docs/ko/adapters/
+docs/free-tier-limits.md
+docs/ko/free-tier-limits.md
 docs/.vitepress/dist/
 docs/.vitepress/cache/
