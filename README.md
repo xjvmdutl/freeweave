@@ -1,3 +1,5 @@
+<img src="docs/public/logo.svg" width="72" alt="FreeWeave logo">
+
 # FreeWeave
 
 **Your cloud stack. $0/month.**

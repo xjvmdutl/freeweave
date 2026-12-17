@@ -1,3 +1,5 @@
+<img src="docs/public/logo.svg" width="72" alt="FreeWeave logo">
+
 # FreeWeave
 
 **내 클라우드 스택, 월 0원.**

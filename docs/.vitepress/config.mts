@@ -1,6 +1,8 @@
 import { defineConfig } from "vitepress";
 
 const repo = "https://github.com/xjvmdutl/freeweave";
+const site = "https://xjvmdutl.github.io/freeweave/";
+const description = "Combine free tiers across clouds into one stack, with each provider's terms enforced in code.";
 
 const guide = (prefix: string, t: Record<string, string>) => [
   {
@@ -52,18 +54,31 @@ const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", st
 
 export default defineConfig({
   title: "FreeWeave",
-  description: "Combine free tiers across clouds into one stack, with each provider's terms enforced in code.",
+  description,
   // Served from GitHub Pages at /freeweave/; set DOCS_BASE=/ for a custom domain.
   base: process.env.DOCS_BASE ?? "/freeweave/",
   cleanUrls: true,
-  sitemap: { hostname: "https://xjvmdutl.github.io/freeweave/" },
+  sitemap: { hostname: site },
   lastUpdated: true,
   srcExclude: ["README.md", "scripts/**"],
   head: [
     ["meta", { name: "theme-color", content: "#0f766e" }],
+    ["link", { rel: "icon", type: "image/svg+xml", href: "/freeweave/logo.svg" }],
+    // Link previews (Slack, X, Discord, KakaoTalk…): og.png is rendered from scripts/og.html by `pnpm og`.
+    ["meta", { property: "og:type", content: "website" }],
+    ["meta", { property: "og:site_name", content: "FreeWeave" }],
+    ["meta", { property: "og:title", content: "FreeWeave: your cloud stack, $0/month" }],
+    ["meta", { property: "og:description", content: description }],
+    ["meta", { property: "og:image", content: `${site}og.png` }],
+    ["meta", { property: "og:image:width", content: "1200" }],
+    ["meta", { property: "og:image:height", content: "630" }],
+    ["meta", { property: "og:image:alt", content: "FreeWeave: one stack across thirteen cloud free tiers, with each provider's terms enforced in code" }],
+    ["meta", { name: "twitter:card", content: "summary_large_image" }],
+    ["meta", { name: "twitter:image", content: `${site}og.png` }],
     ["link", { rel: "alternate", type: "text/plain", title: "llms.txt", href: "/freeweave/llms.txt" }],
   ],
   themeConfig: {
+    logo: "/logo.svg",
     socialLinks: [{ icon: "github", link: repo }],
     search: { provider: "local" },
     editLink: { pattern: `${repo}/edit/main/docs/:path` },

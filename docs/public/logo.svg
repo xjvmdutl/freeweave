@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-width="9">
+  <title>FreeWeave</title>
+  <!-- A 2×2 weave: each thread goes over one crossing and under the next. The gaps are cut with masks so the mark
+       works on any background. -->
+  <defs>
+    <mask id="fw-under-h" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <rect x="34" y="14" width="16" height="16" fill="#000"/>
+      <rect x="14" y="34" width="16" height="16" fill="#000"/>
+    </mask>
+    <mask id="fw-under-v" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <rect x="14" y="14" width="16" height="16" fill="#000"/>
+      <rect x="34" y="34" width="16" height="16" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="rotate(45 32 32) translate(32 32) scale(0.92) translate(-32 -32)">
+  <g mask="url(#fw-under-v)" stroke="#6366f1">
+    <path d="M22 8v48"/>
+    <path d="M42 8v48"/>
+  </g>
+  <g mask="url(#fw-under-h)">
+    <path d="M8 22h48" stroke="#14b8a6"/>
+    <path d="M8 42h48" stroke="#f97316"/>
+  </g>
+  </g>
+</svg>
