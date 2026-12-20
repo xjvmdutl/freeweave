@@ -2,6 +2,7 @@
 
 | Command | What it does |
 | --- | --- |
+| `demo [--port 8081] [--no-open] [--no-dashboard]` | Try it with no account or key: a sample app's plan, usage and dashboard on made-up data. Nothing is created and nothing leaves the machine |
 | `init [--accept-tos]` | Accept the terms notice; write `stack.yaml` (drafted from the repo when possible) |
 | `detect [dir] [--write]` | Print a `stack.yaml` draft for a repository |
 | `adapters` | List adapters, where they come from, and their terms facts |

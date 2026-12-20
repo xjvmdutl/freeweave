@@ -36,7 +36,13 @@ features:
 
 ## Try it in 30 seconds
 
-No account needed to see what it would do. Deploying for real needs one free Neon API key, no card.
+See it first with no account, key or card: a sample app's plan, usage warnings and dashboard on made-up data.
+
+```bash
+npx freeweave demo
+```
+
+Then your own app. Planning needs no account; deploying for real needs one free Neon API key, no card.
 
 ```bash
 npx freeweave init --accept-tos   # stack.yaml: one database (or drafted from your code)

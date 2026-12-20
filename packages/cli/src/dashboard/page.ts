@@ -8,6 +8,7 @@ const CSS = `
     background:color-mix(in srgb, var(--card) 92%, transparent); border-bottom:1px solid var(--line); backdrop-filter: blur(6px); }
   .top h1 { font-size:19px; margin:0; }
   .top .file { color:var(--muted); font-size:12px; }
+  .top .demo { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; border-radius:999px; padding:2px 10px; font-size:12px; font-weight:600; }
   .top label { font-size:12px; color:var(--muted); display:flex; gap:6px; align-items:center; }
   .top .spacer { flex:1; }
   button, select, input, textarea { font:inherit; font-size:13px; color:var(--ink); }
@@ -108,7 +109,7 @@ ${GRAPH_CSS}${CSS}</style>
 </head>
 <body>
 <div class="top">
-  <h1 id="project">FreeWeave</h1><span class="file" id="file"></span>
+  <h1 id="project">FreeWeave</h1><span class="demo" id="demo" hidden>DEMO · made-up data, nothing is deployed</span><span class="file" id="file"></span>
   <label>usage <select id="usage"><option>personal</option><option>commercial</option></select></label>
   <label>region hint <select id="region"></select></label>
   <span class="spacer"></span>
@@ -182,6 +183,7 @@ function switchTab(next) { tab = next; renderTabs(); renderPanel(); }
 // ---------- canvas ----------
 function render() {
   $("#project").textContent = V.project || "FreeWeave";
+  $("#demo").hidden = !V.demo;
   $("#file").textContent = V.file ? V.file + (V.preview ? " · preview: no accounts registered, every provider considered" : "") : "";
   document.title = (V.project || "stack") + " · FreeWeave dashboard";
   $("#error").innerHTML = V.error ? '<div class="error">' + esc(V.error) + "</div>" : "";
