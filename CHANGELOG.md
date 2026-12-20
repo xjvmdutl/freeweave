@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2
+
+- `freeweave demo`: try FreeWeave with no account, key or card. A sample app (frontend + backend + Postgres) on
+  made-up Netlify, Render and Neon accounts: the plan, free-tier warnings and usage are printed, then the dashboard
+  opens on fake data with a DEMO badge. Nothing is created and no request reaches a provider; `--no-dashboard`
+  prints only.
+
 ## 0.9.1
 
 - Missing `stack.yaml` hint (#142): `plan`, `up`, `down`, `graph`, `mesh`, `relocate`, and `secrets` now print
