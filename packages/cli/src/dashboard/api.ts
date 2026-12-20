@@ -91,6 +91,8 @@ export interface DashboardDeps {
   relocate?: (args: string[], deps: RelocateDeps) => Promise<number>;
   /** Live HTTP probe for `/api/health/probe`; `globalThis.fetch` unless a test replaces it. */
   fetch?: typeof fetch;
+  /** `freeweave demo`: made-up accounts and data, so the page says so on every view. */
+  demo?: boolean;
 }
 
 export interface Dashboard {
@@ -453,6 +455,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       file: shownFile,
       version,
       project: stack.project,
+      demo: deps.demo === true,
       usage: stack.usage,
       regionHint: stack.regionHint ?? null,
       preview,

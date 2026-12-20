@@ -19,6 +19,7 @@ import { upCommand } from "./up.js";
 import { renderPreflight, runPreflight } from "./preflight.js";
 import { graphCommand } from "./graph/command.js";
 import { dashboardCommand } from "./dashboard/command.js";
+import { demoCommand } from "./demo.js";
 import { downCommand } from "./down.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
@@ -31,6 +32,9 @@ const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION_
 const HELP = `freeweave — weave free-tier cloud services into one stack
 
 Usage:
+  freeweave demo [--port 8081] [--no-open] [--no-dashboard]
+                                          Try it with no account or key: a sample app's plan, usage and
+                                          dashboard on made-up data (nothing is created)
   freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml (drafted from the repo when it can)
   freeweave detect [dir] [--write]        Draft a stack.yaml from the repository (frameworks, wrangler, Prisma, Drizzle)
   freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
@@ -338,6 +342,9 @@ async function main(argv: string[]): Promise<number> {
             }
           : undefined,
       });
+
+    case "demo":
+      return demoCommand(rest, { adapters });
 
     case "graph":
       return graphCommand(rest, { adapters, store: await store(), cwd });

@@ -24,7 +24,14 @@ English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/free
 
 ## Try it in 30 seconds
 
-No account needed to see what it would do:
+No account, key or card needed: a sample app (frontend + backend + Postgres) with its plan, usage warnings and
+the dashboard, on made-up data. Nothing is created.
+
+```bash
+npx freeweave demo
+```
+
+Then on your own app, still without an account:
 
 ```bash
 mkdir my-app && cd my-app
