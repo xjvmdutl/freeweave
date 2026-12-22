@@ -19,6 +19,7 @@
 | `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic, and the kill switch when Cloudflare is registered), print the rest |
 | `guard confirm <provider>` | Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts) |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
+| `run [-f file] [-c <component> \| --all-outputs] -- <command> [args…]` | Run a local command (e.g. DB migrations, dev server) with the stack's resolved outputs and keychain secrets in its env |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
 | `dashboard [--port 8081] [-f file]` | A local page (127.0.0.1 only) to add, wire and edit components in `stack.yaml`, see placement and usage, and run `up` |
