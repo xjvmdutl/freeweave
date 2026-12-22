@@ -9,11 +9,11 @@ hero:
     alt: FreeWeave
   actions:
     - theme: brand
+      text: 스택 플래너 체험
+      link: /ko/planner
+    - theme: alt
       text: 시작하기
       link: /ko/guide/getting-started
-    - theme: alt
-      text: 약관 준수 방식
-      link: /ko/guide/compliance
     - theme: alt
       text: GitHub
       link: https://github.com/xjvmdutl/freeweave
