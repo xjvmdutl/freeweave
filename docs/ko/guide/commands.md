@@ -19,6 +19,7 @@
 | `guard setup <provider> [--yes]` | 서비스 API로 만들 수 있는 장치를 만들고(Cloud Run: 예산 + Pub/Sub 토픽, Cloudflare를 등록했으면 킬 스위치까지) 나머지 단계를 출력 |
 | `guard confirm <provider>` | FreeWeave가 확인할 수 없는 장치(B2 Caps & Alerts)를 직접 만들었다고 기록 |
 | `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
+| `run [-f file] [-c <component> \| --all-outputs] -- <command> [args…]` | 스택의 배포 결과와 키체인 시크릿을 환경변수로 주입해 로컬 명령(DB 마이그레이션, 개발 서버 등) 실행 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
 | `dashboard [--port 8081] [-f file]` | `stack.yaml`의 컴포넌트를 추가·연결·수정하고, 배치와 사용량을 보고, `up`을 실행하는 로컬 페이지(127.0.0.1 전용) |

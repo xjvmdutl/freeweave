@@ -21,6 +21,7 @@ import { graphCommand } from "./graph/command.js";
 import { dashboardCommand } from "./dashboard/command.js";
 import { demoCommand } from "./demo.js";
 import { downCommand } from "./down.js";
+import { runCommand } from "./run.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
 import { meshCommand } from "./mesh.js";
@@ -71,6 +72,9 @@ Usage:
   freeweave guard confirm <provider>      Record that you set up a guard FreeWeave can't check
   freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
                                           Delete what up created (data needs the project name typed)
+  freeweave run [-f stack.yaml] [-c <component> | --all-outputs] -- <command> [args...]
+                                          Run a local command (e.g. DB migration, dev server) with the
+                                          stack's resolved outputs and keychain secrets in its env
   freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
   freeweave dashboard [--port 8081] [-f stack.yaml]
@@ -327,6 +331,9 @@ async function main(argv: string[]): Promise<number> {
             }
           : undefined,
       });
+
+    case "run":
+      return runCommand(rest, { store: await store(), cwd });
 
     case "guard":
       return guardCommand(rest, {
