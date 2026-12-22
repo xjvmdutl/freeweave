@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dedupeAlerts, evaluateAlerts, toRecords, type UsageRecord } from "./alerts.js";
+import { dedupeAlerts, evaluateAlerts, evaluateInactivityAlerts, toRecords, type UsageRecord } from "./alerts.js";
 import type { QuotaSnapshot } from "./types.js";
 
 const now = new Date("2026-12-04T12:00:00Z");
@@ -68,5 +68,62 @@ describe("dedupeAlerts", () => {
     expect(first.toSend).toHaveLength(1);
     expect(dedupeAlerts([alert], first.sent, new Date(now.getTime() + 3_600_000)).toSend).toHaveLength(0);
     expect(dedupeAlerts([alert], first.sent, new Date(now.getTime() + 7 * 3_600_000)).toSend).toHaveLength(1);
+  });
+});
+
+describe("evaluateInactivityAlerts", () => {
+  const adapter = {
+    id: "supabase",
+    displayName: "Supabase",
+    network: "supabase",
+    layers: ["database" as const],
+    regions: ["us-east"],
+    quotas: [],
+    limitsVerified: true,
+    tos: { url: "https://supabase.com/terms", commercialAllowed: true, intentClause: false, reviewedAt: "2026-12-01" },
+    usageApi: "official" as const,
+    freeTier: [{ layers: ["database" as const], pausedAfterIdleDays: 7 }],
+  };
+  const resources = {
+    db: { provider: "supabase", layer: "database" as const, resourceId: "ref-1", outputs: {}, at: "2026-12-01T00:00:00Z" },
+  };
+
+  it("alerts when usage stays flat across the inactivity warning window (5d of 7d)", () => {
+    const t0 = new Date(now.getTime() - 6 * 86_400_000).toISOString();
+    const t1 = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+    const alerts = evaluateInactivityAlerts({
+      adapters: [adapter],
+      resources,
+      history: [
+        { at: t0, provider: "supabase", key: "storageGB", used: 0.1, limit: 0.5 },
+        { at: t1, provider: "supabase", key: "storageGB", used: 0.1, limit: 0.5 },
+      ],
+      snapshots: {
+        supabase: { provider: "supabase", takenAt: now.toISOString(), confidence: "official", usages: [{ key: "storageGB", used: 0.1, limit: 0.5 }] },
+      },
+      now,
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.id).toBe("supabase:db:idle");
+    expect(alerts[0]!.message).toContain("5d");
+    expect(alerts[0]!.message).toContain("7d");
+  });
+
+  it("stays silent when usage increased during the window", () => {
+    const t0 = new Date(now.getTime() - 6 * 86_400_000).toISOString();
+    const t1 = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+    const alerts = evaluateInactivityAlerts({
+      adapters: [adapter],
+      resources,
+      history: [
+        { at: t0, provider: "supabase", key: "storageGB", used: 0.1, limit: 0.5 },
+        { at: t1, provider: "supabase", key: "storageGB", used: 0.15, limit: 0.5 },
+      ],
+      snapshots: {
+        supabase: { provider: "supabase", takenAt: now.toISOString(), confidence: "official", usages: [{ key: "storageGB", used: 0.15, limit: 0.5 }] },
+      },
+      now,
+    });
+    expect(alerts).toHaveLength(0);
   });
 });
