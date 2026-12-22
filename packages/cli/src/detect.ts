@@ -21,6 +21,8 @@ export interface PackageInfo {
   envKeys: string[];
   /** A Python project (requirements.txt or pyproject.toml, no package.json); deps are normalised requirement names. */
   python?: boolean;
+  /** A Dockerfile project with no package.json or Python manifest (e.g. Spring Boot, Go, Rust). */
+  docker?: boolean;
 }
 
 type Guess = { comment: string };
@@ -35,10 +37,12 @@ export interface FrontendGuess extends Guess {
 export interface BackendGuess extends Guess {
   layer: "backend";
   dir: string;
-  runtime: "node-edge" | "node" | "python";
-  /** Directory the provider builds in (Render's root directory), when it isn't the repo root. */
+  runtime: "node-edge" | "node" | "python" | "docker";
+  /** Directory the provider builds in (Render's root directory, or Cloud Run build context). */
   path?: string;
   main?: string;
+  /** Cold-start hint for heavier runtimes such as JVM/Spring Boot. */
+  expectedStartSeconds?: number;
   dbEnvKey: string;
   /** Its wrangler config declares a queue consumer. */
   consumesQueue?: boolean;
@@ -88,7 +92,17 @@ function frontendOf(p: PackageInfo, notes: string[]): FrontendGuess | null {
   if (has(p, "next")) {
     const config = Object.entries(p.files).find(([f]) => f.startsWith("next.config"))?.[1] ?? "";
     const exported = /output\s*:\s*["']export["']/.test(config);
-    if (!exported) notes.push(`${p.dir}: Next.js without \`output: "export"\` needs a server; FreeWeave frontends are static builds. Add it to next.config, or keep this part elsewhere.`);
+    const standalone = /output\s*:\s*["']standalone["']/.test(config);
+    const hasDocker = p.files["Dockerfile"] !== undefined;
+    const openNext = has(p, "@opennextjs/cloudflare");
+    // SSR Next.js with standalone/Dockerfile or OpenNext deploys as a backend instead of static export.
+    if (!exported && (standalone || hasDocker || openNext)) return null;
+    if (!exported) {
+      notes.push(
+        `${p.dir}: Next.js without \`output: "export"\` needs a server; FreeWeave frontends are static builds. ` +
+          `Add \`output: "export"\` for static hosting, or add \`output: "standalone"\` + a Dockerfile (Cloud Run / Render) or \`@opennextjs/cloudflare\` for SSR.`,
+      );
+    }
     return { layer: "frontend", dir: p.dir, framework: "nextjs", dist: dist("out"), spa: false, apiEnvKey: pick(p.envKeys, /^NEXT_PUBLIC_.*API.*URL$/, "NEXT_PUBLIC_API_URL"), comment: `Next.js${exported ? " static export" : ""} in ${p.dir}` };
   }
   if (has(p, "astro")) return { layer: "frontend", dir: p.dir, framework: "astro", dist: dist("dist"), spa: false, apiEnvKey: pick(p.envKeys, /^PUBLIC_.*API.*URL$/, "PUBLIC_API_URL"), comment: `Astro in ${p.dir}` };
@@ -136,9 +150,59 @@ function pythonBackendOf(p: PackageInfo): BackendGuess | null {
   };
 }
 
+function dockerBackendOf(p: PackageInfo): BackendGuess {
+  const isJava = p.files["exists:pom.xml"] !== undefined || p.files["exists:build.gradle"] !== undefined || p.files["exists:build.gradle.kts"] !== undefined;
+  const isGo = p.files["exists:go.mod"] !== undefined;
+  const isRust = p.files["exists:Cargo.toml"] !== undefined;
+  const hint = isJava ? "Java / Spring Boot Dockerfile" : isGo ? "Go Dockerfile" : isRust ? "Rust Dockerfile" : "Dockerfile";
+  return {
+    layer: "backend",
+    dir: p.dir,
+    runtime: "docker",
+    path: p.dir === "." ? "." : `./${p.dir}`,
+    ...(isJava ? { expectedStartSeconds: 15 } : {}),
+    dbEnvKey: pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
+    mongoEnvKey: pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+    redisEnvKey: pick(p.envKeys, /^(REDIS|CACHE|KV)_?URL$/, "REDIS_URL"),
+    comment: `Docker backend in ${p.dir} (${hint})`,
+  };
+}
+
 function backendOf(p: PackageInfo): BackendGuess | null {
+  if (p.docker) return dockerBackendOf(p);
   if (p.python) return pythonBackendOf(p);
   const at = (f: string) => (p.dir === "." ? `./${f.replace(/^\.\//, "")}` : `./${p.dir}/${f.replace(/^\.\//, "")}`);
+  if (has(p, "next")) {
+    const config = Object.entries(p.files).find(([f]) => f.startsWith("next.config"))?.[1] ?? "";
+    const openNext = has(p, "@opennextjs/cloudflare");
+    const standalone = /output\s*:\s*["']standalone["']/.test(config);
+    const hasDocker = p.files["Dockerfile"] !== undefined;
+    if (openNext) {
+      const mainFile = wranglerMain(p) ?? ".open-next/worker.js";
+      return {
+        layer: "backend",
+        dir: p.dir,
+        runtime: "node-edge",
+        main: at(mainFile),
+        dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
+        mongoEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+        redisEnvKey: pick(p.envKeys, /^(REDIS|CACHE|KV)_?URL$/, "REDIS_URL"),
+        comment: `Next.js SSR backend in ${p.dir} (@opennextjs/cloudflare)`,
+      };
+    }
+    if (standalone || hasDocker) {
+      return {
+        layer: "backend",
+        dir: p.dir,
+        runtime: "docker",
+        path: p.dir === "." ? "." : `./${p.dir}`,
+        dbEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(DATABASE|POSTGRES|PG|MYSQL|DB)_?URL$/, "DATABASE_URL"),
+        mongoEnvKey: prismaEnv(p) ?? pick(p.envKeys, /^(MONGO(DB)?|DATABASE)_?UR[IL]$/, "MONGODB_URI"),
+        redisEnvKey: pick(p.envKeys, /^(REDIS|CACHE|KV)_?URL$/, "REDIS_URL"),
+        comment: `Next.js SSR backend in ${p.dir} (${hasDocker ? "Dockerfile" : 'output: "standalone"'})`,
+      };
+    }
+  }
   const wrangler = wranglerMain(p);
   const edge = wrangler !== undefined || has(p, "wrangler", "hono", "itty-router", "@cloudflare/workers-types");
   const node = has(p, "express", "fastify", "koa", "@nestjs/core", "@hapi/hapi");
@@ -249,8 +313,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   let queue: QueueGuess | null = null;
   let obs: ObservabilityGuess | null = null;
   let cache: DatabaseGuess | null = null;
-  // A root package.json that only holds workspaces is not an app (a root Python project is).
-  const apps = packages.length > 1 ? packages.filter((p) => p.dir !== "." || p.python) : packages;
+  // A root package.json that only holds workspaces is not an app (a root Python or Docker project is).
+  const apps = packages.length > 1 ? packages.filter((p) => p.dir !== "." || p.python || p.docker) : packages;
   for (const p of apps) {
     const f = frontendOf(p, notes);
     if (f) fronts.push(f);
@@ -290,7 +354,7 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   if (obs) components.obs = obs;
   if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue or telemetry. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
-  if (backs.some((b) => !b.main && b.runtime !== "python")) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
+  if (backs.some((b) => !b.main && b.runtime !== "python" && b.runtime !== "docker")) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
   if (backs.some((b) => b.runtime === "node-edge" && b.redisClient === "tcp")) {
     notes.push("A Worker can't open Redis TCP connections (ioredis, redis): use @upstash/redis there, then wire UPSTASH_REDIS_REST_URL and _TOKEN from ${cache.url} and ${cache.token}.");
   }
@@ -332,6 +396,10 @@ export function renderDraft(d: Draft): string {
       if (c.runtime === "python") {
         if (c.path) lines.push(`    path: ${q(c.path)}  # Render builds and starts it in this directory`);
         lines.push("    # repo: https://github.com/you/app  # Render builds Python from Git: set this before `freeweave up`");
+      }
+      if (c.runtime === "docker") {
+        if (c.path) lines.push(`    path: ${q(c.path)}  # build context containing Dockerfile (Cloud Run builds locally; Render also needs repo:)`);
+        if (c.expectedStartSeconds) lines.push(`    expectedStartSeconds: ${c.expectedStartSeconds}`);
       }
       if (c.consumesQueue && d.components.jobs) lines.push("    consumes: [jobs]  # its queue() handler receives the messages");
       const dbc = d.components.db;
@@ -427,10 +495,28 @@ function readPythonProject(root: string, dir: string): PackageInfo | null {
   };
 }
 
+/** A directory with a Dockerfile and no package.json or Python manifest (e.g. Spring Boot, Go, Rust). */
+function readDockerProject(root: string, dir: string): PackageInfo | null {
+  const abs = join(root, dir);
+  const dockerfile = readSmallFile(join(abs, "Dockerfile"));
+  if (dockerfile === null) return null;
+  const files: Record<string, string> = { Dockerfile: dockerfile };
+  for (const marker of ["pom.xml", "build.gradle", "build.gradle.kts", "go.mod", "Cargo.toml"]) {
+    if (existsSync(join(abs, marker))) files[`exists:${marker}`] = "";
+  }
+  return {
+    dir,
+    deps: new Set(),
+    files,
+    envKeys: envKeysIn(abs),
+    docker: true,
+  };
+}
+
 function readPackage(root: string, dir: string): PackageInfo | null {
   const abs = join(root, dir);
   const manifest = readSmallFile(join(abs, "package.json"));
-  if (manifest === null) return readPythonProject(root, dir);
+  if (manifest === null) return readPythonProject(root, dir) ?? readDockerProject(root, dir);
   let pkg: { name?: string; main?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   try {
     pkg = JSON.parse(manifest);
@@ -443,6 +529,7 @@ function readPackage(root: string, dir: string): PackageInfo | null {
     if (text !== null) files[as] = text;
   };
   for (const c of CONFIG_FILES) read(c);
+  read("Dockerfile");
   read("prisma/schema.prisma");
   read("schema.prisma");
   for (const e of ENTRY_FILES) if (existsSync(join(abs, e))) files[`exists:${e}`] = "";
