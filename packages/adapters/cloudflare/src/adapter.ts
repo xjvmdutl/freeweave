@@ -2,6 +2,8 @@ import {
   NotImplementedError,
   type AccountIdentity,
   type Credential,
+  type DiscoveredResource,
+  type Discovery,
   type ProviderAdapter,
   type QuotaSnapshot,
   type QuotaUsage,
@@ -350,6 +352,74 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       if (!cred.accountId) throw new Error("domain() needs the account id from verify().");
       if (resource.layer !== "frontend" && resource.layer !== "backend") throw new Error(`Cloudflare can't attach a domain to a ${resource.layer}`);
       return workerDomain(client(cred), cred.accountId, resource.resourceId, hostname);
+    },
+
+    /**
+     * Workers (with static assets: frontends; else backends), D1 databases, R2 buckets and queues. Read-only: the
+     * workers.dev subdomain is read, never created. A part the token can't read is skipped, not fatal, unless all are.
+     */
+    async discover(cred: Credential): Promise<Discovery> {
+      if (!cred.accountId) throw new Error("discover() needs the account id from verify().");
+      const api = client(cred);
+      const base = `/accounts/${cred.accountId}`;
+      const found: DiscoveredResource[] = [];
+      const failures: string[] = [];
+      const part = async (name: string, fn: () => Promise<void>) => {
+        try {
+          await fn();
+        } catch (e) {
+          if (!(e instanceof CloudflareApiError)) throw e;
+          failures.push(`${name}: ${e.message}`);
+        }
+      };
+      await part("Workers", async () => {
+        let subdomain: string | undefined;
+        try {
+          subdomain = (await api.get<{ subdomain?: string } | null>(`${base}/workers/subdomain`))?.subdomain;
+        } catch (e) {
+          if (!(e instanceof CloudflareApiError)) throw e;
+        }
+        const scripts = await api.get<{ id: string; has_assets?: boolean }[]>(`${base}/workers/scripts`);
+        for (const s of scripts ?? []) {
+          found.push({
+            resourceId: s.id,
+            name: s.id,
+            layer: s.has_assets ? "frontend" : "backend",
+            outputs: { script: s.id, ...(subdomain ? { url: `https://${s.id}.${subdomain}.workers.dev` } : {}) },
+            meta: s.has_assets ? {} : { runtime: "node" },
+          });
+        }
+      });
+      await part("D1", async () => {
+        for (const d of await api.list<{ uuid: string; name: string }>(`${base}/d1/database`)) {
+          found.push({
+            resourceId: d.uuid,
+            name: d.name,
+            layer: "database",
+            outputs: { id: d.uuid, name: d.name, url: `d1://${d.uuid}` },
+            meta: { engine: "sqlite" },
+          });
+        }
+      });
+      await part("R2", async () => {
+        const r = await api.get<{ buckets?: { name: string; location?: string }[] }>(`${base}/r2/buckets`);
+        for (const b of r?.buckets ?? []) {
+          found.push({
+            resourceId: b.name,
+            name: b.name,
+            layer: "storage",
+            region: b.location,
+            outputs: { bucket: b.name, endpoint: `https://${cred.accountId}.r2.cloudflarestorage.com/${b.name}` },
+          });
+        }
+      });
+      await part("Queues", async () => {
+        for (const q of await listQueues(api, cred.accountId!)) {
+          found.push({ resourceId: q.queue_id, name: q.queue_name, layer: "queue", outputs: { id: q.queue_id, name: q.queue_name } });
+        }
+      });
+      if (failures.length === 4) throw new Error(`Cloudflare listed nothing: ${failures.join("; ")}`);
+      return { resources: found, warnings: failures.map((f) => `${f} (the token may lack that Read permission)`) };
     },
 
     async exists(resource, cred) {

@@ -124,3 +124,26 @@ describe("neon exists", () => {
     await expect(neon.exists!({ resourceId: "denied-1", layer: "database" }, cred)).rejects.toThrow(/403/);
   });
 });
+
+describe("neon discover", () => {
+  it("lists projects as Postgres databases and asks for the connection string", async () => {
+    const { fetch, urls } = fake((url) => {
+      if (url.endsWith("/users/me/organizations")) return { json: { organizations: [] } };
+      return { json: { projects: [{ id: "old-fog-1", name: "shop-db", region_id: "aws-us-east-2" }] } };
+    });
+    const { resources, warnings } = await createNeonAdapter({ fetch }).discover!(cred);
+    expect(warnings).toEqual([]);
+    expect(resources).toEqual([
+      {
+        resourceId: "old-fog-1",
+        name: "shop-db",
+        layer: "database",
+        region: "aws-us-east-2",
+        outputs: { projectId: "old-fog-1", region: "aws-us-east-2" },
+        meta: { engine: "postgres" },
+        secretOutputs: [{ key: "url", hint: expect.stringContaining("connection string") }],
+      },
+    ]);
+    expect(urls.every((u) => !/delete|create/i.test(u))).toBe(true);
+  });
+});

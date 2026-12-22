@@ -5,6 +5,8 @@ import {
   type AccountIdentity,
   type Credential,
   type DeployInput,
+  type DiscoveredResource,
+  type Discovery,
   type DnsRecord,
   type DomainStatus,
   type FetchLike,
@@ -35,7 +37,7 @@ interface Service {
   suspended?: string;
   createdAt?: string;
   dashboardUrl?: string;
-  serviceDetails?: { url?: string; plan?: string; region?: string };
+  serviceDetails?: { url?: string; plan?: string; region?: string; runtime?: string; env?: string };
 }
 
 interface Deploy {
@@ -241,6 +243,28 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
       const url = service.serviceDetails?.url ?? (await client.get<Service>(`/services/${service.id}`)).data.serviceDetails?.url;
       if (!url) throw new Error(`Render service ${service.id} is live but has no URL.`);
       return { resourceId: service.id, outputs: { url, serviceId: service.id }, secrets: {} };
+    },
+
+    /** The workspace's web services, as backends. Paid ones are listed with a note: adopting them doesn't make them free. */
+    async discover(cred: Credential): Promise<Discovery> {
+      const services = await servicesOf(cred, await ownerOf(cred));
+      const resources = services.map((s): DiscoveredResource => {
+        const d = s.serviceDetails ?? {};
+        const runtime = d.runtime ?? d.env;
+        const notes: string[] = [];
+        if (d.plan && d.plan !== "free") notes.push(`plan ${d.plan} is not the free plan`);
+        if (s.suspended === "suspended") notes.push("suspended");
+        return {
+          resourceId: s.id,
+          name: s.name,
+          layer: "backend",
+          region: d.region,
+          outputs: { ...(d.url ? { url: d.url } : {}), serviceId: s.id },
+          meta: runtime ? { runtime } : {},
+          notes,
+        };
+      });
+      return { resources, warnings: [] };
     },
 
     async destroy(resource, cred) {

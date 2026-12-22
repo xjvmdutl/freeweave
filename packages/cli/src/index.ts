@@ -27,6 +27,8 @@ import { healthCommand } from "./health.js";
 import { logsCommand } from "./logs.js";
 import { backupCommand } from "./backup.js";
 import { ciCommand } from "./ci.js";
+import { adoptCommand } from "./adopt.js";
+import { promptHidden } from "./prompt.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
 import { meshCommand } from "./mesh.js";
@@ -43,6 +45,9 @@ Usage:
                                           dashboard on made-up data (nothing is created)
   freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml (drafted from the repo when it can)
   freeweave detect [dir] [--write]        Draft a stack.yaml from the repository (frameworks, wrangler, Prisma, Drizzle)
+  freeweave adopt [--providers a,b] [--select 1=db,2=api] [--write]
+                                          List resources already on your accounts and bring the chosen ones
+                                          under FreeWeave without recreating them (read-only at providers)
   freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
   freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
                                           Verify a token and store it in the OS keychain
@@ -77,8 +82,9 @@ Usage:
   freeweave guard setup <provider> [--yes]
                                           Create what the provider's API allows of the guard, print the rest
   freeweave guard confirm <provider>      Record that you set up a guard FreeWeave can't check
-  freeweave down [component ...] [--keep-data] [--yes [--delete-data]]
-                                          Delete what up created (data needs the project name typed)
+  freeweave down [component ...] [--keep-data] [--include-adopted] [--yes [--delete-data]]
+                                          Delete what up created (data needs the project name typed;
+                                          adopted resources are kept unless --include-adopted)
   freeweave run [-f stack.yaml] [-c <component> | --all-outputs] -- <command> [args...]
                                           Run a local command (e.g. DB migration, dev server) with the
                                           stack's resolved outputs and keychain secrets in its env
@@ -405,6 +411,22 @@ async function main(argv: string[]): Promise<number> {
 
     case "ci":
       return ciCommand(rest, { cwd });
+
+    case "adopt":
+      return adoptCommand(rest, {
+        adapters,
+        store: await store(),
+        cwd,
+        ask: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return answer;
+            }
+          : undefined,
+        askSecret: process.stdin.isTTY ? (q) => promptHidden(q) : undefined,
+      });
 
     case "relocate":
       return relocateCommand(rest, {

@@ -96,6 +96,24 @@ describe("down", () => {
     expect(Object.keys(loadState(cwd).resources)).toEqual(["db"]);
   });
 
+  it("keeps adopted resources unless --include-adopted, then confirms them like data", async () => {
+    const st = loadState(cwd);
+    st.resources.api = { ...st.resources.api!, adopted: true };
+    saveState(cwd, st);
+    const a = adapters();
+    expect(await run(["--keep-data"], a, async () => "y")).toBe(0);
+    expect(a.deleted).toEqual([]);
+    expect(out.join("\n")).toMatch(/api: adopted, not created by FreeWeave/);
+
+    expect(await run(["api", "--include-adopted", "--yes"], a)).toBe(1);
+    expect(out.at(-1)).toMatch(/adopted resources/);
+    expect(await run(["api", "--include-adopted"], a, async () => "y")).toBe(1);
+    expect(a.deleted).toEqual([]);
+    expect(await run(["api", "--include-adopted"], a, async () => "demo")).toBe(0);
+    expect(out.join("\n")).toMatch(/Adopted, not created by FreeWeave: api/);
+    expect(a.deleted).toEqual(["edge:backend:w-1"]);
+  });
+
   it("warns when something kept still uses a deleted component", async () => {
     await run(["db", "--yes", "--delete-data"]);
     expect(out.join("\n")).toMatch(/api still use db and will break/);

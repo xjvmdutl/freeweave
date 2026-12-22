@@ -18,6 +18,11 @@ export interface ResourceRecord {
   fingerprint?: string;
   /** The files, folders and bundles that deploy read, so `up` can hash them again. */
   inputs?: BuildInput[];
+  /**
+   * Found by `freeweave adopt`, not created by `up`: `up` never redeploys it (its code is built elsewhere) and
+   * `down` leaves it alone unless asked with --include-adopted.
+   */
+  adopted?: boolean;
 }
 
 /** One thing a deploy read from disk. */
@@ -96,7 +101,9 @@ export function previewActions(
         reason: `already on ${record.provider}; to move it: freeweave relocate ${name} --to ${placement.provider}`,
       };
     } else if (record && STATEFUL.has(layer)) {
-      action = { component: name, layer, provider, kind: "reuse" };
+      action = { component: name, layer, provider, kind: "reuse", ...(record.adopted ? { reason: "adopted" } : {}) };
+    } else if (record?.adopted) {
+      action = { component: name, layer, provider, kind: "reuse", reason: "adopted: deployed outside FreeWeave, not redeployed" };
     } else {
       const adapter = adapters.find((a) => a.meta.id === placement.provider);
       if (!adapter || !adapter.implemented.deploy.includes(layer)) {
@@ -429,6 +436,8 @@ export interface DestroyTarget {
   stateful: boolean;
   /** Deployed components that stay and still reference this one. */
   dependents: string[];
+  /** Found by `freeweave adopt`, not created by FreeWeave. */
+  adopted: boolean;
 }
 
 /**
@@ -438,7 +447,7 @@ export interface DestroyTarget {
 export function planDestroy(
   stack: Stack,
   resources: Readonly<Record<string, ResourceRecord>>,
-  options: { only?: readonly string[]; keepData?: boolean } = {},
+  options: { only?: readonly string[]; keepData?: boolean; includeAdopted?: boolean } = {},
 ): { targets: DestroyTarget[]; skipped: { component: string; reason: string }[] } {
   const skipped: { component: string; reason: string }[] = [];
   const wanted = new Set<string>();
@@ -446,6 +455,7 @@ export function planDestroy(
     const record = resources[name];
     if (!record) skipped.push({ component: name, reason: "not deployed" });
     else if (options.keepData && STATEFUL.has(record.layer)) skipped.push({ component: name, reason: "kept (--keep-data)" });
+    else if (record.adopted && !options.includeAdopted) skipped.push({ component: name, reason: "adopted, not created by FreeWeave: kept (--include-adopted deletes it too)" });
     else wanted.add(name);
   }
 
@@ -458,7 +468,7 @@ export function planDestroy(
   const targets = order.map((name) => {
     const record = resources[name]!;
     const dependents = Object.keys(resources).filter((other) => !wanted.has(other) && (deps[other] ?? []).includes(name));
-    return { component: name, record, stateful: STATEFUL.has(record.layer), dependents };
+    return { component: name, record, stateful: STATEFUL.has(record.layer), dependents, adopted: record.adopted === true };
   });
   return { targets, skipped };
 }

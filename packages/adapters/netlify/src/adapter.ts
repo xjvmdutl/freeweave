@@ -4,6 +4,8 @@ import {
   type Credential,
   type DeployInput,
   type DeployResult,
+  type DiscoveredResource,
+  type Discovery,
   type FetchLike,
   type Layer,
   type ProviderAdapter,
@@ -12,6 +14,13 @@ import { deployFrontend, NETLIFY_API, netlifyApi } from "./frontend.js";
 import { meta } from "./meta.js";
 
 export { NETLIFY_API };
+
+interface NetlifySite {
+  id: string;
+  name: string;
+  url?: string;
+  ssl_url?: string;
+}
 
 export interface NetlifyAdapterOptions {
   fetch?: FetchLike;
@@ -38,6 +47,21 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Provi
 
     deploy(input: DeployInput, cred: Credential): Promise<DeployResult> {
       return deployFrontend(input, cred.token, options);
+    },
+
+    /** The user's sites, as frontends (GET /sites, page-numbered). */
+    async discover(cred: Credential): Promise<Discovery> {
+      const call = netlifyApi(cred.token, options.fetch);
+      const found: DiscoveredResource[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const sites = (await call<NetlifySite[]>("GET", `/sites?filter=all&per_page=100&page=${page}`)) ?? [];
+        for (const s of sites) {
+          const url = s.ssl_url || s.url || `https://${s.name}.netlify.app`;
+          found.push({ resourceId: s.id, name: s.name, layer: "frontend", outputs: { url, site: s.name } });
+        }
+        if (sites.length < 100) break;
+      }
+      return { resources: found, warnings: [] };
     },
 
     /** Deleting the site removes its deploys and its *.netlify.app address. */

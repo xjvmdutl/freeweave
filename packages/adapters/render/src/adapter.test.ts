@@ -411,3 +411,26 @@ describe("renderRegion", () => {
     ]);
   });
 });
+
+describe("render discover", () => {
+  it("lists web services and flags paid or suspended ones", async () => {
+    const { fetch, calls } = fake((method, url) => {
+      if (url.includes("/owners")) return { json: owners };
+      if (method === "GET" && url.includes("/services?")) {
+        return {
+          json: [
+            { service: { id: "srv-1", name: "api", serviceDetails: { url: "https://api.onrender.com", plan: "free", region: "oregon", runtime: "docker" } } },
+            { service: { id: "srv-2", name: "big", suspended: "suspended", serviceDetails: { plan: "starter" } } },
+          ],
+        };
+      }
+      return undefined;
+    });
+    const { resources } = await createRenderAdapter({ fetch }).discover!({ ...cred, accountId: "tea-1" });
+    expect(resources).toEqual([
+      { resourceId: "srv-1", name: "api", layer: "backend", region: "oregon", outputs: { url: "https://api.onrender.com", serviceId: "srv-1" }, meta: { runtime: "docker" }, notes: [] },
+      { resourceId: "srv-2", name: "big", layer: "backend", region: undefined, outputs: { serviceId: "srv-2" }, meta: {}, notes: ["plan starter is not the free plan", "suspended"] },
+    ]);
+    expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
+  });
+});

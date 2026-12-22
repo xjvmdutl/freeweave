@@ -5,6 +5,7 @@
 | `demo [--port 8081] [--no-open] [--no-dashboard]` | Try it with no account or key: a sample app's plan, usage and dashboard on made-up data. Nothing is created and nothing leaves the machine |
 | `init [--accept-tos]` | Accept the terms notice; write `stack.yaml` (drafted from the repo when possible) |
 | `detect [dir] [--write]` | Print a `stack.yaml` draft for a repository |
+| `adopt [--providers a,b] [--select 1=db,…] [--write] [-f file] [--project <name>]` | List what already exists on your registered accounts and bring the chosen resources under FreeWeave without recreating them. Read-only at every provider |
 | `adapters` | List adapters, where they come from, and their terms facts |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | Verify a token and store it in the keychain; `--keychain` registers one another project already saved |
 | `keys add <provider> --setup [--project <id>] [--keyless]` | Print how to make the token with the right permissions: the steps, and for Cloud Run one `gcloud` script. Prints only |
@@ -18,7 +19,7 @@
 | `guard [provider …]` | Is the [spend guard](./spend-guards.md) of each provider that can bill you in place? Exit 1 if one isn't |
 | `guard setup <provider> [--yes]` | Create what the provider's API allows of its guard (Cloud Run: budget + Pub/Sub topic, and the kill switch when Cloudflare is registered), print the rest |
 | `guard confirm <provider>` | Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts) |
-| `down [component …] [--keep-data] [--yes [--delete-data]]` | Delete what `up` created |
+| `down [component …] [--keep-data] [--include-adopted] [--yes [--delete-data]]` | Delete what `up` created; adopted resources only with `--include-adopted` |
 | `run [-f file] [-c <component> \| --all-outputs] -- <command> [args…]` | Run a local command (e.g. DB migrations, dev server) with the stack's resolved outputs and keychain secrets in its env |
 | `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
@@ -56,6 +57,33 @@ Reads `package.json` files (up to two levels down), wrangler config, `next.confi
 edge or Node backends with their entry file, Postgres or SQLite, R2/S3 storage. Env names come from your
 `.env.example`, so the draft uses the names your code already reads. What a static deploy can't handle (a Next.js app
 without `output: "export"`) is listed as a `NOTE` at the top.
+
+## adopt
+
+For a stack that already runs on free plans. `adopt` asks each registered provider, read-only, what exists on the
+account (Cloudflare Workers, D1, R2 and queues; Neon and Supabase projects; Render web services; Cloud Run services;
+Vercel projects; Netlify sites) and prints a numbered list. Nothing is created, changed or deleted at a provider.
+
+```sh
+freeweave adopt                                  # list only
+freeweave adopt --select 1=db,3=api              # dry run: what stack.yaml and state would get
+freeweave adopt --select 1=db,3=api --write      # write them
+freeweave adopt --write                          # in a terminal: asks which, and their names
+```
+
+A pick is a number from the list or `provider:resourceId`, with `=component` to name it (otherwise the name comes
+from the resource, without the `<project>-` prefix). With `--write`, each one becomes a component in `stack.yaml`,
+pinned to its provider (comments in the file are kept; a missing `stack.yaml` is created, its project from
+`--project` or the directory name), and a record in `.freeweave/state.json` marked `adopted`. Then `status`, `watch`,
+`graph`, `dashboard` and the spend guards cover it.
+
+What a provider can't return after creation, a database's connection string, is asked for in a hidden prompt and
+kept in the OS keychain, as `up` keeps its own; without a terminal, run `adopt` again in one later. `adopt` checks
+the same rules as `up`: one account per provider, this directory's state belonging to this project, and no
+non-commercial free plan when `usage: commercial`. Paid plans and regions outside the free ones are flagged in the list.
+
+`up` never redeploys an adopted backend or frontend (its code is built elsewhere), and `down` leaves adopted resources
+alone unless you pass `--include-adopted`, which then asks for the project name as it does for data.
 
 ## plan
 
@@ -110,7 +138,8 @@ there anyway.
 ## down
 
 Dependents go first. Deleting a database, bucket, queue or observability stack needs the project name typed, or `--yes --delete-data`.
-`--keep-data` deletes code only. R2 buckets must be empty.
+`--keep-data` deletes code only. R2 buckets must be empty. Resources brought in with `adopt` are kept unless you pass
+`--include-adopted`, and then need the project name typed too: they are your originals.
 
 A resource that was already deleted at the provider no longer stops `down`: when the delete fails, `down` asks the
 provider, and if it answers "not found" for the account the resource was deployed on, only the record is removed

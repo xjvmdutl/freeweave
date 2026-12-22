@@ -4,6 +4,8 @@ import {
   type AccountIdentity,
   type Credential,
   type DeployInput,
+  type DiscoveredResource,
+  type Discovery,
   type PermissionGap,
   type PreflightReport,
   type FetchLike,
@@ -732,6 +734,38 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
 
     /** Enables the Budget and Pub/Sub APIs, creates the topic and a budget of 1 on the billing account. Not the kill switch. */
     setupSpendGuard: (cred, log, extras) => spend.setup(parseKey(cred.token), log, extras),
+
+    /** Services in the key's project, every region (locations/-). Outside the free regions they are flagged. */
+    async discover(cred: Credential): Promise<Discovery> {
+      const key = parseKey(cred.token);
+      const found: DiscoveredResource[] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < 20; page++) {
+        const q = new URLSearchParams({ pageSize: "100" });
+        if (pageToken) q.set("pageToken", pageToken);
+        const r = await g.get<{ services?: (Service & { containers?: { image?: string }[]; template?: { containers?: { image?: string }[] } })[]; nextPageToken?: string }>(
+          key,
+          `${RUN}/projects/${key.project_id}/locations/-/services?${q}`,
+        );
+        for (const s of r.services ?? []) {
+          const { region, service } = parseServiceName(s.name);
+          const url = s.uri ?? s.urls?.[0];
+          const image = s.template?.containers?.[0]?.image;
+          found.push({
+            resourceId: s.name,
+            name: service,
+            layer: "backend",
+            region,
+            outputs: { ...(url ? { url } : {}), service, region, ...(image ? { image } : {}) },
+            meta: { runtime: "docker" },
+            notes: (FREE_REGIONS as readonly string[]).includes(region) ? [] : [`${region} is outside the free regions (${FREE_REGIONS.join(", ")})`],
+          });
+        }
+        pageToken = r.nextPageToken;
+        if (!pageToken) break;
+      }
+      return { resources: found, warnings: [] };
+    },
 
     async exists(resource, cred) {
       const key = parseKey(cred.token);

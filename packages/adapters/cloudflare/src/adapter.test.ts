@@ -203,3 +203,40 @@ describe("cloudflare setup", () => {
     expect(steps).toContain("https://dash.cloudflare.com/profile/api-tokens");
   });
 });
+
+describe("discover", () => {
+  const acct = "acc1";
+  it("lists Workers, D1, R2 and queues without creating the workers.dev subdomain", async () => {
+    const { fetch, calls } = fakeFetch([
+      (url) => (url.endsWith("/workers/subdomain") ? ok({ subdomain: "me" }) : undefined),
+      (url) => (url.endsWith("/workers/scripts") ? ok([{ id: "api" }, { id: "site", has_assets: true }]) : undefined),
+      (url) => (url.includes("/d1/database?") ? ok([{ uuid: "d1-uuid", name: "app-db" }]) : undefined),
+      (url) => (url.endsWith("/r2/buckets") ? ok({ buckets: [{ name: "files", location: "WNAM" }] }) : undefined),
+      (url) => (url.includes("/queues?") ? ok([{ queue_id: "q1", queue_name: "jobs" }]) : undefined),
+    ]);
+    const { resources, warnings } = await createCloudflareAdapter({ fetch }).discover!({ ...cred, accountId: acct });
+    expect(warnings).toEqual([]);
+    expect(resources.map((r) => [r.layer, r.resourceId, r.outputs.url])).toEqual([
+      ["backend", "api", "https://api.me.workers.dev"],
+      ["frontend", "site", "https://site.me.workers.dev"],
+      ["database", "d1-uuid", "d1://d1-uuid"],
+      ["storage", "files", undefined],
+      ["queue", "q1", undefined],
+    ]);
+    // Read-only: GETs only (fakeFetch records bodies; none were sent).
+    expect(calls.every((c) => c.body === undefined)).toBe(true);
+  });
+
+  it("reports a part the token can't read as a warning", async () => {
+    const denied = { status: 403, json: { success: false, errors: [{ code: 10000, message: "Authentication error" }] } };
+    const { fetch } = fakeFetch([
+      (url) => (url.endsWith("/workers/subdomain") || url.endsWith("/workers/scripts") ? denied : undefined),
+      (url) => (url.includes("/d1/database?") ? ok([]) : undefined),
+      (url) => (url.endsWith("/r2/buckets") ? ok({ buckets: [] }) : undefined),
+      (url) => (url.includes("/queues?") ? ok([{ queue_id: "q1", queue_name: "jobs" }]) : undefined),
+    ]);
+    const { resources, warnings } = await createCloudflareAdapter({ fetch }).discover!({ ...cred, accountId: acct });
+    expect(resources.map((r) => r.resourceId)).toEqual(["q1"]);
+    expect(warnings).toEqual([expect.stringMatching(/^Workers: .*Authentication error/)]);
+  });
+});
