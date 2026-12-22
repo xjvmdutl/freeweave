@@ -178,6 +178,146 @@ export function createMcpServer(run: RunCommand, version: string): McpServer {
     },
   );
 
+  server.registerTool(
+    "freeweave_logs",
+    {
+      title: "Component runtime logs",
+      description:
+        "Reads recent runtime logs for a deployed component (e.g. Render, Google Cloud Run). Read-only; every line " +
+        "is scrubbed so credentials never enter the conversation.",
+      inputSchema: {
+        component: z.string().min(1).describe("Component name from stack.yaml"),
+        file,
+        since: z.string().optional().describe('Relative duration (e.g. "15m", "2h", "1d") or ISO timestamp (default "15m")'),
+        limit: z.number().int().min(1).max(500).optional().describe("Maximum log lines to return (default 100)"),
+        level: z.enum(["all", "error"]).optional().describe('Filter to errors/warnings ("error") or return everything ("all")'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ component, file: f, since, limit, level }) => {
+      const argv = ["logs", component];
+      if (f) argv.push("-f", f);
+      if (since) argv.push("--since", since);
+      if (limit !== undefined) argv.push("--limit", String(limit));
+      if (level) argv.push("--level", level);
+      const r = await exec(argv);
+      return text(r.output, r.code !== 0);
+    },
+  );
+
+  server.registerTool(
+    "freeweave_health",
+    {
+      title: "Check deployed health",
+      description:
+        "Checks that deployed resources still exist at their providers, probes public https:// endpoints, and verifies " +
+        "internal mesh links when present. Read-only.",
+      inputSchema: {
+        file,
+        probe: z.boolean().optional().describe("Probe public https:// URLs (default true)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ file: f, probe }) => {
+      const argv = ["health"];
+      if (f) argv.push("-f", f);
+      if (probe === false) argv.push("--no-probe");
+      const r = await exec(argv);
+      return text(r.output, r.code !== 0);
+    },
+  );
+
+  server.registerTool(
+    "freeweave_graph",
+    {
+      title: "Stack topology diagram (Mermaid)",
+      description:
+        "Returns the stack's provider clusters, wiring and cross-cloud links as a Mermaid flowchart suitable for " +
+        "rendering inline. Read-only.",
+      inputSchema: {
+        file,
+        live: z.boolean().optional().describe("Include live free-tier usage and alerts"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ file: f, live }) => {
+      const argv = ["graph", "--format", "mermaid"];
+      if (f) argv.push("-f", f);
+      if (live) argv.push("--live");
+      const r = await exec(argv);
+      return text(r.output, r.code !== 0);
+    },
+  );
+
+  server.registerTool(
+    "freeweave_relocate",
+    {
+      title: "Plan or run a component relocation",
+      description:
+        "Plans or executes moving a deployed component to another provider. Without action (or action='plan') it is a " +
+        "read-only dry run. Mutations (apply, resume, rollback, finish) require confirm: true after showing the plan to the user.",
+      inputSchema: {
+        component: z.string().min(1).describe("Component name to relocate"),
+        to: z.string().optional().describe("Target provider id (required for plan and apply)"),
+        action: z.enum(["plan", "apply", "resume", "rollback", "finish"]).default("plan"),
+        file,
+        offline: z.boolean().optional().describe("Skip live usage checks"),
+        confirm: z.boolean().default(false).describe("true = execute the mutation after user approval"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ component, to, action, file: f, offline, confirm }) => {
+      if (action !== "plan" && !confirm) {
+        if (action === "apply" && to) {
+          const previewArgs = ["relocate", component, "--to", to];
+          if (f) previewArgs.push("-f", f);
+          if (offline) previewArgs.push("--offline");
+          const r = await exec(previewArgs);
+          return text(`${r.output}\n\nPreview only — nothing was changed. Ask the user, then call freeweave_relocate with action: "apply" and confirm: true.`, r.code !== 0);
+        }
+        return text(`Preview only — ask the user to confirm \`freeweave relocate ${component} --${action}\`, then call again with confirm: true.`);
+      }
+      const argv = ["relocate", component];
+      if (to) argv.push("--to", to);
+      if (f) argv.push("-f", f);
+      if (offline) argv.push("--offline");
+      if (action === "apply") argv.push("--apply", "--yes");
+      else if (action === "resume") argv.push("--resume");
+      else if (action === "rollback") argv.push("--rollback");
+      else if (action === "finish") argv.push("--finish", "--yes");
+      const r = await exec(argv);
+      return text(r.output, r.code !== 0);
+    },
+  );
+
+  server.registerTool(
+    "freeweave_down",
+    {
+      title: "Teardown stateless components (keep data)",
+      description:
+        "Deletes deployed code components (frontends and backends) while keeping databases, buckets and queues " +
+        "(--keep-data is always enforced). Deleting stateful data is never allowed from MCP — have the user run " +
+        "`freeweave down` in their own terminal. Without confirm: true it returns a preview only.",
+      inputSchema: {
+        components: z.array(z.string()).optional().describe("Specific component names to delete (default: all stateless components)"),
+        file,
+        confirm: z.boolean().default(false).describe("true = delete the previewed stateless components after user approval"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    async ({ components, file: f, confirm }) => {
+      const argv = ["down", ...(components ?? []), "--keep-data"];
+      if (f) argv.push("-f", f);
+      if (confirm) argv.push("--yes");
+      const r = await exec(argv);
+      if (!confirm && /re-run with --yes/.test(r.output)) {
+        const preview = r.output.replace(/\n?Not interactive: re-run with --yes[^\n]*\s*$/, "");
+        return text(`${preview}\n\nPreview only — nothing was deleted (data is kept). Ask the user, then call freeweave_down with confirm: true.`);
+      }
+      return text(r.output, r.code !== 0);
+    },
+  );
+
   return server;
 }
 

@@ -315,6 +315,23 @@ export interface DomainStatus {
   detail?: string;
 }
 
+/** One runtime log entry returned by an adapter's `logs()`. */
+export interface LogEntry {
+  /** ISO-8601 timestamp. */
+  at: string;
+  level: "debug" | "info" | "warn" | "error";
+  message: string;
+}
+
+export interface LogsOptions {
+  /** Only return entries at or after this instant. */
+  since?: Date;
+  /** Maximum number of entries to return (oldest first). */
+  limit?: number;
+  /** "error" filters to warn/error entries; "all" returns everything. */
+  level?: "error" | "all";
+}
+
 export interface ProviderAdapter {
   meta: AdapterMeta;
   /** Which methods are real. The CLI uses this to explain what works today. */
@@ -362,6 +379,11 @@ export interface ProviderAdapter {
    * domain is active. Only for layers in `meta.customDomains`. Optional: without it, no custom domains.
    */
   domain?(resource: { resourceId: string; layer: Layer; outputs: Outputs }, hostname: string, cred: Credential): Promise<DomainStatus>;
+  /**
+   * Read recent runtime logs for a deployed resource. Read-only.
+   * Optional: without it, `freeweave logs` tells the user this provider has no log reader yet.
+   */
+  logs?(resource: { resourceId: string; layer: Layer; outputs: Outputs }, opts: LogsOptions, cred: Credential): Promise<LogEntry[]>;
 }
 
 /** One past relocation, used by the ping-pong guard. */

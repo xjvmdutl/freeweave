@@ -79,7 +79,7 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
       writeFileSync(resolve(deps.cwd, values.out), text);
       log(`Wrote ${values.out}`);
     } else {
-      process.stdout.write(text);
+      log(text.trimEnd());
     }
     return 0;
   }

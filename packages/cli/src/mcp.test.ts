@@ -25,15 +25,24 @@ describe("freeweave mcp", () => {
     expect(Object.keys(byName).sort()).toEqual([
       "freeweave_detect",
       "freeweave_doctor",
+      "freeweave_down",
+      "freeweave_graph",
+      "freeweave_health",
       "freeweave_keys_setup",
+      "freeweave_logs",
       "freeweave_plan",
+      "freeweave_relocate",
       "freeweave_status",
       "freeweave_up",
     ]);
     expect(byName.freeweave_plan!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_logs!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_health!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.freeweave_graph!.annotations?.readOnlyHint).toBe(true);
     expect(byName.freeweave_keys_setup!.annotations?.readOnlyHint).toBe(true);
     expect(byName.freeweave_keys_setup!.annotations?.openWorldHint).toBe(false);
     expect(byName.freeweave_up!.annotations?.readOnlyHint).toBe(false);
+    expect(byName.freeweave_down!.annotations?.destructiveHint).toBe(true);
   });
 
   it("maps arguments to CLI flags and returns the printed output", async () => {
@@ -97,6 +106,43 @@ describe("freeweave mcp", () => {
     const r = await client.callTool({ name: "freeweave_status", arguments: { warnAt: 0.5 } });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/main is missing/);
+  });
+
+  it("maps logs, health, graph, relocate, and keep-data down tools", async () => {
+    const client = await connect(async (argv) => {
+      calls.push(argv);
+      if (argv[0] === "down" && !argv.includes("--yes")) {
+        console.log("api  render  srv-1  code");
+        console.error("Not interactive: re-run with --yes.");
+        return 1;
+      }
+      console.log(`ok:${argv.join(" ")}`);
+      return 0;
+    });
+
+    await client.callTool({ name: "freeweave_logs", arguments: { component: "api", since: "30m", level: "error", limit: 20 } });
+    expect(calls.at(-1)).toEqual(["logs", "api", "--since", "30m", "--limit", "20", "--level", "error"]);
+
+    await client.callTool({ name: "freeweave_health", arguments: { probe: false } });
+    expect(calls.at(-1)).toEqual(["health", "--no-probe"]);
+
+    await client.callTool({ name: "freeweave_graph", arguments: { live: true } });
+    expect(calls.at(-1)).toEqual(["graph", "--format", "mermaid", "--live"]);
+
+    const relPreview = await client.callTool({ name: "freeweave_relocate", arguments: { component: "api", to: "cloudrun", action: "apply" } });
+    expect(calls.at(-1)).toEqual(["relocate", "api", "--to", "cloudrun"]);
+    expect(textOf(relPreview)).toContain("Preview only");
+
+    await client.callTool({ name: "freeweave_relocate", arguments: { component: "api", to: "cloudrun", action: "apply", confirm: true } });
+    expect(calls.at(-1)).toEqual(["relocate", "api", "--to", "cloudrun", "--apply", "--yes"]);
+
+    const downPreview = await client.callTool({ name: "freeweave_down", arguments: { components: ["api"] } });
+    expect(calls.at(-1)).toEqual(["down", "api", "--keep-data"]);
+    expect(downPreview.isError).toBeFalsy();
+    expect(textOf(downPreview)).toContain("Preview only");
+
+    await client.callTool({ name: "freeweave_down", arguments: { components: ["api"], confirm: true } });
+    expect(calls.at(-1)).toEqual(["down", "api", "--keep-data", "--yes"]);
   });
 });
 
