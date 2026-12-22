@@ -76,8 +76,8 @@ Usage:
   freeweave dashboard [--port 8081] [-f stack.yaml]
                                           A local page (127.0.0.1 only, per-run token) to add, wire and edit
                                           components in stack.yaml, see placement and usage, and run up
-  freeweave watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]
-                                          Log usage, forecast limits and alert before they run out
+  freeweave watch [--once] [--health] [--interval <min>] [--webhook <url>] [--no-metrics]
+                                          Log usage, forecast limits, probe uptime (--health) and alert before limits or idle pauses hit
   freeweave relocate <component> --to <provider> [--offline] [--apply]
                                           Plan (dry run) or move a deployed component to another provider
                                           (Postgres data is copied with pg_dump/pg_restore)

@@ -275,3 +275,33 @@ describe("watch: metrics to the stack's observability component", () => {
       expect(out.join("\n")).toContain("metrics to obs failed: the OTLP endpoint answered 401");
     });
   });
+
+  describe("health probes (--health)", () => {
+    it("alerts when a deployed public https:// endpoint returns 5xx", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "fw-watch-health-"));
+      const out: string[] = [];
+      writeFileSync(join(dir, "stack.yaml"), "project: shop\nusage: personal\ncomponents:\n  api: { layer: backend }\n");
+      saveState(dir, {
+        ...loadState(dir),
+        accounts: { cf: "acc1" },
+        resources: { api: { provider: "cf", layer: "backend", resourceId: "w-1", outputs: { url: "https://api.example.com" }, at: "2026-12-01T00:00:00Z" } },
+      });
+      const s = setup();
+      const probeFetch: FetchLike = async (url, init) => {
+        if (String(url) === "https://api.example.com") return { ok: false, status: 503, json: async () => ({}) };
+        return s.fetch(url, init);
+      };
+      const code = await watchCommand(["--once", "--health", "--no-metrics"], {
+        adapters: [s.adapter],
+        store: new MemoryStore(),
+        cwd: dir,
+        env: { FREEWEAVE_CF_TOKEN: "tok" },
+        fetch: probeFetch,
+        now: s.clock,
+        log: (m) => out.push(m),
+        error: (m) => out.push(m),
+      });
+      expect(code).toBe(0);
+      expect(out.join("\n")).toContain("api (https://api.example.com) returned HTTP 503");
+    });
+  });

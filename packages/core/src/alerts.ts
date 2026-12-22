@@ -1,5 +1,6 @@
 import { forecastExhaustion, type UsageSample } from "./forecast.js";
-import type { QuotaSnapshot } from "./types.js";
+import type { ResourceRecord } from "./executor.js";
+import type { AdapterMeta, QuotaSnapshot } from "./types.js";
 
 /** One recorded reading of one quota. */
 export interface UsageRecord {
@@ -105,4 +106,79 @@ export function dedupeAlerts(
   const toSend = alerts.filter((a) => !(a.id in next));
   for (const a of toSend) next[a.id] = now.toISOString();
   return { toSend, sent: next };
+}
+
+/**
+ * Proactive heads-up when a deployed resource sits on a provider whose free plan pauses or removes
+ * idle resources (e.g. Supabase 7d, Upstash 7d, Atlas 30d) and observed usage has not increased across
+ * the warning window. Alert-only: FreeWeave never sends artificial keep-alive traffic.
+ */
+export function evaluateInactivityAlerts(opts: {
+  adapters: readonly AdapterMeta[];
+  resources: Readonly<Record<string, ResourceRecord>>;
+  history: readonly UsageRecord[];
+  snapshots: Readonly<Record<string, QuotaSnapshot>>;
+  now: Date;
+  displayName?: (provider: string) => string;
+}): Alert[] {
+  const byId = new Map(opts.adapters.map((a) => [a.id, a]));
+  const name = opts.displayName ?? ((p: string) => byId.get(p)?.displayName ?? p);
+  const alerts: Alert[] = [];
+  const DAY = 86_400_000;
+
+  for (const [component, rec] of Object.entries(opts.resources)) {
+    const adapter = byId.get(rec.provider);
+    if (!adapter?.freeTier) continue;
+    const idleRule = adapter.freeTier.find(
+      (b) => b.pausedAfterIdleDays !== undefined && (!b.layers || b.layers.includes(rec.layer)),
+    );
+    if (!idleRule?.pausedAfterIdleDays) continue;
+
+    const pauseDays = idleRule.pausedAfterIdleDays;
+    const warnDays = pauseDays <= 10 ? Math.max(1, pauseDays - 2) : Math.max(1, pauseDays - 5);
+    const windowStart = opts.now.getTime() - warnDays * DAY;
+
+    const snap = opts.snapshots[rec.provider];
+    const records: UsageRecord[] = [
+      ...opts.history.filter((h) => h.provider === rec.provider),
+      ...(snap ? toRecords({ [rec.provider]: snap }) : []),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+    if (records.length < 2) continue;
+    const earliest = Date.parse(records[0]!.at);
+    // Need history spanning at least the warning window before claiming the resource is idle.
+    if (earliest > windowStart) continue;
+
+    const baseline = records.filter((r) => Date.parse(r.at) < windowStart).at(-1);
+    const recent = [...(baseline ? [baseline] : []), ...records.filter((r) => Date.parse(r.at) >= windowStart)];
+    if (recent.length < 2) continue;
+
+    // Group by quota key and check whether any counter increased during the window.
+    const byKey = new Map<string, number[]>();
+    for (const r of recent) {
+      const list = byKey.get(r.key) ?? [];
+      list.push(r.used);
+      byKey.set(r.key, list);
+    }
+    let changed = false;
+    for (const vals of byKey.values()) {
+      for (let i = 1; i < vals.length; i++) {
+        if (vals[i]! > vals[i - 1]!) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+
+    if (!changed) {
+      alerts.push({
+        id: `${rec.provider}:${component}:idle`,
+        kind: "note",
+        provider: rec.provider,
+        message: `${name(rec.provider)} · ${component}: no usage change for ${warnDays}d — free plan pauses or removes idle resources after ${pauseDays}d.`,
+      });
+    }
+  }
+  return alerts;
 }

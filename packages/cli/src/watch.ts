@@ -5,6 +5,7 @@ import {
   computeReadings,
   dedupeAlerts,
   evaluateAlerts,
+  evaluateInactivityAlerts,
   parseStack,
   relocationHint,
   toRecords,
@@ -12,6 +13,7 @@ import {
   type ComputeReading,
   type FetchLike,
   type ProviderAdapter,
+  type Stack,
   type UsageRecord,
 } from "@freeweave/core";
 import { findMetricsTarget, pushQuotaMetrics } from "./otlp.js";
@@ -101,6 +103,7 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     args: args.filter((a) => a !== "--no-metrics"),
     options: {
       once: { type: "boolean" },
+      health: { type: "boolean" },
       interval: { type: "string", default: "60" },
       webhook: { type: "string" },
       providers: { type: "string" },
@@ -149,7 +152,18 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     const { snapshots, problems } = await collectSnapshots({ ...state, accounts }, deps.adapters, deps.store, env);
     for (const p of problems) error(`- ${p}`);
     const history = readHistory(deps.cwd, t);
-    const alerts = evaluateAlerts(snapshots, history, { warnAt, now: t, displayName: display });
+    const alerts = [
+      ...evaluateAlerts(snapshots, history, { warnAt, now: t, displayName: display }),
+      ...evaluateInactivityAlerts({
+        adapters: deps.adapters.map((a) => a.meta),
+        resources: state.resources,
+        history,
+        snapshots,
+        now: t,
+        displayName: display,
+      }),
+      ...(values.health && stack ? await probeEndpoints(stack, state, fetchImpl) : []),
+    ];
     writeHistory(deps.cwd, [...history, ...toRecords(snapshots)]);
 
     const sentFile = alertsPath(deps.cwd);
@@ -211,4 +225,35 @@ export async function watchCommand(args: string[], deps: WatchDeps): Promise<num
     await sleep(minutes * 60_000);
   }
   return 0;
+}
+
+/** Probe deployed public https:// endpoints (non-redirecting) and return alerts for 5xx or unreachable URLs. */
+async function probeEndpoints(stack: Stack, state: State, fetchImpl: FetchLike): Promise<Alert[]> {
+  const alerts: Alert[] = [];
+  for (const [name, rec] of Object.entries(state.resources)) {
+    const spec = stack.components[name];
+    if (!spec || (spec.layer !== "frontend" && spec.layer !== "backend")) continue;
+    if (spec.layer === "backend" && spec.ingress === "internal") continue;
+    const url = (spec.domain ? `https://${spec.domain}` : undefined) ?? rec.outputs.url;
+    if (!url || !url.startsWith("https://")) continue;
+    try {
+      const res = await fetchImpl(url, { method: "GET", headers: {} });
+      if (res.status >= 500) {
+        alerts.push({
+          id: `${rec.provider}:${name}:down`,
+          kind: "over",
+          provider: rec.provider,
+          message: `${name} (${url}) returned HTTP ${res.status}.`,
+        });
+      }
+    } catch (e) {
+      alerts.push({
+        id: `${rec.provider}:${name}:down`,
+        kind: "over",
+        provider: rec.provider,
+        message: `${name} (${url}) is unreachable: ${e instanceof Error ? e.message : String(e)}.`,
+      });
+    }
+  }
+  return alerts;
 }
