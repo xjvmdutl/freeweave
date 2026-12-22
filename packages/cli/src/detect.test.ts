@@ -227,4 +227,37 @@ describe("freeweave detect", () => {
     expect(draft.components).toEqual({});
     expect(yaml).toMatch(/# NOTE: Found no frontend/);
   });
+
+  it("drafts a Dockerfile backend (Spring Boot / Go) next to a Vite frontend", () => {
+    pkg("frontend", { name: "web", dependencies: { react: "19" }, devDependencies: { vite: "6" } });
+    write("backend/Dockerfile", "FROM eclipse-temurin:21-jre\nEXPOSE 8080\n");
+    write("backend/pom.xml", "<project/>");
+    write("backend/.env.example", "DATABASE_URL=\n");
+
+    const { draft, yaml } = detect(root);
+    const stack = parseStack(yaml);
+    expect(stack.components.api).toMatchObject({ layer: "backend", runtime: "docker", path: "./backend", expectedStartSeconds: 15 });
+    expect(stack.components.web).toMatchObject({ layer: "frontend", env: { VITE_API_URL: "${api.url}" } });
+    expect(draft.notes.join("\n")).not.toMatch(/no entry file/);
+  });
+
+  it("drafts Next.js SSR with output: standalone or Dockerfile as a docker backend", () => {
+    pkg(".", { name: "shop", dependencies: { next: "15", pg: "8" } });
+    write("next.config.mjs", 'export default { output: "standalone" }');
+    write("Dockerfile", "FROM node:22-alpine\n");
+
+    const { draft, yaml } = detect(root);
+    const stack = parseStack(yaml);
+    expect(stack.components.api).toMatchObject({ layer: "backend", runtime: "docker", path: ".", env: { DATABASE_URL: "${db.url}" } });
+    expect(stack.components.db).toMatchObject({ layer: "database", engine: "postgres" });
+    expect(draft.notes).toEqual([]);
+  });
+
+  it("drafts Next.js with @opennextjs/cloudflare as a node-edge backend", () => {
+    pkg(".", { name: "edge-next", dependencies: { next: "15", "@opennextjs/cloudflare": "1" } });
+    write("next.config.mjs", "export default {}");
+
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components.api).toMatchObject({ layer: "backend", runtime: "node-edge", main: "./.open-next/worker.js" });
+  });
 });
