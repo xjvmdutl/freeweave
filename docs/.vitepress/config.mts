@@ -51,6 +51,7 @@ const guide = (prefix: string, t: Record<string, string>) => [
     text: t.start,
     items: [
       { text: t.gettingStarted, link: `${prefix}/guide/getting-started` },
+      { text: t.planner, link: `${prefix}/planner` },
       { text: t.stack, link: `${prefix}/guide/stack-yaml` },
       { text: t.commands, link: `${prefix}/guide/commands` },
       { text: t.dashboard, link: `${prefix}/guide/dashboard` },
@@ -94,8 +95,8 @@ const guide = (prefix: string, t: Record<string, string>) => [
   },
 ];
 
-const en = { start: "Start", gettingStarted: "Getting started", stack: "stack.yaml", commands: "Commands", dashboard: "Dashboard", fullStack: "Free full-stack app (no card)", freeDb: "Free database (no card)", faq: "FAQ", comparison: "Comparison", limits: "Free tier limits compared", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
-const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", stack: "stack.yaml", commands: "명령어", dashboard: "대시보드", fullStack: "카드 없이 풀스택 무료 배포", freeDb: "카드 없이 무료 DB", faq: "자주 묻는 질문", comparison: "비교", limits: "무료 플랜 한도 비교", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
+const en = { start: "Start", gettingStarted: "Getting started", planner: "Stack Planner (browser)", stack: "stack.yaml", commands: "Commands", dashboard: "Dashboard", fullStack: "Free full-stack app (no card)", freeDb: "Free database (no card)", faq: "FAQ", comparison: "Comparison", limits: "Free tier limits compared", how: "How it works", compliance: "Compliance", spend: "Spend guards", placement: "Placement", mcp: "Claude Code (MCP)", mesh: "Private wiring (mesh)", secrets: "Secrets", adapters: "Adapters", overview: "Overview", writing: "Writing an adapter" };
+const ko = { start: "시작하기", gettingStarted: "빠르게 시작하기", planner: "스택 플래너 (브라우저)", stack: "stack.yaml", commands: "명령어", dashboard: "대시보드", fullStack: "카드 없이 풀스택 무료 배포", freeDb: "카드 없이 무료 DB", faq: "자주 묻는 질문", comparison: "비교", limits: "무료 플랜 한도 비교", how: "동작 원리", compliance: "약관 준수", spend: "과금 방지 장치", placement: "배치", mcp: "Claude Code (MCP)", mesh: "내부 연결 (mesh)", secrets: "시크릿", adapters: "어댑터", overview: "개요", writing: "어댑터 만들기" };
 
 export default defineConfig({
   title: "FreeWeave",
@@ -149,6 +150,7 @@ export default defineConfig({
       lang: "en",
       themeConfig: {
         nav: [
+          { text: "Planner", link: "/planner" },
           { text: "Guide", link: "/guide/getting-started" },
           { text: "Adapters", link: "/adapters/" },
           { text: "Changelog", link: `${repo}/blob/main/CHANGELOG.md` },
@@ -162,6 +164,7 @@ export default defineConfig({
       link: "/ko/",
       themeConfig: {
         nav: [
+          { text: "플래너", link: "/ko/planner" },
           { text: "가이드", link: "/ko/guide/getting-started" },
           { text: "어댑터", link: "/ko/adapters/" },
           { text: "변경 기록", link: `${repo}/blob/main/CHANGELOG.md` },

@@ -195,4 +195,5 @@ for (const lang of ["en", "ko"]) {
   for (const a of adapters) writeFileSync(join(dir, `${a.meta.id}.md`), page(a, lang));
   writeFileSync(join(root, lang === "en" ? "free-tier-limits.md" : "ko/free-tier-limits.md"), limitsPage(lang));
 }
+writeFileSync(join(root, ".vitepress/adapter-metas.json"), JSON.stringify(adapters.map((a) => a.meta), null, 2) + "\n");
 console.log(`adapter pages: ${adapters.map((a) => a.meta.id).join(", ")} (en, ko)`);

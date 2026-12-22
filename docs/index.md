@@ -9,11 +9,11 @@ hero:
     alt: FreeWeave
   actions:
     - theme: brand
+      text: Try Stack Planner
+      link: /planner
+    - theme: alt
       text: Get started
       link: /guide/getting-started
-    - theme: alt
-      text: How compliance works
-      link: /guide/compliance
     - theme: alt
       text: GitHub
       link: https://github.com/xjvmdutl/freeweave

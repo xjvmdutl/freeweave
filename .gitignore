@@ -23,3 +23,4 @@ docs/free-tier-limits.md
 docs/ko/free-tier-limits.md
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+docs/.vitepress/adapter-metas.json
