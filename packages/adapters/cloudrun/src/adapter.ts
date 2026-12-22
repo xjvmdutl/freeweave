@@ -750,8 +750,8 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
       const { region, service } = parseServiceName(resource.resourceId);
       const clauses = [
         'resource.type="cloud_run_revision"',
-        `resource.labels.service_name="${service.replace(/"/g, '\\"')}"`,
-        `resource.labels.location="${region.replace(/"/g, '\\"')}"`,
+        `resource.labels.service_name=${JSON.stringify(service)}`,
+        `resource.labels.location=${JSON.stringify(region)}`,
       ];
       if (opts.since) clauses.push(`timestamp>="${opts.since.toISOString()}"`);
       if (opts.level === "error") clauses.push("severity>=WARNING");
