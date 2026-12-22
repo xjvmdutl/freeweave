@@ -23,6 +23,8 @@ import { demoCommand } from "./demo.js";
 import { capacityCommand } from "./capacity.js";
 import { downCommand } from "./down.js";
 import { runCommand } from "./run.js";
+import { healthCommand } from "./health.js";
+import { logsCommand } from "./logs.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
 import { meshCommand } from "./mesh.js";
@@ -91,8 +93,12 @@ Usage:
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
   freeweave mesh status [-f stack.yaml]   Probe every internal backend: is it closed, and does it accept its callers?
+  freeweave logs <component> [--since 15m] [--limit 100] [--level all|error]
+                                          Read recent scrubbed runtime logs for a deployed component
+  freeweave health [-f stack.yaml] [--no-probe]
+                                          Check deployed resource existence, public https:// endpoints and mesh links
   freeweave doctor                        Check ToS reviews, unverified limits and spend guards
-  freeweave mcp                           Serve detect, keys_setup, status, plan, up and doctor as MCP tools over stdio
+  freeweave mcp                           Serve FreeWeave tools (detect, plan, status, up, logs, health, graph, relocate, down, doctor) over stdio
   freeweave --version                     Print the version
 `;
 
@@ -367,6 +373,12 @@ async function main(argv: string[]): Promise<number> {
 
     case "mesh":
       return meshCommand(rest, { store: await store(), cwd });
+
+    case "logs":
+      return logsCommand(rest, { adapters, store: await store(), cwd });
+
+    case "health":
+      return healthCommand(rest, { adapters, store: await store(), cwd });
 
     case "watch":
       return watchCommand(rest, { adapters, store: await store(), cwd });

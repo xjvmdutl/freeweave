@@ -8,6 +8,8 @@ import {
   type DnsRecord,
   type DomainStatus,
   type FetchLike,
+  type LogEntry,
+  type LogsOptions,
   type ProviderAdapter,
   type QuotaSnapshot,
 } from "@freeweave/core";
@@ -301,6 +303,37 @@ export function createRenderAdapter(options: RenderAdapterOptions = {}): Provide
         if (e instanceof ProviderApiError && e.status === 404) return false;
         throw e;
       }
+    },
+
+    /** Recent service logs from Render's Logs API. */
+    async logs(resource, opts: LogsOptions, cred): Promise<LogEntry[]> {
+      const ownerId = await ownerOf(cred);
+      const q = new URLSearchParams({
+        ownerId,
+        resource: resource.resourceId,
+        limit: String(Math.min(Math.max(opts.limit ?? 100, 1), 500)),
+        direction: "backward",
+      });
+      if (opts.since) q.set("startTime", opts.since.toISOString());
+      if (opts.level === "error") q.set("level", "error");
+      type RenderLog = { timestamp?: string; message?: string; labels?: { name: string; value: string }[] };
+      const { data } = await api(cred).get<{ logs?: RenderLog[] } | RenderLog[]>(`/logs?${q}`);
+      const raw = Array.isArray(data) ? data : (data?.logs ?? []);
+      const mapLevel = (labels?: { name: string; value: string }[]): LogEntry["level"] => {
+        const lv = labels?.find((l) => l.name === "level")?.value.toLowerCase();
+        if (lv === "error" || lv === "fatal" || lv === "critical") return "error";
+        if (lv === "warn" || lv === "warning") return "warn";
+        if (lv === "debug" || lv === "trace") return "debug";
+        return "info";
+      };
+      return raw
+        .map((r) => ({
+          at: r.timestamp ?? now().toISOString(),
+          level: mapLevel(r.labels),
+          message: (r.message ?? "").trimEnd(),
+        }))
+        .filter((e) => e.message.length > 0)
+        .sort((a, b) => a.at.localeCompare(b.at));
     },
   };
 }

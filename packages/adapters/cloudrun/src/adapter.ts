@@ -7,6 +7,8 @@ import {
   type PermissionGap,
   type PreflightReport,
   type FetchLike,
+  type LogEntry,
+  type LogsOptions,
   type ProviderAdapter,
   type QuotaSnapshot,
   type QuotaUsage,
@@ -28,6 +30,7 @@ const BILLING = "https://cloudbilling.googleapis.com/v1";
 const USAGE = "https://serviceusage.googleapis.com/v1";
 const IAM = "https://iam.googleapis.com/v1";
 const MONITORING = "https://monitoring.googleapis.com/v3";
+const LOGGING = "https://logging.googleapis.com/v2";
 const RESOURCE_MANAGER = "https://cloudresourcemanager.googleapis.com/v1";
 
 /** Free regions: Tier 1 Cloud Run prices, North American egress, Cloud Storage's free tier (see meta.ts). */
@@ -739,6 +742,60 @@ export function createCloudRunAdapter(options: CloudRunAdapterOptions = {}): Pro
         if (isStatus(e, 404)) return false;
         throw e;
       }
+    },
+
+    /** Recent Cloud Run revision logs via Cloud Logging API. */
+    async logs(resource, opts: LogsOptions, cred): Promise<LogEntry[]> {
+      const key = parseKey(cred.token);
+      const { region, service } = parseServiceName(resource.resourceId);
+      const clauses = [
+        'resource.type="cloud_run_revision"',
+        `resource.labels.service_name="${service.replace(/"/g, '\\"')}"`,
+        `resource.labels.location="${region.replace(/"/g, '\\"')}"`,
+      ];
+      if (opts.since) clauses.push(`timestamp>="${opts.since.toISOString()}"`);
+      if (opts.level === "error") clauses.push("severity>=WARNING");
+      type GcpLogEntry = {
+        timestamp?: string;
+        severity?: string;
+        textPayload?: string;
+        jsonPayload?: Record<string, unknown>;
+        httpRequest?: { requestMethod?: string; requestUrl?: string; status?: number; latency?: string };
+      };
+      const res = await g.post<{ entries?: GcpLogEntry[] }>(key, `${LOGGING}/entries:list`, {
+        resourceNames: [`projects/${key.project_id}`],
+        filter: clauses.join(" AND "),
+        orderBy: "timestamp desc",
+        pageSize: Math.min(Math.max(opts.limit ?? 100, 1), 500),
+      });
+      const mapSeverity = (s?: string): LogEntry["level"] => {
+        const u = (s ?? "").toUpperCase();
+        if (u === "ERROR" || u === "CRITICAL" || u === "ALERT" || u === "EMERGENCY") return "error";
+        if (u === "WARNING" || u === "WARN") return "warn";
+        if (u === "DEBUG") return "debug";
+        return "info";
+      };
+      const formatMessage = (e: GcpLogEntry): string => {
+        if (e.textPayload) return e.textPayload.trimEnd();
+        if (e.jsonPayload) {
+          const msg = e.jsonPayload.message ?? e.jsonPayload.msg;
+          if (typeof msg === "string" && msg.length > 0) return msg.trimEnd();
+          return JSON.stringify(e.jsonPayload);
+        }
+        if (e.httpRequest) {
+          const { requestMethod, requestUrl, status, latency } = e.httpRequest;
+          return `${requestMethod ?? "HTTP"} ${requestUrl ?? "/"} → ${status ?? "?"}${latency ? ` (${latency})` : ""}`;
+        }
+        return "";
+      };
+      return (res.entries ?? [])
+        .map((e) => ({
+          at: e.timestamp ?? new Date().toISOString(),
+          level: mapSeverity(e.severity),
+          message: formatMessage(e),
+        }))
+        .filter((e) => e.message.length > 0)
+        .reverse();
     },
   };
 }
