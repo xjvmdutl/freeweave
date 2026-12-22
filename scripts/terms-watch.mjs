@@ -8,9 +8,11 @@ import { parseArgs } from "node:util";
 import { changeIssue, runTermsWatch } from "../packages/core/dist/index.js";
 import { meta as atlas } from "../packages/adapters/atlas/dist/index.js";
 import { meta as b2 } from "../packages/adapters/b2/dist/index.js";
+import { meta as brevo } from "../packages/adapters/brevo/dist/index.js";
 import { meta as cloudflare } from "../packages/adapters/cloudflare/dist/index.js";
 import { meta as grafana } from "../packages/adapters/grafana/dist/index.js";
 import { meta as neon } from "../packages/adapters/neon/dist/index.js";
+import { meta as resend } from "../packages/adapters/resend/dist/index.js";
 import { meta as supabase } from "../packages/adapters/supabase/dist/index.js";
 import { meta as render } from "../packages/adapters/render/dist/index.js";
 import { meta as tidb } from "../packages/adapters/tidb/dist/index.js";
@@ -65,7 +67,7 @@ async function report(meta, changes) {
 }
 
 const previous = existsSync(values.snapshot) ? JSON.parse(readFileSync(values.snapshot, "utf8")) : {};
-const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, b2, tidb, vercel], previous, fetchPage, report });
+const result = await runTermsWatch({ metas: [cloudflare, supabase, neon, atlas, render, turso, upstash, grafana, b2, tidb, vercel, resend, brevo], previous, fetchPage, report });
 writeFileSync(values.out, JSON.stringify(result.next, null, 2) + "\n");
 
 const rows = result.pages.map((p) => `| ${p.provider} | ${p.kind} | ${p.url} | ${p.status}${p.detail ? ` (${p.detail})` : ""} |`);

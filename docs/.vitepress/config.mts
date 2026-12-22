@@ -90,6 +90,8 @@ const guide = (prefix: string, t: Record<string, string>) => [
       { text: "TiDB Cloud", link: `${prefix}/adapters/tidb` },
       { text: "Vercel", link: `${prefix}/adapters/vercel` },
       { text: "Netlify", link: `${prefix}/adapters/netlify` },
+      { text: "Resend", link: `${prefix}/adapters/resend` },
+      { text: "Brevo", link: `${prefix}/adapters/brevo` },
       { text: t.writing, link: `${prefix}/guide/writing-an-adapter` },
     ],
   },

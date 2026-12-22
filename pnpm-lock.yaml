@@ -36,6 +36,9 @@ importers:
       '@freeweave/adapter-b2':
         specifier: workspace:*
         version: link:../packages/adapters/b2
+      '@freeweave/adapter-brevo':
+        specifier: workspace:*
+        version: link:../packages/adapters/brevo
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../packages/adapters/cloudflare
@@ -54,6 +57,9 @@ importers:
       '@freeweave/adapter-render':
         specifier: workspace:*
         version: link:../packages/adapters/render
+      '@freeweave/adapter-resend':
+        specifier: workspace:*
+        version: link:../packages/adapters/resend
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../packages/adapters/supabase
@@ -80,6 +86,12 @@ importers:
         version: link:../../core
 
   packages/adapters/b2:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/brevo:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -120,6 +132,12 @@ importers:
         version: link:../../core
 
   packages/adapters/render:
+    dependencies:
+      '@freeweave/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/adapters/resend:
     dependencies:
       '@freeweave/core':
         specifier: workspace:*
@@ -170,6 +188,9 @@ importers:
       '@freeweave/adapter-b2':
         specifier: workspace:*
         version: link:../adapters/b2
+      '@freeweave/adapter-brevo':
+        specifier: workspace:*
+        version: link:../adapters/brevo
       '@freeweave/adapter-cloudflare':
         specifier: workspace:*
         version: link:../adapters/cloudflare
@@ -188,6 +209,9 @@ importers:
       '@freeweave/adapter-render':
         specifier: workspace:*
         version: link:../adapters/render
+      '@freeweave/adapter-resend':
+        specifier: workspace:*
+        version: link:../adapters/resend
       '@freeweave/adapter-supabase':
         specifier: workspace:*
         version: link:../adapters/supabase

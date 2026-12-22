@@ -58,6 +58,7 @@ Every component has a `layer`, optional `env`, an optional `pin` (force a provid
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay` (each message is about three queue operations: write, read, delete) |
 | `observability` | `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth`, `expectedActiveSeries` (see below) |
+| `email` | `domain` (optional sender domain, SPF/DKIM records printed on `up`), `from` (optional default From address), `expectedEmailsPerDay`, `expectedEmailsPerMonth` (see below) |
 
 ## Wiring with `${component.output}`
 
@@ -217,6 +218,28 @@ obs:
 - The three `expected…` fields are checked against the monthly allowances before anything is placed.
 
 The [Grafana Cloud page](/adapters/grafana) has the token scopes and what `status` reads.
+
+## Transactional email with `email`
+
+An `email` component provisions an HTTPS email API (Resend or Brevo), avoiding the outbound SMTP port blocks common on free container hosts such as Render.
+
+```yaml
+mail:
+  layer: email
+  domain: mail.example.com      # optional sender domain (SPF/DKIM/DMARC DNS records printed on up)
+  expectedEmailsPerDay: 50
+api:
+  layer: backend
+  runtime: node
+  env:
+    MAIL_API_KEY: ${mail.apiKey}   # secret: stored in OS keychain only
+    MAIL_FROM: ${mail.from}
+```
+
+- [Resend](/adapters/resend) offers 3,000 emails/month, 100/day and 3 verified domains (no card) and mints a domain-scoped `sending_access` API key.
+- [Brevo](/adapters/brevo) offers 300 emails/day with no monthly cap (no card) over HTTPS REST (`https://api.brevo.com/v3/smtp/email`) or SMTP relay.
+- When `domain:` is set, `up` attaches the domain and prints the SPF, DKIM and MX/DMARC DNS records to add at your DNS host.
+- `apiKey` is a secret output, so it stays in the OS keychain and can only be wired to backends (never public frontend env).
 
 ## One origin with `proxy`
 

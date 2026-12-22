@@ -99,11 +99,11 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
   const deletesData = targets.some((t) => t.stateful || t.adopted);
   if (values.yes) {
     if (deletesData && !values["delete-data"]) {
-      error("This deletes databases, buckets, queues, observability stacks or adopted resources. With --yes, also pass --delete-data (or use --keep-data).");
+      error("This deletes databases, buckets, queues, observability stacks, email providers or adopted resources. With --yes, also pass --delete-data (or use --keep-data).");
       return 1;
     }
   } else if (!deps.ask) {
-    error("Not interactive: re-run with --yes (and --delete-data to delete databases, buckets, queues or observability stacks).");
+    error("Not interactive: re-run with --yes (and --delete-data to delete databases, buckets, queues, observability stacks or email providers).");
     return 1;
   } else if (deletesData) {
     const answer = await deps.ask(`\nThis permanently deletes data. Type the project name (${stack.project}) to confirm: `);

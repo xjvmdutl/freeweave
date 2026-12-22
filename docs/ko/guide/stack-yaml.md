@@ -57,6 +57,7 @@ policy:
 | `storage` | `expectedSizeGB` |
 | `queue` | `expectedMessagesPerDay`(메시지 하나가 쓰기·읽기·삭제로 큐 operation 약 3개) |
 | `observability` | `expectedLogsGBPerMonth`, `expectedTracesGBPerMonth`, `expectedActiveSeries`(아래 참고) |
+| `email` | `domain`(선택 발송 도메인, `up`이 SPF·DKIM 레코드 출력), `from`(선택 기본 발송 주소), `expectedEmailsPerDay`, `expectedEmailsPerMonth`(아래 참고) |
 
 ## `${컴포넌트.출력}`으로 연결하기
 
@@ -210,6 +211,28 @@ obs:
 - `expected…` 세 필드는 배치 전에 월 허용량과 비교합니다.
 
 토큰 권한과 `status`가 읽는 값은 [Grafana Cloud 페이지](/ko/adapters/grafana)에 있습니다.
+
+## `email`로 트랜잭션 이메일 보내기
+
+`email` 컴포넌트는 HTTPS 이메일 API(Resend·Brevo)를 준비해 Render 같은 무료 컨테이너 호스트의 아웃바운드 SMTP 포트 차단을 피합니다.
+
+```yaml
+mail:
+  layer: email
+  domain: mail.example.com      # 선택 발송 도메인 (up이 SPF·DKIM·DMARC 레코드를 출력)
+  expectedEmailsPerDay: 50
+api:
+  layer: backend
+  runtime: node
+  env:
+    MAIL_API_KEY: ${mail.apiKey}   # 비밀값: OS 키체인에만 저장
+    MAIL_FROM: ${mail.from}
+```
+
+- [Resend](/ko/adapters/resend)는 카드 없이 월 3,000통, 일 100통, 인증 도메인 3개까지이며 도메인에 묶인 발송 전용(`sending_access`) 키를 발급합니다.
+- [Brevo](/ko/adapters/brevo)는 카드 없이 일 300통(월 상한 없음)이며 HTTPS REST(`https://api.brevo.com/v3/smtp/email`)와 SMTP 릴레이를 지원합니다.
+- `domain:`을 적으면 `up`이 도메인을 등록하고 DNS 호스트에 넣을 SPF·DKIM·MX/DMARC 레코드를 출력합니다.
+- `apiKey`는 비밀 출력이라 OS 키체인에만 저장되며 백엔드에만 연결할 수 있습니다(프론트엔드의 공개 env에는 불가).
 
 ## `proxy`로 한 주소에서 서비스하기
 

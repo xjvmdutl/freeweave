@@ -49,7 +49,8 @@ export async function connectDomains(
   };
   const report = (t: (typeof targets)[number], s: DomainStatus) => {
     if (s.status === "active") {
-      opts.log(`✓ https://${t.hostname} (${t.name}) is live${s.detail ? ` — ${s.detail}` : ""}`);
+      const label = t.record.layer === "email" ? `${t.hostname} (${t.name}) is verified` : `https://${t.hostname} (${t.name}) is live`;
+      opts.log(`✓ ${label}${s.detail ? ` — ${s.detail}` : ""}`);
       return;
     }
     // Print the records once, and again only if the provider asks for different ones.
@@ -59,7 +60,14 @@ export async function connectDomains(
       opts.log(`… ${t.hostname} (${t.name}): ${s.detail ?? "pending"}`);
       if (s.records.length) {
         opts.log(`  Add ${s.records.length === 1 ? "this record" : "these records"} at your DNS host:`);
-        opts.log(table(["type", "name", "value"], s.records.map((r) => [r.type, r.name, r.value])).replace(/^/gm, "    "));
+        const hasPriority = s.records.some((r) => r.priority !== undefined);
+        const tbl = hasPriority
+          ? table(
+              ["type", "name", "priority", "value"],
+              s.records.map((r) => [r.type, r.name, r.priority === undefined ? "" : String(r.priority), r.value]),
+            )
+          : table(["type", "name", "value"], s.records.map((r) => [r.type, r.name, r.value]));
+        opts.log(tbl.replace(/^/gm, "    "));
       }
     }
   };

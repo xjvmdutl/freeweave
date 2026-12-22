@@ -375,5 +375,77 @@
         "2026년 7월 28일 이후 만든 팀은 새 프로젝트가 비공개라 방문자에게 401이 뜹니다. Project configuration → General → Visitor access에서 한 번 Public으로 바꾸세요. 이때 `up`이 경고합니다."
       ]
     }
+  },
+  "resend": {
+    "token": {
+      "en": "A Full Access API key (`re_…` from https://resend.com/api-keys). FreeWeave uses it only at deploy time to mint a scoped sending-only key for your app.",
+      "ko": "Full Access API 키(`re_…`, https://resend.com/api-keys). FreeWeave는 배포할 때만 쓰고 앱에는 발송 전용(sending_access) 키를 새로 발급해 넘깁니다."
+    },
+    "read": [
+      "Full Access API key (reads GET /api-keys, GET /usage, GET /domains)"
+    ],
+    "deploy": [
+      "Full Access API key (creates a sending_access key and manages sender domains)"
+    ],
+    "outputs": {
+      "email": [
+        "apiUrl",
+        "from",
+        "keyId",
+        "region",
+        "domain",
+        "domainId",
+        "apiKey (secret)"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `layer: email`, then wire `RESEND_API_KEY: ${mail.apiKey}` (or `MAIL_API_KEY`) and `MAIL_FROM: ${mail.from}` into your backend. Sends over HTTPS (`https://api.resend.com`), so it works even on hosts like Render that block outbound SMTP ports.",
+        "`up` mints a `sending_access` API key scoped to your `domain:` when set, and stores it in the OS keychain only (never in `state.json`).",
+        "When `domain:` is set, `up` creates or reuses the domain and prints the SPF, DKIM and MX records to add at your DNS host. Without `domain:`, `from` defaults to `onboarding@resend.dev`, which only delivers to your own Resend account email.",
+        "Free allows 3,000 emails/month, 100 emails/day, and 3 verified domains with no credit card; hitting a limit returns HTTP 429 instead of billing."
+      ],
+      "ko": [
+        "`layer: email`로 두고 백엔드에 `RESEND_API_KEY: ${mail.apiKey}`(또는 `MAIL_API_KEY`)와 `MAIL_FROM: ${mail.from}`을 연결합니다. HTTPS(`https://api.resend.com`)로 보내므로 Render처럼 아웃바운드 SMTP 포트를 막는 호스트에서도 동작합니다.",
+        "`up`은 `domain:`이 있으면 그 도메인에만 묶인 `sending_access` 전용 키를 발급해 OS 키체인에만 저장합니다(`state.json`에는 저장하지 않음).",
+        "`domain:`을 적으면 도메인을 만들거나 재사용하고 DNS 호스트에 넣을 SPF·DKIM·MX 레코드를 출력합니다. `domain:`을 비우면 `from`은 `onboarding@resend.dev`가 되며, 본인 Resend 계정 이메일로만 발송됩니다.",
+        "Free는 카드 없이 월 3,000통, 일 100통, 인증 도메인 3개까지이며 한도에 도달하면 과금 대신 HTTP 429를 돌려줍니다."
+      ]
+    }
+  },
+  "brevo": {
+    "token": {
+      "en": "A Brevo v3 API key (`xkeysib-…` from https://app.brevo.com/settings/keys/api — not an SMTP key).",
+      "ko": "Brevo v3 API 키(`xkeysib-…`, https://app.brevo.com/settings/keys/api — SMTP 키가 아님)."
+    },
+    "read": [
+      "v3 API key (reads GET /v3/account and GET /v3/smtp/statistics/aggregatedReport)"
+    ],
+    "deploy": [
+      "v3 API key (registers sender domains and senders)"
+    ],
+    "outputs": {
+      "email": [
+        "apiUrl",
+        "from",
+        "smtpHost",
+        "smtpPort",
+        "smtpUser",
+        "domain",
+        "apiKey (secret)"
+      ]
+    },
+    "notes": {
+      "en": [
+        "Set `layer: email` and wire `BREVO_API_KEY: ${mail.apiKey}` and `MAIL_FROM: ${mail.from}` into your backend. Use the HTTPS endpoint `https://api.brevo.com/v3/smtp/email` (`api-key` header) on hosts that block outbound SMTP ports.",
+        "Free allows 300 emails/day (transactional + marketing combined) with no monthly cap and no credit card; excess transactional emails are queued (up to 1,000) or dropped rather than billed. Free emails carry a 'Sent with Brevo' footer.",
+        "When `domain:` is set, `up` registers the sender domain and prints the DKIM, verification and DMARC TXT records to add at your DNS host."
+      ],
+      "ko": [
+        "`layer: email`로 두고 백엔드에 `BREVO_API_KEY: ${mail.apiKey}`와 `MAIL_FROM: ${mail.from}`을 연결합니다. 아웃바운드 SMTP 포트가 막힌 호스트에서는 HTTPS API `https://api.brevo.com/v3/smtp/email`(`api-key` 헤더)을 쓰세요.",
+        "Free는 카드 없이 일 300통(트랜잭션+마케팅 합산, 월 상한 없음)이며 초과 시 과금 대신 최대 1,000통까지 대기열에 넣거나 드롭합니다. 무료 플랜 메일에는 'Sent with Brevo' 배지가 붙습니다.",
+        "`domain:`을 적으면 발송 도메인을 등록하고 DNS 호스트에 넣을 DKIM·인증·DMARC TXT 레코드를 출력합니다."
+      ]
+    }
   }
 }

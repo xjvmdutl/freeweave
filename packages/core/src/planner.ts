@@ -58,7 +58,7 @@ export interface PlanInput {
 }
 
 /** Stateful layers are placed first: they are the hardest to move later. */
-const LAYER_PRIORITY: Record<Layer, number> = { database: 0, storage: 1, queue: 2, observability: 3, backend: 4, frontend: 5 };
+const LAYER_PRIORITY: Record<Layer, number> = { database: 0, storage: 1, queue: 2, observability: 3, email: 4, backend: 5, frontend: 6 };
 
 const RELIABILITY: Record<AdapterMeta["usageApi"], number> = { official: 1, estimated: 0.6, none: 0.3 };
 

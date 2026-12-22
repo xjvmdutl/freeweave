@@ -56,6 +56,10 @@ export interface BackendGuess extends Guess {
   redisEnvKey: string;
   /** It depends on an OpenTelemetry SDK or OTLP exporter. */
   exportsOtlp?: boolean;
+  /** It depends on a transactional email SDK (resend, @getbrevo/brevo, nodemailer, ...). */
+  emailKind?: "resend" | "brevo" | "generic";
+  emailApiKeyEnvKey?: string;
+  emailFromEnvKey?: string;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
@@ -74,7 +78,12 @@ export interface QueueGuess extends Guess {
 export interface ObservabilityGuess extends Guess {
   layer: "observability";
 }
-export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess | QueueGuess | ObservabilityGuess;
+export interface EmailGuess extends Guess {
+  layer: "email";
+  /** Pin to a provider when its own SDK is in the dependencies. */
+  provider?: "resend" | "brevo";
+}
+export type ComponentGuess = FrontendGuess | BackendGuess | DatabaseGuess | StorageGuess | QueueGuess | ObservabilityGuess | EmailGuess;
 
 export interface Draft {
   project: string;
@@ -292,6 +301,19 @@ function otlpOf(p: PackageInfo): string | undefined {
   );
 }
 
+const BREVO_DEPS = ["@getbrevo/brevo", "sib-api-v3-sdk", "brevo-python"];
+const GENERIC_MAIL_DEPS = ["nodemailer", "fastapi-mail", "django-anymail"];
+
+/** Transactional email SDK among the dependencies (npm or Python). */
+function emailOf(p: PackageInfo): { kind: "resend" | "brevo" | "generic"; dep: string } | null {
+  if (p.deps.has("resend")) return { kind: "resend", dep: "resend" };
+  const brevo = BREVO_DEPS.find((d) => p.deps.has(d));
+  if (brevo) return { kind: "brevo", dep: brevo };
+  const generic = GENERIC_MAIL_DEPS.find((d) => p.deps.has(d));
+  if (generic) return { kind: "generic", dep: generic };
+  return null;
+}
+
 /** The env name a Prisma datasource reads its URL from (`url = env("NAME")`). */
 function prismaEnv(p: PackageInfo): string | undefined {
   return p.files["schema.prisma"]?.match(/datasource\s+\w+\s*\{[^}]*url\s*=\s*env\(\s*"(\w+)"\s*\)/s)?.[1];
@@ -312,6 +334,7 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   let storage: StorageGuess | null = null;
   let queue: QueueGuess | null = null;
   let obs: ObservabilityGuess | null = null;
+  let mail: EmailGuess | null = null;
   let cache: DatabaseGuess | null = null;
   // A root package.json that only holds workspaces is not an app (a root Python or Docker project is).
   const apps = packages.length > 1 ? packages.filter((p) => p.dir !== "." || p.python || p.docker) : packages;
@@ -331,6 +354,29 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
       const otel = otlpOf(p);
       if (b && otel) b.exportsOtlp = true;
       if (otel) obs ??= { layer: "observability", comment: `logs, metrics and traces over OTLP (${otel} in ${p.dir})` };
+      const em = emailOf(p);
+      if (em) {
+        if (b) {
+          b.emailKind = em.kind;
+          b.emailApiKeyEnvKey =
+            em.kind === "resend"
+              ? pick(p.envKeys, /^(RESEND|MAIL|EMAIL)_API_KEY$/, "RESEND_API_KEY")
+              : em.kind === "brevo"
+                ? pick(p.envKeys, /^(BREVO|MAIL|EMAIL)_API_KEY$/, "BREVO_API_KEY")
+                : pick(p.envKeys, /^(MAIL|EMAIL|RESEND|BREVO)_API_KEY$/, "MAIL_API_KEY");
+          b.emailFromEnvKey = pick(p.envKeys, /^(MAIL|EMAIL|RESEND|BREVO)_FROM(_ADDRESS)?$/, "MAIL_FROM");
+        }
+        mail ??= {
+          layer: "email",
+          ...(em.kind === "resend" || em.kind === "brevo" ? { provider: em.kind } : {}),
+          comment: `transactional email (${em.dep} in ${p.dir})`,
+        };
+        if (em.dep === "nodemailer") {
+          notes.push(
+            `${p.dir}: free container hosts like Render block outbound SMTP ports; send via the email provider's HTTPS API using \${mail.apiKey} and \${mail.apiUrl} (or use resend / @getbrevo/brevo).`,
+          );
+        }
+      }
     }
     const redis = cacheOf(p);
     if (redis) {
@@ -352,7 +398,8 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
   if (storage) components.files = storage;
   if (queue) components.jobs = queue;
   if (obs) components.obs = obs;
-  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue or telemetry. Fill in components by hand.");
+  if (mail) components.mail = mail;
+  if (Object.keys(components).length === 0) notes.push("Found no frontend, backend, database, storage, queue, email or telemetry. Fill in components by hand.");
   if (backs.length > 1 && fronts.length > 0) notes.push("Several backends: each frontend was wired to the first one. Check the API_URL lines.");
   if (backs.some((b) => !b.main && b.runtime !== "python" && b.runtime !== "docker")) notes.push("Some backends have no entry file; set `main:` before `freeweave up`.");
   if (backs.some((b) => b.runtime === "node-edge" && b.redisClient === "tcp")) {
@@ -423,6 +470,9 @@ export function renderDraft(d: Draft): string {
         );
       }
       if (c.exportsOtlp && d.components.obs) env.push("      OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}", "      OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}");
+      if (c.emailKind && d.components.mail) {
+        env.push(`      ${c.emailApiKeyEnvKey ?? "MAIL_API_KEY"}: \${mail.apiKey}`, `      ${c.emailFromEnvKey ?? "MAIL_FROM"}: \${mail.from}`);
+      }
       if (env.length > 0) lines.push("    env:", ...env);
       if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");
     } else if (c.layer === "database") {
@@ -433,6 +483,10 @@ export function renderDraft(d: Draft): string {
       lines.push("    expectedMessagesPerDay: 1000  # a guess: each message is about 3 queue operations");
     } else if (c.layer === "observability") {
       lines.push("    expectedLogsGBPerMonth: 1  # a guess", "    expectedTracesGBPerMonth: 1  # a guess", "    expectedActiveSeries: 1000  # a guess: distinct metric name + label combinations");
+    } else if (c.layer === "email") {
+      if (c.provider) lines.push(`    pin: ${c.provider}`);
+      lines.push("    # domain: mail.example.com  # optional sender domain: `up` prints the SPF/DKIM records to add");
+      lines.push("    expectedEmailsPerDay: 50  # a guess");
     } else {
       lines.push("    expectedSizeGB: 1  # a guess");
     }

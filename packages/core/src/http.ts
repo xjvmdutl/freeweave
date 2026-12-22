@@ -39,8 +39,8 @@ export interface JsonClientOptions {
   provider: string;
   baseUrl: string;
   token: string;
-  /** "bearer" (default) sends `Bearer <token>`; "basic" sends the token, `user:password`, as HTTP Basic. */
-  auth?: "bearer" | "basic";
+  /** "bearer" (default) sends `Bearer <token>`; "basic" sends `user:password` as HTTP Basic; "none" omits Authorization. */
+  auth?: "bearer" | "basic" | "none";
   /** Extra headers, or replacements for Accept and Content-Type (e.g. a versioned media type). */
   headers?: Record<string, string>;
   fetch?: FetchLike;
@@ -49,8 +49,8 @@ export interface JsonClientOptions {
 /** JSON client with a bearer token (or HTTP Basic). Throws ProviderApiError on non-2xx. */
 export function jsonClient(opts: JsonClientOptions) {
   const fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
-  const headers = {
-    Authorization: opts.auth === "basic" ? `Basic ${base64(opts.token)}` : `Bearer ${opts.token}`,
+  const headers: Record<string, string> = {
+    ...(opts.auth === "none" ? {} : { Authorization: opts.auth === "basic" ? `Basic ${base64(opts.token)}` : `Bearer ${opts.token}` }),
     Accept: "application/json",
     "Content-Type": "application/json",
     ...opts.headers,

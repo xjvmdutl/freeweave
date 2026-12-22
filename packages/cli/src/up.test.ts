@@ -339,5 +339,84 @@ describe("up", () => {
       expect(out.join("\n")).toMatch(/no custom domains for a backend/);
       expect(a.deployed).toEqual(["db"]);
     });
+
+    it("prints MX priority DNS records and verifies email sender domains without putting apiKey in state.json", async () => {
+      const st0 = loadState(cwd);
+      saveState(cwd, { ...st0, accounts: { ...st0.accounts, resend: "team-1" } });
+      writeFileSync(
+        join(cwd, "stack.yaml"),
+        `project: demo
+usage: personal
+components:
+  mail:
+    layer: email
+    domain: mail.example.com
+  api:
+    layer: backend
+    runtime: node-edge
+    main: ./dist/index.js
+    env:
+      MAIL_API_KEY: \${mail.apiKey}
+      MAIL_FROM: \${mail.from}
+`,
+      );
+      let checks = 0;
+      const a = adapters();
+      const mailAdapter: ProviderAdapter = {
+        meta: {
+          id: "resend",
+          displayName: "Resend",
+          network: "resend",
+          layers: ["email"],
+          regions: ["us-east"],
+          customDomains: ["email"],
+          quotas: [{ key: "emailsPerDay", unit: "emails", period: "day", limit: 100, layers: ["email"] }],
+          limitsVerified: true,
+          tos: { url: "https://resend.com/legal/terms-of-service", commercialAllowed: true, intentClause: true, reviewedAt: "2026-12-23" },
+          usageApi: "official",
+        },
+        implemented: { verify: true, quota: true, deploy: ["email"] },
+        verify: async () => ({ provider: "resend", accountId: "team-1" }),
+        quota: async () => ({ provider: "resend", takenAt: "", confidence: "official", usages: [] }),
+        deploy: async () => ({
+          resourceId: "k1/d1/created",
+          outputs: { apiUrl: "https://api.resend.com", from: "noreply@mail.example.com", domain: "mail.example.com", domainId: "d1" },
+          secrets: { apiKey: "re_super_secret_sending_key" },
+        }),
+        destroy: async () => {},
+        domain: async (_res, hostname) => {
+          checks++;
+          return checks === 1
+            ? {
+                hostname,
+                status: "pending",
+                records: [
+                  { type: "MX", name: `send.${hostname}`, priority: 10, value: "feedback-smtp.us-east-1.amazonses.com" },
+                  { type: "TXT", name: `resend._domainkey.${hostname}`, value: "p=DKIM" },
+                ],
+                detail: "waiting for DNS verification",
+              }
+            : { hostname, status: "active", records: [], detail: "SPF and DKIM verified" };
+        },
+      };
+      const code = await upCommand(["--yes"], {
+        adapters: [...a.list, mailAdapter],
+        store,
+        cwd,
+        env: { ...env, FREEWEAVE_RESEND_TOKEN: "re_full_access" },
+        log: (m) => out.push(m),
+        error: (m) => out.push(m),
+        sleep: async () => {},
+      });
+      expect(code).toBe(0);
+      const text = out.join("\n");
+      expect(text).toContain("priority");
+      expect(text).toMatch(/MX\s+send\.mail\.example\.com\s+10\s+feedback-smtp\.us-east-1\.amazonses\.com/);
+      expect(text).toContain("✓ mail.example.com (mail) is verified — SPF and DKIM verified");
+      expect(text).not.toContain("re_super_secret_sending_key");
+      const st = loadState(cwd);
+      expect(JSON.stringify(st)).not.toContain("re_super_secret_sending_key");
+      expect(await store.get(secretKey("demo", "mail"))).toBe(JSON.stringify({ apiKey: "re_super_secret_sending_key" }));
+    });
   });
 });

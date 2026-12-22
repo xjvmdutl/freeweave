@@ -113,6 +113,43 @@ describe("freeweave detect", () => {
     });
   });
 
+  it("drafts an email component for Resend, Brevo, and Nodemailer and wires MAIL env", () => {
+    pkg(".", { name: "tarot", dependencies: { express: "5", resend: "4" } });
+    write("src/index.ts", "");
+    let res = detect(root);
+    let stack = parseStack(res.yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", env: { RESEND_API_KEY: "${mail.apiKey}", MAIL_FROM: "${mail.from}" } },
+      mail: { layer: "email", pin: "resend", expectedEmailsPerDay: 50 },
+    });
+
+    pkg(".", { name: "tarot", dependencies: { express: "5", "@getbrevo/brevo": "2" } });
+    res = detect(root);
+    stack = parseStack(res.yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", env: { BREVO_API_KEY: "${mail.apiKey}", MAIL_FROM: "${mail.from}" } },
+      mail: { layer: "email", pin: "brevo", expectedEmailsPerDay: 50 },
+    });
+
+    pkg(".", { name: "tarot", dependencies: { express: "5", nodemailer: "6" } });
+    res = detect(root);
+    stack = parseStack(res.yaml);
+    expect(stack.components.mail).toMatchObject({ layer: "email", expectedEmailsPerDay: 50 });
+    expect("pin" in stack.components.mail! ? stack.components.mail.pin : undefined).toBeUndefined();
+    expect(stack.components.api).toMatchObject({ env: { MAIL_API_KEY: "${mail.apiKey}", MAIL_FROM: "${mail.from}" } });
+    expect(res.draft.notes.some((n) => n.includes("SMTP"))).toBe(true);
+  });
+
+  it("drafts an email component for Python resend in pyproject.toml", () => {
+    write("pyproject.toml", '[project]\nname = "mailer"\ndependencies = ["fastapi", "resend>=2.0"]\n');
+    write("main.py", "");
+    const stack = parseStack(detect(root).yaml);
+    expect(stack.components).toMatchObject({
+      api: { layer: "backend", runtime: "python", env: { RESEND_API_KEY: "${mail.apiKey}", MAIL_FROM: "${mail.from}" } },
+      mail: { layer: "email", pin: "resend", expectedEmailsPerDay: 50 },
+    });
+  });
+
   it("drafts Express + Prisma Postgres and wires DATABASE_URL from .env.example", () => {
     pkg(".", { name: "todo", dependencies: { express: "5", "@prisma/client": "6" }, devDependencies: { prisma: "6" } });
     write("src/index.ts", "");

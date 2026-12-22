@@ -57,7 +57,7 @@ export interface RelocationPlanInput {
   now?: Date;
 }
 
-const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue", "observability"]);
+const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue", "observability", "email"]);
 
 /**
  * Plan moving one deployed component to another provider. Pure: no network, no
@@ -132,6 +132,7 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
     block("data", "moving Durable Objects is not supported: their stored data stays behind");
   }
   if (layer === "observability") block("data", "moving an observability stack is not supported: its logs, metrics and traces stay behind");
+  if (layer === "email") block("data", "moving an email provider is not supported: each provider has its own API and sender DNS records");
   if (layer === "database" && spec.engine !== "postgres") block("data", `moving ${spec.engine} data is not supported`);
 
   const source = input.adapters.find((a) => a.meta.id === from);
@@ -179,7 +180,7 @@ export interface HintContext {
 }
 
 /** Easiest to move first: no data to copy. */
-const MOVE_ORDER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3, queue: 4, observability: 5 };
+const MOVE_ORDER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 3, queue: 4, observability: 5, email: 6 };
 
 /**
  * For a limit that is over or about to run out: which deployed component uses that
@@ -198,7 +199,7 @@ export function relocationHint(alert: Alert, ctx: HintContext): string | null {
   for (const [component] of candidates) {
     const spec = ctx.stack.components[component]!;
     if (spec.pin) continue;
-    if (spec.layer === "storage" || spec.layer === "queue" || spec.layer === "observability" || (spec.layer === "database" && spec.engine !== "postgres")) continue;
+    if (spec.layer === "storage" || spec.layer === "queue" || spec.layer === "observability" || spec.layer === "email" || (spec.layer === "database" && spec.engine !== "postgres")) continue;
     // A queue consumer stays with its queue.
     if (spec.layer === "backend" && (spec.consumes.length > 0 || spec.durableObjects.length > 0)) continue;
     const target = ctx.adapters

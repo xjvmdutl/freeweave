@@ -1,9 +1,9 @@
 import type { ComponentSpec } from "./stack.js";
 
 /** Which part of an app a component is. */
-export type Layer = "frontend" | "backend" | "database" | "storage" | "queue" | "observability";
+export type Layer = "frontend" | "backend" | "database" | "storage" | "queue" | "observability" | "email";
 
-export const LAYERS: readonly Layer[] = ["frontend", "backend", "database", "storage", "queue", "observability"];
+export const LAYERS: readonly Layer[] = ["frontend", "backend", "database", "storage", "queue", "observability", "email"];
 
 /** One free-tier limit, e.g. 100 GB bandwidth per month. */
 export interface QuotaDef {
@@ -298,10 +298,12 @@ export interface PreflightReport {
 
 /** A DNS record the user adds at their DNS host (or registrar, for NS). */
 export interface DnsRecord {
-  type: "A" | "AAAA" | "CNAME" | "TXT" | "NS";
+  type: "A" | "AAAA" | "CNAME" | "TXT" | "NS" | "MX";
   /** Fully qualified name, e.g. api.example.com or _vercel.example.com. */
   name: string;
   value: string;
+  /** Priority for MX records (e.g. 10). */
+  priority?: number;
 }
 
 /** Where a custom domain stands on the provider. */
