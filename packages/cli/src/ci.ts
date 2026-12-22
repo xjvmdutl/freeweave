@@ -165,12 +165,16 @@ export async function ciCommand(args: string[], deps: CiDeps): Promise<number> {
   const skipped: string[] = [];
   for (const f of files) {
     const dest = join(dir, f.name);
-    if (existsSync(dest) && !values.force) {
-      skipped.push(`.github/workflows/${f.name}`);
-      continue;
+    try {
+      writeFileSync(dest, f.content, { flag: values.force ? "w" : "wx" });
+      written.push(`.github/workflows/${f.name}`);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+        skipped.push(`.github/workflows/${f.name}`);
+      } else {
+        throw e;
+      }
     }
-    writeFileSync(dest, f.content);
-    written.push(`.github/workflows/${f.name}`);
   }
 
   for (const p of written) log(`Wrote ${p}`);
