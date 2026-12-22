@@ -58,8 +58,8 @@ export interface BackendGuess extends Guess {
   exportsOtlp?: boolean;
   /** It depends on a transactional email SDK (resend, @getbrevo/brevo, nodemailer, ...). */
   emailKind?: "resend" | "brevo" | "generic";
-  emailApiKeyEnvKey?: string;
-  emailFromEnvKey?: string;
+  emailEnvVar?: string;
+  emailFromVar?: string;
 }
 export interface DatabaseGuess extends Guess {
   layer: "database";
@@ -358,13 +358,13 @@ export function draftFromPackages(packages: readonly PackageInfo[], fallbackName
       if (em) {
         if (b) {
           b.emailKind = em.kind;
-          b.emailApiKeyEnvKey =
+          b.emailEnvVar =
             em.kind === "resend"
               ? pick(p.envKeys, /^(RESEND|MAIL|EMAIL)_API_KEY$/, "RESEND_API_KEY")
               : em.kind === "brevo"
                 ? pick(p.envKeys, /^(BREVO|MAIL|EMAIL)_API_KEY$/, "BREVO_API_KEY")
                 : pick(p.envKeys, /^(MAIL|EMAIL|RESEND|BREVO)_API_KEY$/, "MAIL_API_KEY");
-          b.emailFromEnvKey = pick(p.envKeys, /^(MAIL|EMAIL|RESEND|BREVO)_FROM(_ADDRESS)?$/, "MAIL_FROM");
+          b.emailFromVar = pick(p.envKeys, /^(MAIL|EMAIL|RESEND|BREVO)_FROM(_ADDRESS)?$/, "MAIL_FROM");
         }
         mail ??= {
           layer: "email",
@@ -471,7 +471,7 @@ export function renderDraft(d: Draft): string {
       }
       if (c.exportsOtlp && d.components.obs) env.push("      OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}", "      OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}");
       if (c.emailKind && d.components.mail) {
-        env.push(`      ${c.emailApiKeyEnvKey ?? "MAIL_API_KEY"}: \${mail.apiKey}`, `      ${c.emailFromEnvKey ?? "MAIL_FROM"}: \${mail.from}`);
+        env.push(`      ${c.emailEnvVar ?? "MAIL_API_KEY"}: \${mail.apiKey}`, `      ${c.emailFromVar ?? "MAIL_FROM"}: \${mail.from}`);
       }
       if (env.length > 0) lines.push("    env:", ...env);
       if (dbc && dbc.layer === "database" && dbc.engine === "sqlite") lines.push("    # D1 is bound as env.DB on Cloudflare; no URL needed");

@@ -79,17 +79,34 @@ export interface BrevoAdapterOptions {
   now?: () => Date;
 }
 
+function trimEndChar(s: string, ch: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === ch) end--;
+  return s.slice(0, end);
+}
+
 /** Parse `"Acme <hello@example.com>"` or `"noreply@example.com"` into `{ name, email }`. */
 export function parseSenderFrom(from: string, fallbackName: string): { name: string; email: string } {
-  const m = /^\s*(?:"?([^"<]+?)"?\s*)?<([^>\s]+@[^>\s]+)>\s*$/.exec(from);
-  if (m) return { name: m[1]?.trim() || fallbackName, email: m[2]!.trim().toLowerCase() };
-  return { name: fallbackName, email: from.trim().toLowerCase() };
+  const trimmed = from.trim();
+  const lt = trimmed.indexOf("<");
+  const gt = trimmed.lastIndexOf(">");
+  if (lt >= 0 && gt === trimmed.length - 1 && gt > lt + 1) {
+    const inner = trimmed.slice(lt + 1, gt).trim();
+    if (inner.includes("@") && !/\s/.test(inner)) {
+      let display = trimmed.slice(0, lt).trim();
+      if (display.startsWith('"') && display.endsWith('"') && display.length >= 2) {
+        display = display.slice(1, -1).trim();
+      }
+      return { name: display || fallbackName, email: inner.toLowerCase() };
+    }
+  }
+  return { name: fallbackName, email: trimmed.toLowerCase() };
 }
 
 /** Qualify a Brevo `host_name` (often trailing-dot or empty for apex) against `hostname`. */
 export function qualifyBrevoHost(hostName: string | undefined, hostname: string): string {
-  const host = hostname.replace(/\.+$/, "").toLowerCase();
-  const raw = (hostName ?? "").trim().replace(/\.+$/, "");
+  const host = trimEndChar(hostname, ".").toLowerCase();
+  const raw = trimEndChar((hostName ?? "").trim(), ".");
   if (!raw || raw === "@") return host;
   const lower = raw.toLowerCase();
   if (lower === host || lower.endsWith(`.${host}`)) return raw;

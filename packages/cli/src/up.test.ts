@@ -411,7 +411,7 @@ components:
       expect(code).toBe(0);
       const text = out.join("\n");
       expect(text).toContain("priority");
-      expect(text).toMatch(/MX\s+send\.mail\.example\.com\s+10\s+feedback-smtp\.us-east-1\.amazonses\.com/);
+      expect(text).toMatch(/^\s*MX\s+send\.mail\.example\.com\s+10\s+feedback-smtp\.us-east-1\.amazonses\.com\s*$/m);
       expect(text).toContain("✓ mail.example.com (mail) is verified — SPF and DKIM verified");
       expect(text).not.toContain("re_super_secret_sending_key");
       const st = loadState(cwd);

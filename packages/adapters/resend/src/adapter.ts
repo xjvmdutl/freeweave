@@ -69,9 +69,23 @@ export interface ResendAdapterOptions {
   now?: () => Date;
 }
 
+function trimEndChar(s: string, ch: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === ch) end--;
+  return s.slice(0, end);
+}
+
+function trimChar(s: string, ch: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === ch) start++;
+  while (end > start && s[end - 1] === ch) end--;
+  return s.slice(start, end);
+}
+
 /** Resend API key names are at most 50 characters. */
 export function apiKeyNameFor(resourceName: string): string {
-  const clean = resourceName.toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") || "app";
+  const clean = trimChar(resourceName.toLowerCase().replace(/[^a-z0-9_-]/g, "-"), "-") || "app";
   return `freeweave-${clean}`.slice(0, 50);
 }
 
@@ -85,8 +99,8 @@ export function resendRegionFor(hint?: string): "us-east-1" | "eu-west-1" | "sa-
 
 /** Qualify a relative DNS record name (e.g. "send", "resend._domainkey") against the sending domain. */
 export function qualifyRecordName(recordName: string, hostname: string): string {
-  const host = hostname.replace(/\.+$/, "").toLowerCase();
-  const raw = recordName.trim().replace(/\.+$/, "");
+  const host = trimEndChar(hostname, ".").toLowerCase();
+  const raw = trimEndChar(recordName.trim(), ".");
   if (!raw || raw === "@") return host;
   const lower = raw.toLowerCase();
   if (lower === host || lower.endsWith(`.${host}`)) return raw;
