@@ -20,6 +20,7 @@ import { renderPreflight, runPreflight } from "./preflight.js";
 import { graphCommand } from "./graph/command.js";
 import { dashboardCommand } from "./dashboard/command.js";
 import { demoCommand } from "./demo.js";
+import { capacityCommand } from "./capacity.js";
 import { downCommand } from "./down.js";
 import { runCommand } from "./run.js";
 import { watchCommand } from "./watch.js";
@@ -57,6 +58,8 @@ Usage:
   freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
                                           (--live also checks each key's permissions and names the role to grant)
+  freeweave capacity [-f stack.yaml] [--live] [--providers a,b]
+                                          Rank the stack's free-tier bottlenecks, headroom and graduation options
   freeweave up [-f stack.yaml] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
@@ -352,6 +355,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "demo":
       return demoCommand(rest, { adapters });
+
+    case "capacity":
+      return capacityCommand(rest, { adapters, store: await store(), cwd });
 
     case "graph":
       return graphCommand(rest, { adapters, store: await store(), cwd });
