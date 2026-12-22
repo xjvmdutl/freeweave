@@ -25,6 +25,8 @@ import { downCommand } from "./down.js";
 import { runCommand } from "./run.js";
 import { healthCommand } from "./health.js";
 import { logsCommand } from "./logs.js";
+import { backupCommand } from "./backup.js";
+import { ciCommand } from "./ci.js";
 import { watchCommand } from "./watch.js";
 import { relocateCommand } from "./relocate.js";
 import { meshCommand } from "./mesh.js";
@@ -87,6 +89,10 @@ Usage:
                                           components in stack.yaml, see placement and usage, and run up
   freeweave watch [--once] [--health] [--interval <min>] [--webhook <url>] [--no-metrics]
                                           Log usage, forecast limits, probe uptime (--health) and alert before limits or idle pauses hit
+  freeweave backup [component] [-f stack.yaml] [--out <file>] [--schema s1,s2]
+                                          Create an encrypted Postgres backup (restore: backup restore <component> <file>)
+  freeweave ci init [--deploy] [--watch] [--backup] [--force]
+                                          Generate GitHub Actions workflows for deploy, quota watch and DB backups
   freeweave relocate <component> --to <provider> [--offline] [--apply]
                                           Plan (dry run) or move a deployed component to another provider
                                           (Postgres data is copied with pg_dump/pg_restore)
@@ -382,6 +388,23 @@ async function main(argv: string[]): Promise<number> {
 
     case "watch":
       return watchCommand(rest, { adapters, store: await store(), cwd });
+
+    case "backup":
+      return backupCommand(rest, {
+        store: await store(),
+        cwd,
+        ask: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return answer;
+            }
+          : undefined,
+      });
+
+    case "ci":
+      return ciCommand(rest, { cwd });
 
     case "relocate":
       return relocateCommand(rest, {
