@@ -451,3 +451,28 @@ describe("cloudrun regions", () => {
     expect(parseServiceName(SERVICE)).toEqual({ project: "trudy-prod", region: "us-west1", service: "trudy-api" });
   });
 });
+
+describe("cloudrun discover", () => {
+  it("lists services in every region and flags ones outside the free regions", async () => {
+    const { fetch, api } = fake((method, url) => {
+      if (method === "GET" && url.includes("/locations/-/services")) {
+        return {
+          json: {
+            services: [
+              { name: "projects/trudy-prod/locations/us-central1/services/api", uri: "https://api-xyz.a.run.app", template: { containers: [{ image: "nginx:latest" }] } },
+              { name: "projects/trudy-prod/locations/asia-northeast3/services/old", uri: "https://old-xyz.a.run.app" },
+            ],
+          },
+        };
+      }
+      return undefined;
+    });
+    const { resources } = await createCloudRunAdapter({ fetch }).discover!(cred);
+    expect(resources.map((r) => [r.resourceId, r.layer, r.region, r.outputs.url, r.notes?.length])).toEqual([
+      ["projects/trudy-prod/locations/us-central1/services/api", "backend", "us-central1", "https://api-xyz.a.run.app", 0],
+      ["projects/trudy-prod/locations/asia-northeast3/services/old", "backend", "asia-northeast3", "https://old-xyz.a.run.app", 1],
+    ]);
+    expect(resources[0]!.outputs).toEqual({ url: "https://api-xyz.a.run.app", service: "api", region: "us-central1", image: "nginx:latest" });
+    expect(api().every((c) => c.method === "GET")).toBe(true);
+  });
+});

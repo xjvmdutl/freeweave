@@ -5,6 +5,7 @@
 | `demo [--port 8081] [--no-open] [--no-dashboard]` | 계정·키 없이 체험: 예제 앱의 배치 결과, 사용량, 대시보드를 가짜 데이터로 보여 줌. 아무것도 만들지 않고 외부로 나가는 요청도 없음 |
 | `init [--accept-tos]` | 약관 안내 동의, `stack.yaml` 작성 (가능하면 리포에서 초안) |
 | `detect [dir] [--write]` | 리포를 읽고 `stack.yaml` 초안 출력 |
+| `adopt [--providers a,b] [--select 1=db,…] [--write] [-f file] [--project <name>]` | 등록한 계정에 이미 있는 리소스를 나열하고, 고른 것을 다시 만들지 않고 FreeWeave 관리로 편입. 서비스에는 읽기만 함 |
 | `adapters` | 어댑터 목록, 출처, 약관 판정 |
 | `keys add <provider> [--account <id>] [--token-stdin \| --keychain]` | 토큰 확인 후 키체인에 저장. `--keychain`은 다른 프로젝트에서 이미 저장한 토큰을 이 프로젝트에 등록 |
 | `keys add <provider> --setup [--project <id>] [--keyless]` | 알맞은 권한으로 토큰 만드는 법 출력: 단계, Cloud Run은 `gcloud` 스크립트 하나. 출력만 함 |
@@ -18,7 +19,7 @@
 | `guard [provider …]` | 과금할 수 있는 서비스마다 [과금 방지 장치](./spend-guards.md)가 있는지. 하나라도 없으면 1로 끝남 |
 | `guard setup <provider> [--yes]` | 서비스 API로 만들 수 있는 장치를 만들고(Cloud Run: 예산 + Pub/Sub 토픽, Cloudflare를 등록했으면 킬 스위치까지) 나머지 단계를 출력 |
 | `guard confirm <provider>` | FreeWeave가 확인할 수 없는 장치(B2 Caps & Alerts)를 직접 만들었다고 기록 |
-| `down [component …] [--keep-data] [--yes [--delete-data]]` | `up`이 만든 것 삭제 |
+| `down [component …] [--keep-data] [--include-adopted] [--yes [--delete-data]]` | `up`이 만든 것 삭제. 편입(adopt)한 리소스는 `--include-adopted`일 때만 |
 | `run [-f file] [-c <component> \| --all-outputs] -- <command> [args…]` | 스택의 배포 결과와 키체인 시크릿을 환경변수로 주입해 로컬 명령(DB 마이그레이션, 개발 서버 등) 실행 |
 | `mesh status [-f file]` | 내부 백엔드로 가는 연결을 실시간으로 확인. 열려 있거나 거부되면 1로 끝남 |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | 서비스별 클러스터와 연결을 한눈에 |
@@ -54,6 +55,32 @@ Cloud Scheduler 쓰기 권한은 `schedules`가 있는 백엔드가 있을 때�
 정적 프론트엔드(Vite, Next.js static export, Astro, SvelteKit, Nuxt, CRA), edge 또는 Node 백엔드와 진입 파일, Postgres 또는 SQLite,
 R2·S3 스토리지를 알아봅니다. env 이름은 `.env.example`에서 가져와서 코드가 이미 읽는 이름을 씁니다. 정적 배포로는 안 되는 것
 (`output: "export"`가 없는 Next.js)은 맨 위에 `NOTE`로 적습니다.
+
+## adopt
+
+이미 무료 플랜에서 돌아가는 스택을 위한 명령입니다. `adopt`는 등록한 각 서비스에 읽기 전용으로 계정에 무엇이 있는지
+묻고(Cloudflare Workers·D1·R2·큐, Neon·Supabase 프로젝트, Render 웹 서비스, Cloud Run 서비스, Vercel 프로젝트,
+Netlify 사이트) 번호 붙은 목록을 보여 줍니다. 서비스에서 아무것도 만들거나 바꾸거나 지우지 않습니다.
+
+```sh
+freeweave adopt                                  # 목록만
+freeweave adopt --select 1=db,3=api              # 미리 보기: stack.yaml과 state에 무엇이 들어갈지
+freeweave adopt --select 1=db,3=api --write      # 기록
+freeweave adopt --write                          # 터미널에서: 무엇을, 어떤 이름으로 할지 물음
+```
+
+고르는 값은 목록 번호나 `provider:resourceId`이고, `=component`로 이름을 붙입니다(없으면 리소스 이름에서
+`<project>-` 접두어를 뺀 이름). `--write`를 주면 각각이 `stack.yaml`에 그 서비스로 고정(`pin`)된 컴포넌트가 되고
+(파일의 주석은 유지, `stack.yaml`이 없으면 `--project`나 디렉터리 이름으로 새로 만듦), `.freeweave/state.json`에
+`adopted`로 표시된 기록이 됩니다. 이후 `status`, `watch`, `graph`, `dashboard`, 과금 방지 점검이 모두 적용됩니다.
+
+DB 연결 문자열처럼 서비스가 만든 뒤에는 돌려주지 않는 값은 숨김 입력으로 받아 `up`과 똑같이 OS 키체인에만
+보관합니다. 터미널이 아니면 나중에 터미널에서 `adopt`를 다시 실행하면 됩니다. 규칙은 `up`과 같습니다: 서비스당
+계정 하나, 이 디렉터리의 state는 이 프로젝트 것, `usage: commercial`이면 비상업 무료 플랜 거부. 유료 플랜이나 무료
+리전 밖의 리소스는 목록에 표시됩니다.
+
+`up`은 편입한 백엔드·프런트엔드를 다시 배포하지 않고(코드는 다른 곳에서 빌드되므로), `down`은 `--include-adopted`를
+주지 않으면 편입한 리소스를 건드리지 않습니다. 주면 데이터와 같이 프로젝트 이름을 입력해야 지워집니다.
 
 ## plan
 
@@ -105,7 +132,8 @@ MongoDB Atlas(30일 동안 연결이 없으면 일시 정지)를 다룹니다. �
 ## down
 
 의존하는 쪽부터 지웁니다. DB·버킷·큐·observability 스택은 프로젝트 이름을 입력하거나 `--yes --delete-data`가 필요합니다. `--keep-data`는 코드만 지웁니다.
-R2 버킷은 비어 있어야 지워집니다.
+R2 버킷은 비어 있어야 지워집니다. `adopt`로 편입한 리소스는 `--include-adopted`를 줘야 지워지고, 원본이므로 그때도
+프로젝트 이름을 입력해야 합니다.
 
 서비스에서 이미 지워진 리소스 때문에 `down`이 멈추지 않습니다. 삭제가 실패하면 서비스에 물어보고, 배포했던 계정에서
 "없음"이라고 답하면 기록만 지웁니다(지금은 Cloudflare, Neon, Render). 그 밖의 실패에서는 여전히 멈춥니다.

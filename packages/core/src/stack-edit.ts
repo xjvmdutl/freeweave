@@ -1,4 +1,4 @@
-import { isCollection, isMap, parseDocument } from "yaml";
+import { isCollection, isMap, parseDocument, stringify } from "yaml";
 import { parseStack, type Stack } from "./stack.js";
 import { deployOrder } from "./wiring.js";
 
@@ -38,3 +38,6 @@ export function editStackYaml(text: string, changes: readonly StackChange[], opt
   if (opts.wiring !== false) deployOrder(stack);
   return { text: out, stack };
 }
+
+/** Block-style YAML for a value, as stack.yaml is written (for new files and previews). */
+export const toYaml = (value: unknown): string => stringify(value);

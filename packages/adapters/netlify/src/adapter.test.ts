@@ -26,3 +26,11 @@ describe("netlify", () => {
     expect(calls).toEqual(["DELETE https://api.netlify.com/api/v1/sites/site-1"]);
   });
 });
+
+describe("netlify discover", () => {
+  it("lists sites as frontends", async () => {
+    const adapter = createNetlifyAdapter({ fetch: fake(200, [{ id: "s1", name: "shop", ssl_url: "https://shop.netlify.app" }]) });
+    const { resources } = await adapter.discover!(cred);
+    expect(resources).toEqual([{ resourceId: "s1", name: "shop", layer: "frontend", outputs: { url: "https://shop.netlify.app", site: "shop" } }]);
+  });
+});

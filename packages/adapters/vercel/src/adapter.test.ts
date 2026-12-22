@@ -22,3 +22,22 @@ describe("vercel", () => {
     expect(createVercelAdapter().implemented).toEqual({ verify: true, quota: false, deploy: ["frontend"] });
   });
 });
+
+describe("vercel discover", () => {
+  it("lists projects across pages with their production URL", async () => {
+    const urls: string[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      urls.push(`${init.method} ${url}`);
+      const json = url.includes("until=")
+        ? { projects: [{ id: "prj_2", name: "docs" }], pagination: { next: null } }
+        : { projects: [{ id: "prj_1", name: "web", framework: "nextjs", targets: { production: { alias: ["web-five.vercel.app", "example.com"] } } }], pagination: { next: 123 } };
+      return { ok: true, status: 200, json: async () => json };
+    };
+    const { resources } = await createVercelAdapter({ fetch }).discover!(cred);
+    expect(resources).toEqual([
+      { resourceId: "prj_1", name: "web", layer: "frontend", outputs: { url: "https://web-five.vercel.app", project: "web" }, meta: { framework: "nextjs" } },
+      { resourceId: "prj_2", name: "docs", layer: "frontend", outputs: { url: "https://docs.vercel.app", project: "docs" }, meta: {} },
+    ]);
+    expect(urls).toEqual(["GET https://api.vercel.com/v10/projects?limit=100", "GET https://api.vercel.com/v10/projects?limit=100&until=123"]);
+  });
+});

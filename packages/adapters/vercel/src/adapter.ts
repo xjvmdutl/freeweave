@@ -5,6 +5,8 @@ import {
   type Credential,
   type DeployInput,
   type DeployResult,
+  type DiscoveredResource,
+  type Discovery,
   type FetchLike,
   type Layer,
   type ProviderAdapter,
@@ -14,6 +16,13 @@ import { deployFrontend, VERCEL_API, vercelApi } from "./frontend.js";
 import { meta } from "./meta.js";
 
 export { VERCEL_API };
+
+interface VercelProject {
+  id: string;
+  name: string;
+  framework?: string | null;
+  targets?: { production?: { alias?: string[] } };
+}
 
 export interface VercelAdapterOptions {
   fetch?: FetchLike;
@@ -47,6 +56,32 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Provide
     async domain({ resourceId, layer }, hostname, cred) {
       if (layer !== "frontend") throw new Error(`Vercel can't attach a domain to a ${layer}`);
       return projectDomain(cred.token, resourceId, hostname, options.fetch);
+    },
+
+    /** The user's projects, as frontends (GET /v10/projects, cursor-paginated). */
+    async discover(cred: Credential): Promise<Discovery> {
+      const call = vercelApi(cred.token, options.fetch);
+      const found: DiscoveredResource[] = [];
+      let until: number | undefined;
+      for (let page = 0; page < 20; page++) {
+        const q = new URLSearchParams({ limit: "100" });
+        if (until !== undefined) q.set("until", String(until));
+        const data = await call<{ projects?: VercelProject[]; pagination?: { next?: number | null } }>("GET", `/v10/projects?${q}`);
+        for (const p of data.projects ?? []) {
+          const alias = p.targets?.production?.alias?.find((a) => a.endsWith(".vercel.app")) ?? p.targets?.production?.alias?.[0];
+          found.push({
+            resourceId: p.id,
+            name: p.name,
+            layer: "frontend",
+            outputs: { url: `https://${alias ?? `${p.name}.vercel.app`}`, project: p.name },
+            meta: p.framework ? { framework: p.framework } : {},
+          });
+        }
+        const next = data.pagination?.next;
+        if (next === undefined || next === null) break;
+        until = next;
+      }
+      return { resources: found, warnings: [] };
     },
 
     /** Deleting the project removes its deployments, *.vercel.app aliases and project domains. */

@@ -4,6 +4,8 @@ import {
   ProviderApiError,
   type AccountIdentity,
   type Credential,
+  type DiscoveredResource,
+  type Discovery,
   type FetchLike,
   type ProviderAdapter,
   type QuotaSnapshot,
@@ -123,6 +125,20 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
       input.log(`Neon project ${data.project.id} created in ${data.project.region_id}`);
       return { resourceId: data.project.id, outputs: { projectId: data.project.id, region: data.project.region_id }, secrets: { url } };
     },
+    /** Every project the key can see, as a Postgres database. The connection string can't be read back, so adopt asks for it. */
+    async discover(cred: Credential): Promise<Discovery> {
+      const resources = (await listProjects(cred)).map((p): DiscoveredResource => ({
+        resourceId: p.id,
+        name: p.name,
+        layer: "database",
+        region: p.region_id,
+        outputs: { projectId: p.id, region: p.region_id },
+        meta: { engine: "postgres" },
+        secretOutputs: [{ key: "url", hint: "connection string from the Neon console (Connect), postgresql://…" }],
+      }));
+      return { resources, warnings: [] };
+    },
+
     /** Deletes the whole Neon project (all its branches and data). */
     async destroy(resource, cred) {
       await api(cred).del(`/projects/${encodeURIComponent(resource.resourceId)}`);

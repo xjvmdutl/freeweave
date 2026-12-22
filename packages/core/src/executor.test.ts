@@ -103,6 +103,16 @@ describe("previewActions", () => {
     expect(kinds).toEqual({ db: "reuse", api: "blocked-moved", web: "skip-dependency" });
     expect(actions.find((a) => a.component === "api")!.reason).toMatch(/^already on other; to move it: freeweave relocate api --to \w+$/);
   });
+
+  it("never redeploys adopted code", () => {
+    const { adapters, placements } = setup();
+    const api = placements.find((p) => p.component === "api")!;
+    const existing = {
+      api: { provider: api.provider, layer: "backend" as const, resourceId: "theirs", outputs: { url: "https://x" }, at: "x", adopted: true },
+    };
+    const action = previewActions(stack, placements, adapters, existing).find((a) => a.component === "api")!;
+    expect(action).toMatchObject({ kind: "reuse", reason: expect.stringMatching(/^adopted/) });
+  });
 });
 
 describe("apply", () => {
@@ -302,7 +312,16 @@ describe("planDestroy", () => {
     expect(keep.skipped).toEqual([{ component: "db", reason: "kept (--keep-data)" }]);
 
     const onlyDb = planDestroy(stack, resources, { only: ["db", "web"] });
-    expect(onlyDb.targets).toEqual([{ component: "db", record: resources.db, stateful: true, dependents: ["api"] }]);
+    expect(onlyDb.targets).toEqual([{ component: "db", record: resources.db, stateful: true, dependents: ["api"], adopted: false }]);
     expect(onlyDb.skipped).toEqual([{ component: "web", reason: "not deployed" }]);
+  });
+
+  it("leaves adopted resources alone unless includeAdopted", () => {
+    const adopted = { ...resources, db: { ...resources.db, adopted: true } };
+    const plain = planDestroy(stack, adopted);
+    expect(plain.targets.map((t) => t.component)).toEqual(["old", "api"]);
+    expect(plain.skipped).toEqual([{ component: "db", reason: expect.stringMatching(/^adopted/) }]);
+    const all = planDestroy(stack, adopted, { includeAdopted: true });
+    expect(all.targets.find((t) => t.component === "db")).toMatchObject({ adopted: true, stateful: true });
   });
 });

@@ -18,7 +18,7 @@ export interface DownDeps {
   error?: (s: string) => void;
 }
 
-const USAGE = `Usage: freeweave down [component ...] [-f stack.yaml] [--keep-data] [--yes [--delete-data]]`;
+const USAGE = `Usage: freeweave down [component ...] [-f stack.yaml] [--keep-data] [--include-adopted] [--yes [--delete-data]]`;
 
 /**
  * Delete what `up` created. Dependents go before what they depend on.
@@ -36,6 +36,7 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
       yes: { type: "boolean", short: "y" },
       "delete-data": { type: "boolean" },
       "keep-data": { type: "boolean" },
+      "include-adopted": { type: "boolean" },
     },
   });
 
@@ -55,6 +56,7 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
   const { targets, skipped } = planDestroy(stack, state.resources, {
     only: positionals.length ? positionals : undefined,
     keepData: values["keep-data"],
+    includeAdopted: values["include-adopted"],
   });
   for (const s of skipped) log(`- ${s.component}: ${s.reason}`);
   if (targets.length === 0) {
@@ -65,7 +67,7 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
   log(
     table(
       ["component", "provider", "resource", "deletes"],
-      targets.map((t) => [t.component, t.record.provider, t.record.resourceId, t.stateful ? "DATA" : "code"]),
+      targets.map((t) => [t.component, t.record.provider, t.record.resourceId, `${t.stateful ? "DATA" : "code"}${t.adopted ? " (ADOPTED)" : ""}`]),
     ),
   );
   for (const t of targets) {
@@ -90,10 +92,14 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
   }
 
-  const deletesData = targets.some((t) => t.stateful);
+  const adopted = targets.filter((t) => t.adopted).map((t) => t.component);
+  if (adopted.length) log(`! Adopted, not created by FreeWeave: ${adopted.join(", ")}. Deleting them deletes your original resources at the provider.`);
+
+  // An adopted resource is the user's own original: confirm it as strongly as data.
+  const deletesData = targets.some((t) => t.stateful || t.adopted);
   if (values.yes) {
     if (deletesData && !values["delete-data"]) {
-      error("This deletes databases, buckets, queues or observability stacks. With --yes, also pass --delete-data (or use --keep-data).");
+      error("This deletes databases, buckets, queues, observability stacks or adopted resources. With --yes, also pass --delete-data (or use --keep-data).");
       return 1;
     }
   } else if (!deps.ask) {

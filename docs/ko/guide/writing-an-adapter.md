@@ -39,6 +39,10 @@ export default adapter;
 - 비밀번호와 접속 문자열은 `outputs`가 아니라 `secrets`에.
 - `exists(resource, cred)`는 선택입니다: 배포한 리소스가 아직 있는지. 서비스가 없다고 답할 때(404)만 `false`를 돌려주고
   그 밖의 오류는 던지세요. `up`은 `false`를 받으면 코드를 다시 배포합니다.
+- `discover(cred)`는 선택이며 `freeweave adopt`용입니다: 계정에 이미 있는 것을 `{ resources, warnings }`로 돌려줍니다.
+  각 리소스에는 `deploy()`가 돌려줬을 `resourceId`와 `outputs`(공개 값만), `layer`, 그리고 API가 돌려주지 않는
+  비밀 값(연결 문자열)을 위한 `secretOutputs`를 담습니다. `adopt`가 그 값을 사용자에게 묻습니다. 반드시 읽기 전용이어야
+  하며 기본값조차 만들지 않습니다(Cloudflare workers.dev 서브도메인은 읽기만 함). 토큰이 못 읽는 부분은 실패 대신 `warnings`에 넣습니다.
 - `setup(options)`은 선택입니다: `keys add <id> --setup`이 보여 줄 토큰 만드는 법. `{ steps, script? }`를 돌려주고,
   네트워크를 쓰면 안 됩니다. 없으면 CLI가 어댑터 페이지를 알려 줍니다.
 - `preflight(cred, components)`는 선택입니다: `up`이 무언가 만들기 전에, 키가 `components` 배포와 사용량 읽기에 필요한 일을

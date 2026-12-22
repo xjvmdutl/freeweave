@@ -151,3 +151,23 @@ describe("supabase destroy", () => {
     expect(calls.map((c) => c.url)).toEqual(["https://api.supabase.com/v1/projects/abcd"]);
   });
 });
+
+describe("supabase discover", () => {
+  it("lists active projects with public outputs only, and skips inactive ones", async () => {
+    const { fetch } = fake(() => ({
+      json: [
+        { id: "abc", ref: "abc", name: "app", status: "ACTIVE_HEALTHY", region: "us-east-1" },
+        { id: "old", ref: "old", name: "paused", status: "INACTIVE", region: "us-east-1" },
+      ],
+    }));
+    const { resources } = await createSupabaseAdapter({ fetch }).discover!(cred);
+    expect(resources).toHaveLength(1);
+    expect(resources[0]).toMatchObject({
+      resourceId: "abc",
+      layer: "database",
+      outputs: { ref: "abc", host: "db.abc.supabase.co", apiUrl: "https://abc.supabase.co", region: "us-east-1" },
+      secretOutputs: [{ key: "url" }],
+    });
+    expect(JSON.stringify(resources[0]!.outputs)).not.toMatch(/postgres(ql)?:\/\//);
+  });
+});

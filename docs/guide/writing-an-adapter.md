@@ -40,6 +40,11 @@ export default adapter;
 - Put passwords and connection strings in `secrets`, never in `outputs`.
 - `exists(resource, cred)` is optional: is a deployed resource still there? Return `false` only when the provider
   says it isn't (a 404) and throw on anything else, because `up` deploys code again when it gets `false`.
+- `discover(cred)` is optional, for `freeweave adopt`: list what already exists on the account as
+  `{ resources, warnings }`. Each resource has the `resourceId` and `outputs` that `deploy()` would have returned
+  (public values only), its `layer`, and `secretOutputs` for secrets the API can't give back (a connection string),
+  which `adopt` asks the user for. Strictly read-only: never create anything, not even a default (Cloudflare's
+  workers.dev subdomain is read, not created). Put a part the token can't read in `warnings` rather than failing.
 - `setup(options)` is optional: how to make the token, for `keys add <id> --setup`. Return `{ steps, script? }`;
   it must not touch the network. Without it the CLI points to the adapter's page.
 - `preflight(cred, components)` is optional: a read-only check, before `up` creates anything, that the key may do what

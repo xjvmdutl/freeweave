@@ -5,6 +5,8 @@ import {
   ProviderApiError,
   type AccountIdentity,
   type Credential,
+  type DiscoveredResource,
+  type Discovery,
   type FetchLike,
   type ProviderAdapter,
   type QuotaSnapshot,
@@ -147,6 +149,27 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions = {}): Pro
         secrets: { url: pooler ?? directUrl, directUrl, password },
       };
     },
+    /** Active projects, as Postgres databases. The database password can't be read back, so adopt asks for the connection string. */
+    async discover(cred: Credential): Promise<Discovery> {
+      const { data: projects } = await api(cred).get<SupabaseProject[]>("/v1/projects");
+      const resources = (projects ?? [])
+        .filter((p) => !NOT_ACTIVE.has(p.status))
+        .map((p): DiscoveredResource => {
+          const ref = p.ref ?? p.id;
+          return {
+            resourceId: ref,
+            name: p.name,
+            layer: "database",
+            region: p.region,
+            outputs: { ref, host: `db.${ref}.supabase.co`, apiUrl: `https://${ref}.supabase.co`, ...(p.region ? { region: p.region } : {}) },
+            meta: { engine: "postgres" },
+            secretOutputs: [{ key: "url", hint: "pooler connection string from the Supabase dashboard (Connect → Session pooler), postgresql://…" }],
+            notes: p.status === "ACTIVE_HEALTHY" ? [] : [`status ${p.status}`],
+          };
+        });
+      return { resources, warnings: [] };
+    },
+
     /** Deletes the whole Supabase project (database, storage, auth). */
     async destroy(resource, cred) {
       await api(cred).del(`/v1/projects/${encodeURIComponent(resource.resourceId)}`);

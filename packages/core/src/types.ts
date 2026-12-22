@@ -332,6 +332,36 @@ export interface LogsOptions {
   level?: "error" | "all";
 }
 
+/**
+ * A resource that already exists at the provider, found by `discover()` for `freeweave adopt`.
+ * Holds public values only: never passwords or connection strings.
+ */
+export interface DiscoveredResource {
+  /** The id `destroy()`, `exists()` and `domain()` take, the same one `deploy()` would have returned. */
+  resourceId: string;
+  /** The provider's own name for it. */
+  name: string;
+  layer: Layer;
+  region?: string;
+  /** Public outputs, keyed as `deploy()` would key them (url, projectId, ...). */
+  outputs: Outputs;
+  /** Facts that help draft the stack.yaml component, e.g. { engine: "postgres" } or { runtime: "docker" }. */
+  meta?: Record<string, string>;
+  /**
+   * Secret outputs `deploy()` would have returned that the API can't give back (a database's `url`):
+   * `adopt` asks the user for them and keeps them in the OS keychain.
+   */
+  secretOutputs?: { key: string; hint: string }[];
+  /** Something the user should know before adopting it, e.g. it sits outside the free regions. */
+  notes?: string[];
+}
+
+/** What `discover()` found, and the parts it couldn't read (a token without that permission). */
+export interface Discovery {
+  resources: DiscoveredResource[];
+  warnings: string[];
+}
+
 export interface ProviderAdapter {
   meta: AdapterMeta;
   /** Which methods are real. The CLI uses this to explain what works today. */
@@ -384,6 +414,11 @@ export interface ProviderAdapter {
    * Optional: without it, `freeweave logs` tells the user this provider has no log reader yet.
    */
   logs?(resource: { resourceId: string; layer: Layer; outputs: Outputs }, opts: LogsOptions, cred: Credential): Promise<LogEntry[]>;
+  /**
+   * List the resources that already exist on the account, for `freeweave adopt`. Strictly read-only: never
+   * creates, changes or deletes anything. Optional: without it, `adopt` can't see this provider.
+   */
+  discover?(cred: Credential): Promise<Discovery>;
 }
 
 /** One past relocation, used by the ping-pong guard. */
