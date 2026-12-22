@@ -18,6 +18,7 @@ const cache = ref(false);
 const storage = ref(false);
 const queue = ref(false);
 const observability = ref(false);
+const email = ref(false);
 const copied = ref(false);
 
 const excluded = ref<Set<string>>(new Set());
@@ -39,6 +40,7 @@ function applyPreset(name: "saas" | "edge" | "docker" | "db") {
     storage.value = false;
     queue.value = false;
     observability.value = false;
+    email.value = true;
   } else if (name === "edge") {
     frontend.value = "spa";
     backend.value = "node-edge";
@@ -47,6 +49,7 @@ function applyPreset(name: "saas" | "edge" | "docker" | "db") {
     storage.value = true;
     queue.value = true;
     observability.value = false;
+    email.value = false;
   } else if (name === "docker") {
     frontend.value = "spa";
     backend.value = "docker";
@@ -55,6 +58,7 @@ function applyPreset(name: "saas" | "edge" | "docker" | "db") {
     storage.value = false;
     queue.value = false;
     observability.value = true;
+    email.value = false;
   } else {
     frontend.value = "none";
     backend.value = "none";
@@ -63,6 +67,7 @@ function applyPreset(name: "saas" | "edge" | "docker" | "db") {
     storage.value = false;
     queue.value = false;
     observability.value = false;
+    email.value = false;
   }
 }
 
@@ -98,6 +103,10 @@ const yamlText = computed(() => {
       env.push("      OTEL_EXPORTER_OTLP_ENDPOINT: ${obs.otlpUrl}");
       env.push("      OTEL_EXPORTER_OTLP_HEADERS: ${obs.otlpHeaders}");
     }
+    if (email.value) {
+      env.push("      MAIL_API_KEY: ${mail.apiKey}");
+      env.push("      MAIL_FROM: ${mail.from}");
+    }
     if (env.length) lines.push("    env:", ...env);
   }
   if (database.value !== "none") {
@@ -121,6 +130,10 @@ const yamlText = computed(() => {
   if (observability.value) {
     lines.push("  obs:");
     lines.push("    layer: observability");
+  }
+  if (email.value) {
+    lines.push("  mail:");
+    lines.push("    layer: email");
   }
   if (lines[lines.length - 1] === "components:") {
     lines.push("  db: { layer: database, engine: postgres }");
@@ -302,6 +315,7 @@ const t = computed(() =>
             <label class="fw-check"><input v-model="storage" type="checkbox" /> Storage</label>
             <label class="fw-check"><input v-model="queue" type="checkbox" /> Queue</label>
             <label class="fw-check"><input v-model="observability" type="checkbox" /> Observability (OTLP)</label>
+            <label class="fw-check"><input v-model="email" type="checkbox" /> Email (Resend / Brevo)</label>
           </div>
         </div>
 

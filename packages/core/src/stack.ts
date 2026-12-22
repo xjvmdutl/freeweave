@@ -176,6 +176,24 @@ const componentSchema = z.discriminatedUnion("layer", [
     pin: z.string().optional(),
     expectedUsage: z.record(z.string(), z.number()).optional(),
   }),
+  z.object({
+    /**
+     * Transactional email over HTTP API (Resend, Brevo): bypasses outbound SMTP port blocks on free
+     * container hosts. Downstream backends wire `${mail.apiKey}` (secret) and `${mail.from}`.
+     */
+    layer: z.literal("email"),
+    /** Optional sender domain (e.g. mail.example.com). `up` attaches it and prints SPF/DKIM/DMARC records. */
+    domain: domainSchema,
+    /** Optional default From address, e.g. noreply@mail.example.com or "Acme <hello@mail.example.com>". */
+    from: z.string().trim().min(1).optional(),
+    /** Expected emails sent a day (`emailsPerDay`, and 30× for `emailsPerMonth` when monthly is omitted). */
+    expectedEmailsPerDay: z.number().nonnegative().default(0),
+    /** Expected emails sent a month (`emailsPerMonth`). */
+    expectedEmailsPerMonth: z.number().nonnegative().default(0),
+    env: envSchema,
+    pin: z.string().optional(),
+    expectedUsage: z.record(z.string(), z.number()).optional(),
+  }),
 ]);
 
 export const stackSchema = z.object({
@@ -197,9 +215,11 @@ export const stackSchema = z.object({
         }
         const domain = "domain" in spec ? spec.domain : undefined;
         if (!domain) continue;
-        const other = seen.get(domain);
+        // Web hosts (A/CNAME) and email senders (SPF/DKIM/DMARC TXT/MX) can share the same domain.
+        const scope = spec.layer === "email" ? `email:${domain}` : `web:${domain}`;
+        const other = seen.get(scope);
         if (other) ctx.addIssue({ code: "custom", path: [name, "domain"], message: `${domain} is already the domain of ${other}` });
-        else seen.set(domain, name);
+        else seen.set(scope, name);
       }
     }),
   /** Private wiring between components (docs/guide/mesh.md). */
@@ -275,6 +295,12 @@ export function expectedUsageOf(spec: ComponentSpec): Record<string, number> {
     if (spec.expectedLogsGBPerMonth > 0) usage.logsGB = (usage.logsGB ?? 0) + spec.expectedLogsGBPerMonth;
     if (spec.expectedTracesGBPerMonth > 0) usage.tracesGB = (usage.tracesGB ?? 0) + spec.expectedTracesGBPerMonth;
     if (spec.expectedActiveSeries > 0) usage.activeSeries = (usage.activeSeries ?? 0) + spec.expectedActiveSeries;
+  }
+  if (spec.layer === "email") {
+    if (spec.expectedEmailsPerDay > 0) usage.emailsPerDay = (usage.emailsPerDay ?? 0) + spec.expectedEmailsPerDay;
+    const monthly = spec.expectedEmailsPerMonth > 0 ? spec.expectedEmailsPerMonth : spec.expectedEmailsPerDay * 30;
+    if (monthly > 0) usage.emailsPerMonth = (usage.emailsPerMonth ?? 0) + monthly;
+    if (spec.domain) usage.domains = (usage.domains ?? 0) + 1;
   }
   return usage;
 }

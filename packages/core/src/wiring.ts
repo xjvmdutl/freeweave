@@ -15,13 +15,14 @@ export const ENV_SOURCE = "env";
 /** The output every component with a `domain` gets: `https://<domain>`. Its `url` stays the provider's address. */
 export const DOMAIN_URL = "domainUrl";
 
-/** The custom domain of a frontend or backend, if it has one. */
+/** The custom domain of a frontend, backend or email sender, if it has one. */
 export function domainOf(spec: ComponentSpec): string | undefined {
-  return spec.layer === "frontend" || spec.layer === "backend" ? spec.domain : undefined;
+  return spec.layer === "frontend" || spec.layer === "backend" || spec.layer === "email" ? spec.domain : undefined;
 }
 
-/** `{ domainUrl }` for a component with a domain, otherwise nothing. Known from stack.yaml alone. */
+/** `{ domainUrl }` for a web component with a domain, otherwise nothing. Known from stack.yaml alone. */
 export function domainOutputs(spec: ComponentSpec): Outputs {
+  if (spec.layer === "email") return {};
   const domain = domainOf(spec);
   return domain ? { [DOMAIN_URL]: `https://${domain}` } : {};
 }
@@ -78,8 +79,12 @@ export function dependencies(stack: Stack): Record<string, string[]> {
     for (const [where, values] of [["env", spec.env], ["proxy", proxy]] as const) {
       for (const ref of Object.values(values).flatMap(referencedOutputs)) {
         const target = stack.components[ref.component];
-        if (ref.output === DOMAIN_URL && target && !domainOf(target)) {
-          throw new Error(`${name}.${where} references ${ref.component}.${DOMAIN_URL}, but ${ref.component} has no domain`);
+        if (ref.output === DOMAIN_URL && target && (!domainOf(target) || target.layer === "email")) {
+          throw new Error(
+            target.layer === "email"
+              ? `${name}.${where} references ${ref.component}.${DOMAIN_URL}, but email domains do not expose an https URL`
+              : `${name}.${where} references ${ref.component}.${DOMAIN_URL}, but ${ref.component} has no domain`,
+          );
         }
       }
     }

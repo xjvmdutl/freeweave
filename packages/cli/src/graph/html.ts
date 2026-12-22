@@ -4,7 +4,7 @@ export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** Graph rows, top to bottom: entry points, services, data. Every cluster draws the same rows so they line up. */
-export const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2, observability: 2 };
+export const TIER: Record<Layer, number> = { frontend: 0, backend: 1, database: 2, storage: 2, queue: 2, observability: 2, email: 2 };
 
 /** Small line icons drawn inside each node (24×24, stroke = currentColor). */
 export const LAYER_ICON: Record<Layer, string> = {
@@ -14,6 +14,7 @@ export const LAYER_ICON: Record<Layer, string> = {
   storage: `<path d="M3.5 8l8.5-4.5L20.5 8v8L12 20.5 3.5 16z"/><path d="M3.5 8L12 12.5 20.5 8M12 12.5v8"/>`,
   queue: `<rect x="3" y="6" width="4.5" height="12" rx="1"/><rect x="9.75" y="6" width="4.5" height="12" rx="1"/><path d="M16.5 12h4.5M18.5 9.5l2.5 2.5-2.5 2.5"/>`,
   observability: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6.5 15l3.5-4 3 2.5 4.5-6"/>`,
+  email: `<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/>`,
 };
 
 const QUOTA_LABEL: Record<string, string> = {
@@ -42,6 +43,9 @@ const QUOTA_LABEL: Record<string, string> = {
   activeSeries: "Active metric series",
   logsGB: "Logs GB / month",
   tracesGB: "Traces GB / month",
+  emailsPerDay: "Emails today",
+  emailsPerMonth: "Emails / month",
+  domains: "Verified domains",
   buckets: "Buckets",
   clusters: "Clusters",
   freeClusters: "Free clusters",

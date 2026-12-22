@@ -51,6 +51,12 @@ const FIELDS: Record<Layer, FieldDef[]> = {
     { name: "expectedTracesGBPerMonth", kind: "number", help: "Traces ingested a month, GB" },
     { name: "expectedActiveSeries", kind: "number", help: "Metric series active at once" },
   ],
+  email: [
+    { name: "domain", kind: "string", help: "Optional sender domain (e.g. mail.example.com): up prints the SPF/DKIM records to add" },
+    { name: "from", kind: "string", help: "Default From address (e.g. noreply@mail.example.com)" },
+    { name: "expectedEmailsPerDay", kind: "number", help: "Expected transactional emails sent a day" },
+    { name: "expectedEmailsPerMonth", kind: "number", help: "Expected transactional emails sent a month" },
+  ],
 };
 
 const PIN: FieldDef = { name: "pin", kind: "choice", help: "Force a provider (empty: the planner chooses)" };
@@ -100,6 +106,8 @@ export const PROVIDER_OUTPUTS: Record<string, Partial<Record<Layer, string[]>>> 
   b2: { storage: ["bucket", "endpoint", "region", "accessKeyId", "secretAccessKey (secret)"] },
   tidb: { database: ["clusterId", "host", "port", "user", "database", "region", "url (secret)", "prismaUrl (secret)", "password (secret)"] },
   netlify: { frontend: ["url", "site"] },
+  resend: { email: ["apiUrl", "from", "keyId", "region", "domain", "domainId", "apiKey (secret)"] },
+  brevo: { email: ["apiUrl", "from", "smtpHost", "smtpPort", "smtpUser", "domain", "apiKey (secret)"] },
 };
 
 export interface KnownOutput {
@@ -190,6 +198,12 @@ export function consoleUrl(
       break;
     case "grafana":
       url = outputs.grafanaUrl && /^https:\/\//i.test(outputs.grafanaUrl) ? outputs.grafanaUrl : "https://grafana.com/profile/org";
+      break;
+    case "resend":
+      url = outputs.domainId ? `https://resend.com/domains/${enc(outputs.domainId)}` : "https://resend.com/api-keys";
+      break;
+    case "brevo":
+      url = "https://app.brevo.com/settings/keys/api";
       break;
     default:
       url = null;

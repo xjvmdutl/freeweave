@@ -10,6 +10,7 @@ const SHAPE: Record<Layer, [string, string]> = {
   storage: ["[/", "/]"],
   queue: [">", "]"],
   observability: ["{{", "}}"],
+  email: ["[[", "]]"],
 };
 
 function nodeLine(id: string, n: TopologyNode): string {

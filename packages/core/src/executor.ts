@@ -49,8 +49,8 @@ export interface Action {
   reason?: string;
 }
 
-/** Hold data: reused once created, never recreated (a queue holds messages not yet delivered, an observability stack the telemetry). */
-export const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue", "observability"]);
+/** Hold data or external state: reused once created, never recreated (queues, telemetry stacks, verified email senders). */
+export const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue", "observability", "email"]);
 
 /** `<project>-<component>`, lower-case, only [a-z0-9-], at most 63 characters. */
 export function resourceNameFor(project: string, component: string): string {

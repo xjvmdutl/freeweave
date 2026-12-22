@@ -57,6 +57,7 @@ const CSS = `
   .node.selected { background:color-mix(in srgb, var(--accent) 14%, transparent); outline:2px solid var(--accent); }
   .layer-queue .node-circle { background:var(--be); color:var(--be-ink); }
   .layer-observability .node-circle { background:var(--st); color:var(--st-ink); }
+  .layer-email .node-circle { background:var(--be); color:var(--be-ink); }
   .pill.warn { color:var(--warm); border-color:var(--warm); }
   .pill.bad { color:var(--hot); border-color:var(--hot); }
   .pill.ok { color:var(--ok); border-color:var(--ok); }
@@ -321,6 +322,8 @@ function suggestKey(to, out, layer) {
   if (layer === "database" && out === "url") return "DATABASE_URL";
   if (layer === "observability" && out === "otlpUrl") return "OTEL_EXPORTER_OTLP_ENDPOINT";
   if (layer === "observability" && out === "otlpHeaders") return "OTEL_EXPORTER_OTLP_HEADERS";
+  if (layer === "email" && out === "apiKey") return "MAIL_API_KEY";
+  if (layer === "email" && out === "from") return "MAIL_FROM";
   return (to + "_" + out.replace(/([a-z0-9])([A-Z])/g, "$1_$2")).toUpperCase().replace(/[^A-Z0-9_]/g, "_").replace(/^([0-9])/, "_$1");
 }
 function openWire(from, to) {
@@ -660,6 +663,7 @@ function panelAdd(p) {
     ["storage", "Storage"],
     ["queue", "Queue"],
     ["observability", "Observability"],
+    ["email", "Email (transactional)"],
     ["cron", "Scheduled call (cron on a backend)"],
   ];
   const kindSel = '<div class="row"><label>type</label><select id="addkind">' + kinds.map((k) => '<option value="' + k[0] + '"' + (k[0] === addKind ? " selected" : "") + ">" + esc(k[1]) + "</option>").join("") + "</select></div>";

@@ -65,6 +65,7 @@ export function specFor(f: Found): Record<string, unknown> {
   if (f.layer === "database") spec.engine = f.meta?.engine ?? "postgres";
   if (f.layer === "backend" && f.meta?.runtime) spec.runtime = f.meta.runtime;
   if (f.layer === "frontend" && f.meta?.framework) spec.framework = f.meta.framework;
+  if (f.layer === "email" && f.meta?.domain) spec.domain = f.meta.domain;
   spec.pin = f.provider;
   return spec;
 }
