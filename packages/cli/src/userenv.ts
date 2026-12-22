@@ -1,14 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as util from "node:util";
-import { ENV_SOURCE, referencedOutputs, type Stack } from "@freeweave/core";
+import { ENV_SOURCE, normalizeEnv, referencedOutputs, type Stack } from "@freeweave/core";
 import type { SecretStore } from "./secrets.js";
 
 /** Where a `${env.NAME}` value came from. The value itself is never shown. */
-export type EnvSource = "shell" | "keychain" | ".env";
+export type EnvSource = "shell" | "keychain" | "keychain (shared)" | ".env" | `.env.${string}`;
 
-/** Keychain entry for a value set with `freeweave secrets set`. */
-export const userSecretKey = (project: string, name: string) => `secret:${project}/${name}`;
+/** Keychain entry for a value set with `freeweave secrets set` (optionally scoped by environment). */
+export const userSecretKey = (project: string, name: string, env?: string) => {
+  const clean = normalizeEnv(env);
+  return clean ? `secret:${project}/${clean}/${name}` : `secret:${project}/${name}`;
+};
 
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -50,9 +53,13 @@ export async function resolveUserEnv(
   baseDir: string,
   env: Readonly<Record<string, string | undefined>>,
   store: SecretStore,
+  envName?: string,
 ): Promise<UserEnv> {
+  const cleanEnv = normalizeEnv(envName);
   const file = join(baseDir, ".env");
   const fromFile = existsSync(file) ? parseDotenv(readFileSync(file, "utf8")) : {};
+  const envFile = cleanEnv ? join(baseDir, `.env.${cleanEnv}`) : null;
+  const fromEnvFile = envFile && existsSync(envFile) ? parseDotenv(readFileSync(envFile, "utf8")) : {};
   const fromKeychain: Record<string, string> = {};
   const sources = new Map<string, EnvSource | null>();
   for (const name of envReferences(stack).keys()) {
@@ -60,13 +67,25 @@ export async function resolveUserEnv(
       sources.set(name, "shell");
       continue;
     }
+    if (cleanEnv) {
+      const envSaved = await store.get(userSecretKey(stack.project, name, cleanEnv)).catch(() => null);
+      if (envSaved !== null) {
+        fromKeychain[name] = envSaved;
+        sources.set(name, "keychain");
+        continue;
+      }
+    }
     const saved = await store.get(userSecretKey(stack.project, name)).catch(() => null);
     if (saved !== null) {
       fromKeychain[name] = saved;
-      sources.set(name, "keychain");
-    } else sources.set(name, name in fromFile ? ".env" : null);
+      sources.set(name, cleanEnv ? "keychain (shared)" : "keychain");
+    } else if (cleanEnv && name in fromEnvFile) {
+      sources.set(name, `.env.${cleanEnv}`);
+    } else {
+      sources.set(name, name in fromFile ? ".env" : null);
+    }
   }
-  return { values: { ...fromFile, ...fromKeychain, ...env }, sources };
+  return { values: { ...fromFile, ...fromEnvFile, ...fromKeychain, ...env }, sources };
 }
 
 /** The old lookup without the keychain (shell over .env), for callers that have no store. */

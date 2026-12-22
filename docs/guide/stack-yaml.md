@@ -317,3 +317,48 @@ api:
 ```
 
 `env` is therefore not a valid component name.
+
+## Separate environments with `environments` and `--env`
+
+Pass `--env <name>` (e.g. `dev`, `staging`, `prod`) to `plan`, `up`, `down`, `status`, `graph`, `relocate`, `mesh`,
+`secrets`, `dashboard`, `run`, `health`, `logs`, `backup`, or `capacity` to maintain multiple isolated deployments from
+one checkout:
+
+```yaml
+project: shop
+usage: commercial
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    domain: app.example.com
+  api:
+    layer: backend
+    runtime: node
+    branch: main
+    env:
+      LOG_LEVEL: info
+      STRIPE_KEY: ${env.STRIPE_KEY}
+
+environments:
+  staging:
+    usage: personal
+    components:
+      web:
+        domain: staging.example.com
+      api:
+        branch: staging
+        env:
+          LOG_LEVEL: debug
+```
+
+- **State & resource isolation**: non-default environments save their state to `.freeweave/state.<env>.json` and prefix
+  deployed resource names as `<project>-<env>-<component>`. Omitting `--env` (or passing `--env default`) keeps using
+  `.freeweave/state.json` and `<project>-<component>`.
+- **Shared account compliance**: registered provider accounts (`accounts`) and spend guards stay in `.freeweave/state.json`
+  and are shared across all environments — one account per provider, enforced everywhere.
+- **Scoped secrets with shared fallback**: `freeweave secrets set NAME --env staging` stores under `<project>/staging/NAME`
+  in the OS keychain, falling back to `<project>/NAME` (and `.env.staging` → `.env`) for values shared across environments.
+  `freeweave secrets export --env staging` produces an isolated bundle for staging CI workflows.
+- **Safer `down`**: deleting data in a named environment requires typing `<project>/<env>` (e.g. `shop/prod`). Set an
+  overridden field to `null` (such as `domain: null`) to unset an inherited optional field in a specific environment.

@@ -1,12 +1,15 @@
 import { parseArgs } from "node:util";
-import { internalBackends, meshEdges, meshIssues, meshMaterial, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
+import { internalBackends, meshEdges, meshIssues, meshMaterial, normalizeEnv, type MeshIssue, type MeshMaterial, type Stack } from "@freeweave/core";
 import { loadStackOrError } from "./files.js";
 import { formatProbes, isBroken, probeMesh, probeRecord } from "./meshprobe.js";
 import type { SecretStore } from "./secrets.js";
 import { loadState, saveState, type State } from "./state.js";
 
 /** Keychain key of a project's master key, which every mesh key is derived from. */
-export const masterKeyName = (project: string) => `master:${project}`;
+export const masterKeyName = (project: string, env?: string) => {
+  const clean = normalizeEnv(env);
+  return clean ? `master:${project}/${clean}` : `master:${project}`;
+};
 
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64url");
@@ -16,23 +19,25 @@ function toBase64Url(bytes: Uint8Array): string {
  * The project's master key from the keychain, created on first use (256 random bits).
  * It never leaves the keychain: only keys derived from it are deployed.
  */
-export async function masterKey(store: SecretStore, project: string): Promise<{ key: Uint8Array; created: boolean }> {
-  const raw = await store.get(masterKeyName(project));
+export async function masterKey(store: SecretStore, project: string, env?: string): Promise<{ key: Uint8Array; created: boolean }> {
+  const keyName = masterKeyName(project, env);
+  const raw = await store.get(keyName);
   if (raw) {
     const key = new Uint8Array(Buffer.from(raw, "base64url"));
     if (key.length !== 32) throw new Error(`The master key for ${project} in the keychain is damaged (${key.length} bytes, not 32).`);
     return { key, created: false };
   }
   const key = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  await store.set(masterKeyName(project), toBase64Url(key));
+  await store.set(keyName, toBase64Url(key));
   return { key, created: true };
 }
 
 /** Keys for this run, or undefined when no backend is internal. */
-export async function loadMesh(stack: Stack, state: State, store: SecretStore, log: (s: string) => void): Promise<MeshMaterial | undefined> {
+export async function loadMesh(stack: Stack, state: State, store: SecretStore, log: (s: string) => void, env?: string): Promise<MeshMaterial | undefined> {
   if (internalBackends(stack).length === 0) return undefined;
-  const { key, created } = await masterKey(store, stack.project);
-  if (created) log(`Created the mesh master key for ${stack.project} in the OS keychain.`);
+  const cleanEnv = normalizeEnv(env);
+  const { key, created } = await masterKey(store, stack.project, cleanEnv);
+  if (created) log(`Created the mesh master key for ${stack.project}${cleanEnv ? ` (${cleanEnv})` : ""} in the OS keychain.`);
   return meshMaterial(stack, key, state.meshEpochs ?? {});
 }
 
@@ -61,33 +66,46 @@ export interface MeshDeps {
   error?: (s: string) => void;
 }
 
-/** `freeweave mesh status [-f stack.yaml]`: probe every edge live and save the result for the graph. */
+/** `freeweave mesh status [-f stack.yaml] [--env <name>]`: probe every edge live and save the result for the graph. */
 export async function meshCommand(args: string[], deps: MeshDeps): Promise<number> {
   const log = deps.log ?? console.log;
   const error = deps.error ?? console.error;
   const [sub, ...rest] = args;
   if (sub !== "status") {
-    error("Usage: freeweave mesh status [-f stack.yaml]");
+    error("Usage: freeweave mesh status [-f stack.yaml] [--env <name>]");
     return 1;
   }
-  const { values } = parseArgs({ args: rest, options: { file: { type: "string", short: "f", default: "stack.yaml" } } });
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
+    },
+  });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
   if (internalBackends(stack).length === 0) {
     log("No backend has ingress: internal, so there is no mesh to check.");
     return 0;
   }
-  const raw = await deps.store.get(masterKeyName(stack.project));
+  const raw = await deps.store.get(masterKeyName(stack.project, envName));
   if (!raw) {
-    error(`No mesh master key for ${stack.project} in the keychain: run \`freeweave up\` first.`);
+    error(`No mesh master key for ${stack.project}${envName ? ` (${envName})` : ""} in the keychain: run \`freeweave up${envName ? ` --env ${envName}` : ""}\` first.`);
     return 1;
   }
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
   const material = await meshMaterial(stack, new Uint8Array(Buffer.from(raw, "base64url")), state.meshEpochs ?? {});
   const probes = await probeMesh(stack, state, material, { fetch: deps.fetch, retries: deps.retries ?? 2, sleep: deps.sleep });
   log(`Mesh (${stack.mesh.mode}) — /__freeweave/mesh on each internal backend:`);
   for (const line of formatProbes(probes)) log(line);
   state.meshProbe = probeRecord(probes);
-  saveState(deps.cwd, state);
+  saveState(deps.cwd, state, envName);
   return probes.some(isBroken) ? 1 : 0;
 }

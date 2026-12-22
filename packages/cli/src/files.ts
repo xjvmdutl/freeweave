@@ -12,7 +12,7 @@ export class StackNotFoundError extends Error {
 }
 
 /** Read and parse a stack file, turning a missing file into a friendly hint instead of raw ENOENT. */
-export function readStackFile(cwd: string, file: string): Stack {
+export function readStackFile(cwd: string, file: string, env?: string): Stack {
   let text: string;
   try {
     text = readFileSync(resolve(cwd, file), "utf8");
@@ -22,15 +22,15 @@ export function readStackFile(cwd: string, file: string): Stack {
     }
     throw e;
   }
-  return parseStack(text);
+  return parseStack(text, { env });
 }
 
-/** Read and parse a stack file, or report a missing file via `error` and return null. */
-export function loadStackOrError(cwd: string, file: string, error: (s: string) => void): Stack | null {
+/** Read and parse a stack file, or report a missing file / invalid env via `error` and return null. */
+export function loadStackOrError(cwd: string, file: string, error: (s: string) => void, env?: string): Stack | null {
   try {
-    return readStackFile(cwd, file);
+    return readStackFile(cwd, file, env);
   } catch (e) {
-    if (e instanceof StackNotFoundError) {
+    if (e instanceof StackNotFoundError || (e instanceof Error && e.message.startsWith("Invalid environment name"))) {
       error(e.message);
       return null;
     }

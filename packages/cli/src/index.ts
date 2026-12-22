@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { deployOrder, freeTierWarnings, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
+import { deployOrder, freeTierWarnings, normalizeEnv, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
 import { checkResources, renderResources } from "./existence.js";
 import { loadStackOrError } from "./files.js";
@@ -57,19 +57,23 @@ Usage:
                                           (Cloud Run: one gcloud script; printed, never run)
   freeweave keys remove <provider>        Forget a provider's token and account
   freeweave keys list                     Show registered providers
-  freeweave secrets set <NAME> [--stdin]  Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
-  freeweave secrets list | rm <NAME>      Names, where each value comes from and who uses it; never values
-  freeweave secrets export [-o file] [--no-tokens]
+  freeweave secrets set <NAME> [--stdin] [--env <name>]
+                                          Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
+  freeweave secrets list | rm <NAME> [--env <name>]
+                                          Names, where each value comes from and who uses it; never values
+  freeweave secrets export [-o file] [--no-tokens] [--env <name>]
                                           One encrypted bundle (tokens, secrets, outputs, master key, state)
                                           for another machine or CI (FREEWEAVE_SECRETS + _PASSPHRASE)
-  freeweave secrets import [file]         Put a bundle's values into this machine's keychain
-  freeweave status [--warn-at 0.8]        Live free-tier usage per provider, and whether what up deployed still exists
-  freeweave plan [-f stack.yaml] [--providers a,b] [--live] [-v]
+  freeweave secrets import [file] [--env <name>]
+                                          Put a bundle's values into this machine's keychain
+  freeweave status [--warn-at 0.8] [--env <name>]
+                                          Live free-tier usage per provider, and whether what up deployed still exists
+  freeweave plan [-f stack.yaml] [--env <name>] [--providers a,b] [--live] [-v]
                                           Show where each component would go and why
                                           (--live also checks each key's permissions and names the role to grant)
-  freeweave capacity [-f stack.yaml] [--live] [--providers a,b]
+  freeweave capacity [-f stack.yaml] [--env <name>] [--live] [--providers a,b]
                                           Rank the stack's free-tier bottlenecks, headroom and graduation options
-  freeweave up [-f stack.yaml] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
+  freeweave up [-f stack.yaml] [--env <name>] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an
@@ -82,15 +86,15 @@ Usage:
   freeweave guard setup <provider> [--yes]
                                           Create what the provider's API allows of the guard, print the rest
   freeweave guard confirm <provider>      Record that you set up a guard FreeWeave can't check
-  freeweave down [component ...] [--keep-data] [--include-adopted] [--yes [--delete-data]]
-                                          Delete what up created (data needs the project name typed;
+  freeweave down [component ...] [--env <name>] [--keep-data] [--include-adopted] [--yes [--delete-data]]
+                                          Delete what up created (data needs the project[/env] name typed;
                                           adopted resources are kept unless --include-adopted)
-  freeweave run [-f stack.yaml] [-c <component> | --all-outputs] -- <command> [args...]
+  freeweave run [-f stack.yaml] [--env <name>] [-c <component> | --all-outputs] -- <command> [args...]
                                           Run a local command (e.g. DB migration, dev server) with the
                                           stack's resolved outputs and keychain secrets in its env
-  freeweave graph [--live] [--open] [--format html|mermaid] [-o file]
+  freeweave graph [--env <name>] [--live] [--open] [--format html|mermaid] [-o file]
                                           See the stack as provider clusters with its wiring
-  freeweave dashboard [--port 8081] [-f stack.yaml]
+  freeweave dashboard [--env <name>] [--port 8081] [-f stack.yaml]
                                           A local page (127.0.0.1 only, per-run token) to add, wire and edit
                                           components in stack.yaml, see placement and usage, and run up
   freeweave watch [--once] [--health] [--interval <min>] [--webhook <url>] [--no-metrics]
@@ -221,8 +225,15 @@ async function main(argv: string[]): Promise<number> {
       return secretsCommand(rest, { store: await store(), cwd });
 
     case "status": {
-      const { values } = parseArgs({ args: rest, options: { "warn-at": { type: "string", default: "0.8" } } });
-      const state = loadState(cwd);
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          "warn-at": { type: "string", default: "0.8" },
+          env: { type: "string" },
+        },
+      });
+      const envName = normalizeEnv(values.env);
+      const state = loadState(cwd, envName);
       if (Object.keys(state.accounts).length === 0) {
         console.error("No providers registered. Use `freeweave keys add <provider>`.");
         return 1;
@@ -230,7 +241,7 @@ async function main(argv: string[]): Promise<number> {
       const { snapshots, problems } = await collectSnapshots(state, adapters, await store());
       console.log(renderStatus(snapshots, problems, Number(values["warn-at"])));
       const checks = await checkResources(state, adapters, await store());
-      if (checks.length) console.log(`\nDeployed resources\n${renderResources(checks)}`);
+      if (checks.length) console.log(`\nDeployed resources${envName ? ` (${envName})` : ""}\n${renderResources(checks)}`);
       return 0;
     }
 
@@ -239,14 +250,16 @@ async function main(argv: string[]): Promise<number> {
         args: rest,
         options: {
           file: { type: "string", short: "f", default: "stack.yaml" },
+          env: { type: "string" },
           providers: { type: "string" },
           live: { type: "boolean" },
           verbose: { type: "boolean", short: "v" },
         },
       });
-      const stack = loadStackOrError(cwd, values.file!, console.error);
+      const envName = normalizeEnv(values.env);
+      const stack = loadStackOrError(cwd, values.file!, console.error, envName);
       if (!stack) return 1;
-      const state = loadState(cwd);
+      const state = loadState(cwd, envName);
       const registered = new Set([
         ...Object.keys(state.accounts),
         ...(values.providers ? values.providers.split(",").map((s) => s.trim()) : []),
@@ -261,7 +274,7 @@ async function main(argv: string[]): Promise<number> {
         for (const p of live.problems) console.log(`- ${p}`);
       }
       const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) });
-      console.log(`Plan for ${stack.project} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
+      console.log(`Plan for ${stack.project}${envName ? ` [${envName}]` : ""} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
       if (preview) console.log("Preview: no accounts registered, so every provider is considered. `freeweave keys add <provider>` to plan with yours.");
       console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
       console.log(renderPlan(result, values.verbose === true, freeTierWarnings(stack, result.placements, metas)));

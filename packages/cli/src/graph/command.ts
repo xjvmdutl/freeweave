@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildTopology, evaluateAlerts, plan, type Alert, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import { buildTopology, evaluateAlerts, normalizeEnv, plan, type Alert, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
 import { loadStackOrError } from "../files.js";
 import type { SecretStore } from "../secrets.js";
 import { deployedMap, loadState, stateDir } from "../state.js";
@@ -43,20 +43,28 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
     args,
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       format: { type: "string", default: "html" },
       out: { type: "string", short: "o" },
       live: { type: "boolean" },
       open: { type: "boolean" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   if (values.format !== "html" && values.format !== "mermaid") {
     error(`--format must be html or mermaid (got "${values.format}")`);
     return 1;
   }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
   const metas = deps.adapters.map((a) => a.meta);
   const registered = new Set(Object.keys(state.accounts));
   const now = (deps.now ?? (() => new Date()))();
@@ -84,7 +92,8 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
     return 0;
   }
 
-  const out = resolve(deps.cwd, values.out ?? `${relative(deps.cwd, stateDir(deps.cwd))}/graph.html`);
+  const defaultGraph = envName ? `graph.${envName}.html` : "graph.html";
+  const out = resolve(deps.cwd, values.out ?? `${relative(deps.cwd, stateDir(deps.cwd))}/${defaultGraph}`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, renderHtml(topology, now, alerts));
   const s = topology.summary;

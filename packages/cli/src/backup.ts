@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import type { Outputs } from "@freeweave/core";
+import { normalizeEnv, type Outputs } from "@freeweave/core";
 import { loadStackOrError } from "./files.js";
 import { checkTools, connOf, execTool, rowCounts, stripNewSettings, type Exec } from "./pgcopy.js";
 import type { SecretStore } from "./secrets.js";
@@ -104,8 +104,8 @@ async function resolveBackupPassphrase(project: string, store: SecretStore, env:
   return generated;
 }
 
-async function connectionUrlFor(project: string, component: string, store: SecretStore): Promise<string | null> {
-  const raw = await store.get(secretKey(project, component));
+async function connectionUrlFor(project: string, component: string, store: SecretStore, envName?: string): Promise<string | null> {
+  const raw = await store.get(secretKey(project, component, envName));
   if (!raw) return null;
   const secrets = JSON.parse(raw) as Outputs;
   return secrets.url ?? secrets.directUrl ?? null;
@@ -127,7 +127,7 @@ export async function backupCommand(args: string[], deps: BackupDeps): Promise<n
     return restoreSubcommand(args.slice(1), { ...deps, env, pg, cost, log, error });
   }
 
-  let values: { file?: string; out?: string; schema?: string };
+  let values: { file?: string; env?: string; out?: string; schema?: string };
   let positionals: string[];
   try {
     const parsed = parseArgs({
@@ -135,6 +135,7 @@ export async function backupCommand(args: string[], deps: BackupDeps): Promise<n
       allowPositionals: true,
       options: {
         file: { type: "string", short: "f", default: "stack.yaml" },
+        env: { type: "string" },
         out: { type: "string", short: "o" },
         schema: { type: "string" },
       },
@@ -146,11 +147,18 @@ export async function backupCommand(args: string[], deps: BackupDeps): Promise<n
     error(USAGE);
     return 1;
   }
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -186,7 +194,7 @@ export async function backupCommand(args: string[], deps: BackupDeps): Promise<n
     return 1;
   }
 
-  const url = await connectionUrlFor(stack.project, component, deps.store);
+  const url = await connectionUrlFor(stack.project, component, deps.store, envName);
   if (!url) {
     error(`No connection string found in the keychain for ${component}.`);
     return 1;
@@ -208,7 +216,7 @@ export async function backupCommand(args: string[], deps: BackupDeps): Promise<n
 
   const outPath = resolve(
     deps.cwd,
-    values.out ?? join(stateDir(deps.cwd), "backups", `${stack.project}-${component}-${timestampTag(now)}.pgc.enc`),
+    values.out ?? join(stateDir(deps.cwd), "backups", `${stack.project}${envName ? `-${envName}` : ""}-${component}-${timestampTag(now)}.pgc.enc`),
   );
 
   const dir = await mkdtemp(join(tmpdir(), "freeweave-backup-"));
@@ -249,7 +257,7 @@ async function restoreSubcommand(
   deps: BackupDeps & { env: NodeJS.ProcessEnv; pg: Exec; cost: number; log: (s: string) => void; error: (s: string) => void },
 ): Promise<number> {
   const { log, error, env, pg } = deps;
-  let values: { file?: string; yes?: boolean };
+  let values: { file?: string; env?: string; yes?: boolean };
   let positionals: string[];
   try {
     const parsed = parseArgs({
@@ -257,6 +265,7 @@ async function restoreSubcommand(
       allowPositionals: true,
       options: {
         file: { type: "string", short: "f", default: "stack.yaml" },
+        env: { type: "string" },
         yes: { type: "boolean", short: "y" },
       },
     });
@@ -267,6 +276,13 @@ async function restoreSubcommand(
     error(USAGE);
     return 1;
   }
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
 
   const [component, backupFile] = positionals;
   if (!component || !backupFile) {
@@ -274,10 +290,10 @@ async function restoreSubcommand(
     return 1;
   }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -293,7 +309,7 @@ async function restoreSubcommand(
     error(`Backup file not found: ${backupFile}`);
     return 1;
   }
-  const url = await connectionUrlFor(stack.project, component, deps.store);
+  const url = await connectionUrlFor(stack.project, component, deps.store, envName);
   if (!url) {
     error(`No connection string found in the keychain for ${component}.`);
     return 1;
@@ -304,8 +320,9 @@ async function restoreSubcommand(
       error("Not interactive: re-run with --yes to restore and overwrite existing tables.");
       return 1;
     }
-    const typed = (await deps.ask(`This overwrites tables in ${component} (${record.provider}). Type "${stack.project}" to continue: `)).trim();
-    if (typed !== stack.project) {
+    const confirmTarget = envName ? `${stack.project}/${envName}` : stack.project;
+    const typed = (await deps.ask(`This overwrites tables in ${component} (${record.provider}${envName ? `, ${envName}` : ""}). Type "${confirmTarget}" to continue: `)).trim();
+    if (typed !== confirmTarget) {
       log("Cancelled.");
       return 1;
     }

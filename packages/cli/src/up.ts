@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import {
   apply,
   internalBackends,
+  normalizeEnv,
   plan,
   previewActions,
   STATEFUL,
@@ -40,8 +41,11 @@ export interface UpDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Keychain key for a component's secret outputs. */
-export const secretKey = (project: string, component: string) => `output:${project}/${component}`;
+/** Keychain key for a component's secret outputs (optionally scoped by environment). */
+export const secretKey = (project: string, component: string, env?: string) => {
+  const clean = normalizeEnv(env);
+  return clean ? `output:${project}/${clean}/${component}` : `output:${project}/${component}`;
+};
 
 const VERB: Record<string, string> = {
   create: "create",
@@ -62,6 +66,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     args,
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       yes: { type: "boolean", short: "y" },
       offline: { type: "boolean" },
       force: { type: "boolean" },
@@ -71,6 +76,13 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       "domain-wait": { type: "string", default: "10" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   const allowUnguarded = new Set(values["allow-unguarded"] ?? []);
   for (const p of allowUnguarded) {
     if (!deps.adapters.some((a) => a.meta.id === p)) {
@@ -85,7 +97,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   }
 
   const file = resolve(deps.cwd, values.file!);
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
   const only = values.only ?? [];
   for (const name of only) {
@@ -95,7 +107,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     }
   }
   const baseDir = dirname(file);
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
   if (!state.tosAcceptedAt) {
     error("Run `freeweave init` and accept the ToS notice first.");
     return 1;
@@ -105,7 +117,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     error("No providers registered. Use `freeweave keys add <provider>`.");
     return 1;
   }
-  const mismatch = projectMismatch(state, stack.project);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -173,10 +185,11 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     return 1;
   }
 
-  const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store);
+  const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store, envName);
   if (userEnv.sources.size) {
     log("\nValues for ${env.NAME} (never shown):");
-    for (const [name, source] of userEnv.sources) log(`  ${name.padEnd(20)} ${source ?? "missing — `freeweave secrets set " + name + "`"}`);
+    const envFlag = envName ? ` --env ${envName}` : "";
+    for (const [name, source] of userEnv.sources) log(`  ${name.padEnd(20)} ${source ?? "missing — `freeweave secrets set " + name + envFlag + "`"}`);
   }
   const literals = literalSecrets(stack);
   for (const l of literals) log(`Warning: ${l.component}.env.${l.key} is written in stack.yaml and ${l.why}. It would end up in Git: \`freeweave secrets set ${l.key}\` and use \`\${env.${l.key}}\`.`);
@@ -256,7 +269,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       );
       return 1;
     }
-    if (internalBackends(stack).length > 0 && (await deps.store.get(masterKeyName(stack.project))) === null) {
+    if (internalBackends(stack).length > 0 && (await deps.store.get(masterKeyName(stack.project, envName))) === null) {
       error("Refusing to deploy: the stack has internal backends and FREEWEAVE_SECRETS has no master key. Export again from the machine that holds it.");
       return 1;
     }
@@ -290,7 +303,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
 
   let mesh;
   try {
-    mesh = await loadMesh(stack, state, deps.store, log);
+    mesh = await loadMesh(stack, state, deps.store, log, envName);
   } catch (e) {
     error(`Refusing to deploy: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
@@ -299,23 +312,24 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
   let storedSecrets = false;
   const { ok, results } = await apply({
     mesh,
+    envName,
     stack,
     placements: result.placements,
     adapters: deps.adapters,
     credentialFor: (p) => creds.get(p)!,
     existing,
     loadSecrets: async (c) => {
-      const raw = await deps.store.get(secretKey(stack.project, c));
+      const raw = await deps.store.get(secretKey(stack.project, c, envName));
       return raw ? (JSON.parse(raw) as Outputs) : {};
     },
     onDeployed: async (c, record, secrets) => {
       if (Object.keys(secrets).length > 0) {
-        await deps.store.set(secretKey(stack.project, c), JSON.stringify(secrets));
+        await deps.store.set(secretKey(stack.project, c, envName), JSON.stringify(secrets));
         storedSecrets = true;
       }
       state.resources[c] = record;
       state.project = stack.project;
-      saveState(deps.cwd, state);
+      saveState(deps.cwd, state, envName);
     },
     baseDir,
     readFile: (p) => readFile(resolve(baseDir, p)),
@@ -350,7 +364,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       if (probes.some(isBroken)) log("An internal backend is open or refuses its callers: see the lines above. `freeweave mesh status` checks again.");
       else if (probes.some((p) => p.status === "unverified")) log("Some edges didn't answer (a sleeping free service?): `freeweave mesh status` checks again later.");
       state.meshProbe = probeRecord(probes);
-      saveState(deps.cwd, state);
+      saveState(deps.cwd, state, envName);
     }
   }
 

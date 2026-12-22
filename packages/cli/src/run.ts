@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { domainOutputs, ENV_SOURCE, resolveEnv, staticOutputs, type Outputs } from "@freeweave/core";
+import { domainOutputs, ENV_SOURCE, normalizeEnv, resolveEnv, staticOutputs, type Outputs } from "@freeweave/core";
 import { loadStackOrError } from "./files.js";
 import type { SecretStore } from "./secrets.js";
 import { loadState, projectMismatch } from "./state.js";
@@ -42,7 +42,7 @@ const defaultExec = (cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd: s
     });
   });
 
-const USAGE = "Usage: freeweave run [-f stack.yaml] [-c <component> | --all-outputs] -- <command> [args...]";
+const USAGE = "Usage: freeweave run [-f stack.yaml] [--env <name>] [-c <component> | --all-outputs] -- <command> [args...]";
 
 /**
  * `freeweave run` — run a local command (e.g. `npx prisma migrate deploy`, `npm run dev`) with a
@@ -56,7 +56,7 @@ export async function runCommand(args: string[], deps: RunDeps): Promise<number>
 
   const sep = args.indexOf("--");
   const flagArgs = sep === -1 ? args : args.slice(0, sep);
-  let values: { file?: string; component?: string; "all-outputs"?: boolean };
+  let values: { file?: string; env?: string; component?: string; "all-outputs"?: boolean };
   let cmdArgs: string[];
   try {
     const parsed = parseArgs({
@@ -64,6 +64,7 @@ export async function runCommand(args: string[], deps: RunDeps): Promise<number>
       allowPositionals: sep === -1,
       options: {
         file: { type: "string", short: "f", default: "stack.yaml" },
+        env: { type: "string" },
         component: { type: "string", short: "c" },
         "all-outputs": { type: "boolean" },
       },
@@ -73,6 +74,14 @@ export async function runCommand(args: string[], deps: RunDeps): Promise<number>
   } catch (e) {
     error(e instanceof Error ? e.message : String(e));
     error(USAGE);
+    return 1;
+  }
+
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
     return 1;
   }
 
@@ -86,11 +95,11 @@ export async function runCommand(args: string[], deps: RunDeps): Promise<number>
   }
 
   const file = resolve(deps.cwd, values.file!);
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
 
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -100,12 +109,12 @@ export async function runCommand(args: string[], deps: RunDeps): Promise<number>
   const outputs: Record<string, Outputs> = { ...staticOutputs(stack) };
   for (const [name, record] of Object.entries(state.resources)) {
     const spec = stack.components[name];
-    const rawSecrets = await deps.store.get(secretKey(stack.project, name));
+    const rawSecrets = await deps.store.get(secretKey(stack.project, name, envName));
     const secretOutputs = rawSecrets ? (JSON.parse(rawSecrets) as Outputs) : {};
     outputs[name] = { ...(spec ? domainOutputs(spec) : {}), ...record.outputs, ...secretOutputs };
   }
 
-  const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store);
+  const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store, envName);
   const definedUserEnv: Outputs = {};
   for (const [k, v] of Object.entries(userEnv.values)) {
     if (v !== undefined) definedUserEnv[k] = v;
