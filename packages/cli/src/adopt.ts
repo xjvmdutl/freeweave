@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -206,8 +206,13 @@ export async function adoptCommand(args: string[], deps: AdoptDeps): Promise<num
 
   // 3. The stack these components join: stack.yaml as it is, or a new one.
   const file = resolve(deps.cwd, values.file!);
-  const exists = existsSync(file);
-  const text = exists ? readFileSync(file, "utf8") : undefined;
+  let text: string | undefined;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const exists = text !== undefined;
   let project: string;
   let usage: "personal" | "commercial" = "personal";
   let components: Record<string, { layer: Layer; pin?: string }> = {};
@@ -347,7 +352,16 @@ export async function adoptCommand(args: string[], deps: AdoptDeps): Promise<num
   }
 
   // 6. Write: stack.yaml, then state, then the secrets the provider can't give back.
-  if (nextText !== undefined && nextText !== text) writeFileSync(file, nextText);
+  if (nextText !== undefined && nextText !== text) {
+    try {
+      // A new file is created only if it still doesn't exist (one call: nothing can slip in between).
+      writeFileSync(file, nextText, exists ? undefined : { flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      error(`${values.file} appeared while adopt ran; nothing written. Run adopt again.`);
+      return 1;
+    }
+  }
   const at = now().toISOString();
   for (const { found: f, component } of picks) {
     state.resources[component] = { provider: f.provider, layer: f.layer, resourceId: f.resourceId, outputs: f.outputs, at, adopted: true };
