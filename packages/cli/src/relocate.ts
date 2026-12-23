@@ -3,15 +3,19 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   advanceRelocation,
+  domainOf,
   finishRelocation,
   normalizeEnv,
   planRelocation,
   rollbackRelocation,
   startRun,
   type Credential,
+  type DnsRecord,
+  type ManagedDnsRecord,
   type Outputs,
   type ProviderAdapter,
   type QuotaSnapshot,
+  type RelocationDnsState,
   type RelocationIO,
   type RelocationPlan,
   type RelocationRun,
@@ -19,6 +23,7 @@ import {
   type Stack,
 } from "@freeweave/core";
 import { bundleWorker } from "./bundle.js";
+import { findDnsProvider, isAllowedDnsName, isDnsPermissionError } from "./domains.js";
 import { loadMesh } from "./mesh.js";
 import { resolveUserEnv } from "./userenv.js";
 import { listFilesUnder, loadStackOrError } from "./files.js";
@@ -46,11 +51,12 @@ export interface RelocateDeps {
 }
 
 const USAGE = `Usage:
-  freeweave relocate <component> --to <provider> [--offline]   plan only (dry run)
-  freeweave relocate <component> --to <provider> --apply [--yes] [--no-freeze]
+  freeweave relocate <component> --to <provider> [--offline] [--no-dns]   plan only (dry run)
+  freeweave relocate <component> --to <provider> --apply [--yes] [--no-freeze] [--no-dns]
   freeweave relocate <component> --resume [--no-freeze] | --rollback | --finish [--yes]
 
-  --no-freeze   databases: do not make the source read-only (you stopped writes yourself)`;
+  --no-freeze   databases: do not make the source read-only (you stopped writes yourself)
+  --no-dns      custom domains: print DNS records instead of updating Cloudflare DNS automatically`;
 
 /** Human-readable relocation plan. */
 export function renderRelocation(p: RelocationPlan, names: (id: string) => string): string {
@@ -103,6 +109,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       finish: { type: "boolean" },
       yes: { type: "boolean", short: "y" },
       "no-freeze": { type: "boolean" },
+      "no-dns": { type: "boolean" },
     },
   });
   let envName: string | undefined;
@@ -138,7 +145,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       return 1;
     }
     const run: RelocationRun = values["no-freeze"] ? { ...saved, freeze: false } : saved;
-    const io = await makeIO(stack, file, state, run, deps, envName);
+    const io = await makeIO(stack, file, state, run, deps, envName, Boolean(values["no-dns"]));
     if ("problem" in io) return fail(error, io.problem);
     if (values.finish) {
       if (!(await approve(deps, values.yes, `Delete ${component} on ${names(run.from)} (${run.old.resourceId}) for good? [y/N] `))) return cancelled(log);
@@ -180,6 +187,10 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
     now: deps.now,
   });
   log(renderRelocation(result, names));
+  const domain = stack.components[component] ? domainOf(stack.components[component]!) : undefined;
+  if (result.ok && domain) {
+    await previewDnsCutover(domain, to, names(to), state, deps, Boolean(values.offline), Boolean(values["no-dns"]), log);
+  }
   log("");
   if (!result.ok) {
     log("Nothing changed.");
@@ -197,7 +208,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
 
   const started = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
   const run: RelocationRun = values["no-freeze"] ? { ...started, freeze: false } : started;
-  const io = await makeIO(stack, file, state, run, deps, envName);
+  const io = await makeIO(stack, file, state, run, deps, envName, Boolean(values["no-dns"]));
   if ("problem" in io) return fail(error, io.problem);
   if (run.layer === "database") {
     // The copy needs the client tools and the source's address before anything is created.
@@ -283,6 +294,66 @@ const fail = (error: (s: string) => void, message: string) => {
   return 1;
 };
 
+const ROUTING_TYPES = new Set<DnsRecord["type"]>(["A", "AAAA", "CNAME"]);
+
+/** Preview planned DNS cutover in dry-run output before anything changes. */
+async function previewDnsCutover(
+  hostname: string,
+  toId: string,
+  toName: string,
+  state: State,
+  deps: RelocateDeps,
+  offline: boolean,
+  noDns: boolean,
+  log: (s: string) => void,
+): Promise<void> {
+  if (noDns) {
+    log(`\nPlanned DNS changes (${hostname}): automatic DNS disabled (--no-dns); update records manually after switch.`);
+    return;
+  }
+  if (offline) {
+    log(`\nPlanned DNS changes (${hostname}): --offline skips zone lookup; DNS records will be updated if Cloudflare manages ${hostname}.`);
+    return;
+  }
+  const env = deps.env ?? process.env;
+  const dnsCreds = new Map<string, Credential>();
+  for (const a of deps.adapters) {
+    if (!a.dns || !state.accounts[a.meta.id]) continue;
+    const tok = await resolveToken(a.meta.id, deps.store, env).catch(() => null);
+    if (tok) dnsCreds.set(a.meta.id, { provider: a.meta.id, token: tok.token, accountId: state.accounts[a.meta.id] });
+  }
+  const handle = findDnsProvider(deps.adapters, (p) => dnsCreds.get(p));
+  if (!handle) {
+    log(`\nPlanned DNS changes (${hostname}): no managed DNS provider registered; swap DNS records to ${toName} manually after switch.`);
+    return;
+  }
+  try {
+    const zone = await handle.adapter.dns.findZone(hostname, handle.cred);
+    if (!zone || !zone.active) {
+      log(`\nPlanned DNS changes (${hostname}): ${hostname} is not in an active ${handle.adapter.meta.displayName} zone; swap DNS manually.`);
+      return;
+    }
+    const current = (await handle.adapter.dns.listRecords(zone.id, hostname, handle.cred)).filter((r) => ROUTING_TYPES.has(r.type));
+    log(`\nPlanned DNS changes (${handle.adapter.meta.displayName} zone: ${zone.name})`);
+    if (current.length) {
+      for (const r of current) log(`  current  ${r.type} ${r.name} → ${r.value}${r.proxied ? " (proxied)" : " (DNS-only)"}`);
+    } else {
+      log(`  current  (no A/AAAA/CNAME record at ${hostname})`);
+    }
+    if (toId === handle.adapter.meta.id) {
+      log(`  cutover  attach ${hostname} directly via ${toName} Workers Custom Domain`);
+    } else {
+      log(`  stage    upsert verification TXT record(s) for ${toName} (live routing untouched)`);
+      log(`  cutover  swap ${hostname} routing record(s) to ${toName} (DNS-only) once target is healthy`);
+      log(`  rollback restores previous routing record(s); --finish removes temporary verification TXT records`);
+    }
+  } catch (e) {
+    if (isDnsPermissionError(e)) {
+      log(`\nPlanned DNS changes (${hostname}): ${handle.adapter.meta.displayName} token lacks Zone:Read / Zone:DNS:Edit; swap DNS manually.`);
+    }
+  }
+}
+
 /**
  * Tokens for every provider the run touches, a working keychain, and the state
  * callbacks that persist each step. Returns { problem } when something is missing.
@@ -294,6 +365,7 @@ async function makeIO(
   run: RelocationRun,
   deps: RelocateDeps,
   envName?: string,
+  noDns = false,
 ): Promise<RunIO | { problem: string }> {
   const env = deps.env ?? process.env;
   if (deps.store.ephemeral) {
@@ -305,6 +377,15 @@ async function makeIO(
     const tok = await resolveToken(provider, deps.store, env).catch(() => null);
     if (!tok) return { problem: `No token for ${provider}. Run \`freeweave keys add ${provider}\`.` };
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
+  }
+  const compSpec = stack.components[run.component];
+  const hostname = compSpec ? domainOf(compSpec) : undefined;
+  if (hostname && !noDns) {
+    for (const a of deps.adapters) {
+      if (!a.dns || creds.has(a.meta.id) || !state.accounts[a.meta.id]) continue;
+      const tok = await resolveToken(a.meta.id, deps.store, env).catch(() => null);
+      if (tok) creds.set(a.meta.id, { provider: a.meta.id, token: tok.token, accountId: state.accounts[a.meta.id] });
+    }
   }
   try {
     const probe = `output:${stack.project}/__probe__`;
@@ -331,6 +412,120 @@ async function makeIO(
     return url;
   };
   const persist = () => saveState(deps.cwd, state, envName);
+  const ioLog = deps.log ?? console.log;
+  const dnsHandle = hostname && !noDns ? findDnsProvider(deps.adapters, (p) => creds.get(p)) : null;
+
+  const prepareDomain = async (r: RelocationRun): Promise<RelocationDnsState | undefined> => {
+    if (!hostname || !r.new) return undefined;
+    const targetAdapter = deps.adapters.find((a) => a.meta.id === r.to);
+    const targetCred = creds.get(r.to);
+    if (!targetAdapter?.domain || !targetCred) return undefined;
+    if (!dnsHandle) {
+      ioLog(`Attaching ${hostname} on ${targetAdapter.meta.displayName} (no managed DNS provider; swap DNS manually after switch)…`);
+      await targetAdapter.domain({ resourceId: r.new.resourceId, layer: r.layer, outputs: r.new.outputs }, hostname, targetCred);
+      return undefined;
+    }
+    let zone;
+    try {
+      zone = await dnsHandle.adapter.dns.findZone(hostname, dnsHandle.cred);
+    } catch (e) {
+      if (isDnsPermissionError(e)) {
+        ioLog(`Note: ${dnsHandle.adapter.meta.displayName} token lacks Zone:Read / Zone:DNS:Edit — skipping automatic DNS cutover.`);
+        return undefined;
+      }
+      throw e;
+    }
+    if (!zone || !zone.active) return undefined;
+
+    const status = await targetAdapter.domain({ resourceId: r.new.resourceId, layer: r.layer, outputs: r.new.outputs }, hostname, targetCred);
+    const verificationRecords: ManagedDnsRecord[] = [];
+    for (const rec of status.records) {
+      if (rec.type !== "TXT" || !isAllowedDnsName(rec.name, hostname)) continue;
+      try {
+        const change = await dnsHandle.adapter.dns.upsertRecord(zone.id, rec, {}, dnsHandle.cred);
+        ioLog(`  [${dnsHandle.adapter.meta.displayName} DNS] staged ${change.action} TXT ${rec.name} → ${rec.value}`);
+        if (change.action === "create" && change.recordId) {
+          verificationRecords.push({ ...rec, id: change.recordId });
+        }
+      } catch (e) {
+        if (isDnsPermissionError(e)) {
+          ioLog(`Note: ${dnsHandle.adapter.meta.displayName} token lacks Zone:DNS:Edit — swap DNS manually.`);
+          return undefined;
+        }
+        throw e;
+      }
+    }
+    if (verificationRecords.length > 0) {
+      // Re-check target domain so providers that support TXT pre-issuance can validate immediately.
+      await targetAdapter.domain({ resourceId: r.new.resourceId, layer: r.layer, outputs: r.new.outputs }, hostname, targetCred).catch(() => {});
+    }
+    return {
+      dnsProvider: dnsHandle.adapter.meta.id,
+      zoneId: zone.id,
+      zoneName: zone.name,
+      hostname,
+      verificationRecords,
+      previousRouting: [],
+      currentRouting: [],
+    };
+  };
+
+  const cutoverDomain = async (r: RelocationRun): Promise<RelocationDnsState | undefined> => {
+    if (!hostname || !r.new || !r.dns || !dnsHandle) return r.dns;
+    const targetAdapter = deps.adapters.find((a) => a.meta.id === r.to);
+    const targetCred = creds.get(r.to);
+    if (!targetAdapter?.domain || !targetCred) return r.dns;
+    const status = await targetAdapter.domain({ resourceId: r.new.resourceId, layer: r.layer, outputs: r.new.outputs }, hostname, targetCred);
+    const routing = status.records.filter((rec) => ROUTING_TYPES.has(rec.type) && isAllowedDnsName(rec.name, hostname));
+    if (routing.length === 0) return r.dns;
+
+    const previousRouting: ManagedDnsRecord[] = [...r.dns.previousRouting];
+    const currentRouting: ManagedDnsRecord[] = [];
+    for (const rec of routing) {
+      const change = await dnsHandle.adapter.dns.upsertRecord(r.dns.zoneId, rec, { proxied: false }, dnsHandle.cred);
+      ioLog(`  [${dnsHandle.adapter.meta.displayName} DNS] cutover ${change.action} ${rec.type} ${rec.name} → ${rec.value} (DNS-only)`);
+      for (const prev of change.previous ?? []) {
+        if (!previousRouting.some((p) => p.id === prev.id)) previousRouting.push(prev);
+      }
+      if (change.recordId) currentRouting.push({ ...rec, id: change.recordId, proxied: false });
+    }
+    // Notify target provider to verify live routing and issue TLS.
+    await targetAdapter.domain({ resourceId: r.new.resourceId, layer: r.layer, outputs: r.new.outputs }, hostname, targetCred).catch(() => {});
+    return { ...r.dns, previousRouting, currentRouting };
+  };
+
+  const rollbackDomain = async (r: RelocationRun): Promise<void> => {
+    if (!r.dns) return;
+    const handle = findDnsProvider(deps.adapters, (p) => (p === r.dns!.dnsProvider ? creds.get(p) : undefined));
+    if (!handle) {
+      ioLog(`Note: could not load ${r.dns.dnsProvider} credentials to roll back DNS for ${r.dns.hostname}.`);
+      return;
+    }
+    for (const prev of r.dns.previousRouting) {
+      await handle.adapter.dns.upsertRecord(r.dns.zoneId, prev, { proxied: prev.proxied ?? false }, handle.cred);
+      ioLog(`  [${handle.adapter.meta.displayName} DNS] restored ${prev.type} ${prev.name} → ${prev.value}`);
+    }
+    for (const cur of r.dns.currentRouting) {
+      if (r.dns.previousRouting.some((p) => p.type === cur.type && p.name === cur.name)) continue;
+      await handle.adapter.dns.deleteRecord(r.dns.zoneId, cur.id, handle.cred);
+      ioLog(`  [${handle.adapter.meta.displayName} DNS] removed ${cur.type} ${cur.name} → ${cur.value}`);
+    }
+    for (const v of r.dns.verificationRecords) {
+      await handle.adapter.dns.deleteRecord(r.dns.zoneId, v.id, handle.cred);
+      ioLog(`  [${handle.adapter.meta.displayName} DNS] removed verification TXT ${v.name}`);
+    }
+  };
+
+  const finishDomain = async (r: RelocationRun): Promise<void> => {
+    if (!r.dns || r.dns.verificationRecords.length === 0) return;
+    const handle = findDnsProvider(deps.adapters, (p) => (p === r.dns!.dnsProvider ? creds.get(p) : undefined));
+    if (!handle) return;
+    for (const v of r.dns.verificationRecords) {
+      await handle.adapter.dns.deleteRecord(r.dns.zoneId, v.id, handle.cred);
+      ioLog(`  [${handle.adapter.meta.displayName} DNS] cleaned up verification TXT ${v.name}`);
+    }
+  };
+
   return {
     stack,
     envName,
@@ -346,7 +541,7 @@ async function makeIO(
     bundle: (entry) => bundleWorker(baseDir, entry),
     userEnv: (await resolveUserEnv(stack, baseDir, deps.env ?? process.env, deps.store, envName)).values,
     mesh,
-    log: deps.log ?? console.log,
+    log: ioLog,
     records: () => state.resources,
     setRecord: async (c, r) => {
       state.resources[c] = r;
@@ -385,6 +580,7 @@ async function makeIO(
         // Supabase keeps auth/storage/realtime in their own schemas; only the app's tables move.
         schemas: r.from === "supabase" ? ["public"] : undefined,
       }),
+    ...(hostname && !noDns ? { prepareDomain, cutoverDomain, rollbackDomain, finishDomain } : {}),
     sleep: deps.sleep,
     now: deps.now ? () => deps.now! : undefined,
     stage: () => stage,

@@ -73,7 +73,7 @@ Usage:
                                           (--live also checks each key's permissions and names the role to grant)
   freeweave capacity [-f stack.yaml] [--env <name>] [--live] [--providers a,b]
                                           Rank the stack's free-tier bottlenecks, headroom and graduation options
-  freeweave up [-f stack.yaml] [--env <name>] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--allow-unguarded <provider>] [--yes]
+  freeweave up [-f stack.yaml] [--env <name>] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--no-dns] [--allow-unguarded <provider>] [--yes]
                                           Create databases/storage/backends and wire them together
                                           (code that has not changed is skipped; --force redeploys it;
                                           code deleted at its provider is deployed again; --recreate makes an
@@ -103,7 +103,7 @@ Usage:
                                           Create an encrypted Postgres backup (restore: backup restore <component> <file>)
   freeweave ci init [--deploy] [--watch] [--backup] [--force]
                                           Generate GitHub Actions workflows for deploy, quota watch and DB backups
-  freeweave relocate <component> --to <provider> [--offline] [--apply]
+  freeweave relocate <component> --to <provider> [--env <name>] [--offline] [--no-dns] [--apply]
                                           Plan (dry run) or move a deployed component to another provider
                                           (Postgres data is copied with pg_dump/pg_restore)
   freeweave relocate <component> --resume | --rollback | --finish

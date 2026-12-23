@@ -1,16 +1,21 @@
 import {
+  domainOf,
   NotImplementedError,
   type AccountIdentity,
+  type ComponentSpec,
   type Credential,
   type DiscoveredResource,
   type Discovery,
+  type PermissionGap,
+  type PreflightReport,
   type ProviderAdapter,
   type QuotaSnapshot,
   type QuotaUsage,
 } from "@freeweave/core";
 import { CloudflareApiError, CloudflareClient, type FetchLike } from "./api.js";
 import { deployD1, deployR2, deployWorker } from "./deploy.js";
-import { detachWorkerDomains, workerDomain } from "./domains.js";
+import { createCloudflareDnsManager } from "./dns.js";
+import { detachWorkerDomains, workerDomain, zoneFor } from "./domains.js";
 import { deployFrontend } from "./frontend.js";
 import { deleteHyperdrive, listHyperdrives } from "./hyperdrive.js";
 import { meta } from "./meta.js";
@@ -129,10 +134,54 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
       steps: [
         "Open https://dash.cloudflare.com/profile/api-tokens → Create Token → Custom token → Get started.",
         `Permissions, each under Account: ${[...TOKEN_PERMISSIONS.deploy, ...TOKEN_PERMISSIONS.usage].join(", ")}. Edit includes Read.`,
-        "Account Resources: Include → the one account you deploy to, not All accounts (FreeWeave uses one account per provider). No zone permissions are needed.",
+        "Optional (for custom domains & automatic DNS management): under Zone, add Zone: Read and DNS: Edit for the zones you want FreeWeave to manage.",
+        "Account Resources: Include → the one account you deploy to, not All accounts (FreeWeave uses one account per provider).",
         "Continue to summary → Create Token. It is shown once: paste it into `freeweave keys add cloudflare` (hidden prompt), or pipe it to `--token-stdin`.",
       ],
     }),
+
+    dns: createCloudflareDnsManager(client),
+
+    async preflight(cred: Credential, components: readonly ComponentSpec[]): Promise<PreflightReport> {
+      const gaps: PermissionGap[] = [];
+      const notes: string[] = [];
+      const domains = components.map((c) => domainOf(c)).filter((d): d is string => Boolean(d));
+      if (domains.length > 0 && cred.accountId) {
+        const api = client(cred);
+        try {
+          const zone = await zoneFor(api, cred.accountId, domains[0]!);
+          if (zone) {
+            try {
+              await api.get(`/zones/${encodeURIComponent(zone.id)}/dns_records?per_page=1`);
+              notes.push(`Cloudflare manages zone ${zone.name}; automatic DNS record updates require Zone:DNS:Edit`);
+            } catch (e) {
+              if (e instanceof CloudflareApiError && (e.status === 401 || e.status === 403)) {
+                gaps.push({
+                  permission: "zone:dns:edit",
+                  grant: "Zone: DNS: Edit",
+                  why: `automatically upsert DNS records in ${zone.name} (without it, FreeWeave prints records for manual setup)`,
+                  impact: "usage",
+                });
+              } else {
+                throw e;
+              }
+            }
+          }
+        } catch (e) {
+          if (e instanceof CloudflareApiError && (e.status === 401 || e.status === 403)) {
+            gaps.push({
+              permission: "zone:read",
+              grant: "Zone: Read + Zone: DNS: Edit",
+              why: "detect Cloudflare-hosted zones for automatic DNS management",
+              impact: "usage",
+            });
+          } else {
+            throw e;
+          }
+        }
+      }
+      return { provider: meta.id, gaps, fix: [], notes };
+    },
 
     /** Valid token + the account it belongs to (GET /accounts). */
     async verify(cred: Credential): Promise<AccountIdentity> {

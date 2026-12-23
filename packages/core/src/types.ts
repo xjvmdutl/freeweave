@@ -306,6 +306,45 @@ export interface DnsRecord {
   priority?: number;
 }
 
+/** One DNS record currently present in a managed DNS zone (e.g. Cloudflare). */
+export interface ManagedDnsRecord extends DnsRecord {
+  id: string;
+  proxied?: boolean;
+  ttl?: number;
+}
+
+/** One planned or applied DNS mutation in a managed DNS zone. */
+export interface DnsChange {
+  action: "create" | "update" | "delete" | "unchanged";
+  record: DnsRecord;
+  /** Previous record(s) replaced on update/delete, so rollback can restore them. */
+  previous?: ManagedDnsRecord[];
+  /** Provider-assigned record id of the created/updated/existing record. */
+  recordId?: string;
+}
+
+/** An active or pending DNS zone managed by a DNS provider. */
+export interface DnsZone {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/**
+ * Optional DNS zone management capability on an adapter (e.g. Cloudflare).
+ * Used to automatically upsert custom-domain records during `up` and cut over DNS during `relocate`.
+ */
+export interface DnsZoneManager {
+  /** Find the zone managing `hostname` on this account, or null when hosted elsewhere. */
+  findZone(hostname: string, cred: Credential): Promise<DnsZone | null>;
+  /** List existing DNS records for exact FQDN `name` in `zoneId`. */
+  listRecords(zoneId: string, name: string, cred: Credential): Promise<ManagedDnsRecord[]>;
+  /** Create or update a DNS record in `zoneId`. `proxied: false` enforces DNS-only for ACME verification. */
+  upsertRecord(zoneId: string, record: DnsRecord, opts: { proxied?: boolean }, cred: Credential): Promise<DnsChange>;
+  /** Delete one DNS record by id in `zoneId` (ignores 404). */
+  deleteRecord(zoneId: string, recordId: string, cred: Credential): Promise<void>;
+}
+
 /** Where a custom domain stands on the provider. */
 export interface DomainStatus {
   hostname: string;
@@ -421,6 +460,11 @@ export interface ProviderAdapter {
    * creates, changes or deletes anything. Optional: without it, `adopt` can't see this provider.
    */
   discover?(cred: Credential): Promise<Discovery>;
+  /**
+   * Optional DNS zone management (e.g. Cloudflare): automatically upserts DNS records for custom domains
+   * hosted on external providers and handles zero-downtime DNS cutover during `relocate`.
+   */
+  dns?: DnsZoneManager;
 }
 
 /** One past relocation, used by the ping-pong guard. */
