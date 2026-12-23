@@ -1,7 +1,8 @@
 {
   "version": "v1",
-  "note": "Every mesh helper (Node, Python, Java) must reproduce these headers byte for byte.",
+  "note": "Every mesh helper (Node, Python, Java) must reproduce these headers, path normalizations, and receiver decisions byte for byte.",
   "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "secondaryKey": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
   "cases": [
     {
       "name": "GET without signed headers",
@@ -49,6 +50,251 @@
       ],
       "canonical": "v1\nworker_2\n1765180861\nDELETE\napi.example:8443\n/a/b/\n",
       "header": "v1;caller=worker_2;ts=1765180861;h=x-forwarded-for;sig=DHLIxDgOtLnkd_JjPhRYwXtCpZU0qkCNSRAyqGErHv0"
+    }
+  ],
+  "parseInvalid": [
+    "",
+    "v2;caller=a;ts=1;sig=x",
+    "v1;caller=a;ts=1",
+    "v1;caller=a;ts=1;sig=x;sig=y",
+    "v1;caller=a b;ts=1;sig=x",
+    "v1;caller=a;ts=1;sig=x;extra=1",
+    "v1;caller=a;ts=1;h=X-Up;sig=x",
+    "v1;caller=a;ts=1234567890123;sig=x",
+    "v1;caller=a;ts=abc;sig=x",
+    "v1;caller=a;ts=1;sig=bad+char"
+  ],
+  "publicPathCases": [
+    {
+      "name": "exact match",
+      "target": "/health",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/health",
+      "public": true
+    },
+    {
+      "name": "exact match with query",
+      "target": "/health?check=1",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/health",
+      "public": true
+    },
+    {
+      "name": "prefix wildcard match",
+      "target": "/webhooks/stripe?x=1",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/webhooks/stripe",
+      "public": true
+    },
+    {
+      "name": "dot-dot traversal out of exact path",
+      "target": "/health/../admin",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/admin",
+      "public": false
+    },
+    {
+      "name": "encoded dot-dot traversal out of exact path",
+      "target": "/health/%2e%2e/admin",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/admin",
+      "public": false
+    },
+    {
+      "name": "dot segment within wildcard prefix",
+      "target": "/webhooks/./stripe",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/webhooks/stripe",
+      "public": true
+    },
+    {
+      "name": "dot-dot traversal out of wildcard prefix",
+      "target": "/webhooks/../secret",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/secret",
+      "public": false
+    },
+    {
+      "name": "exact path does not match prefix substring",
+      "target": "/healthz",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/healthz",
+      "public": false
+    },
+    {
+      "name": "wildcard prefix requires trailing slash",
+      "target": "/webhooks",
+      "publicPaths": ["/health", "/webhooks/*"],
+      "routedPath": "/webhooks",
+      "public": false
+    }
+  ],
+  "verifyCases": [
+    {
+      "name": "valid signature passes in enforce",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": ["/health"],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180800;sig=rDTcw4xbhbhInkwq_w1gTthaiwJIkMHfGsSOJVnS55s",
+      "expected": { "kind": "pass", "caller": "web" }
+    },
+    {
+      "name": "missing header rejected in enforce",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": ["/health"],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": null,
+      "expected": { "kind": "respond", "status": 401, "body": "unauthorized" }
+    },
+    {
+      "name": "missing header allowed in report",
+      "mode": "report",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": ["/health"],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": null,
+      "expected": { "kind": "pass" }
+    },
+    {
+      "name": "clock skew +60s accepted",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180860;sig=onYus5o_qrw1BqqC2YoC60uX-Be372reZXxLrGz2F8o",
+      "expected": { "kind": "pass", "caller": "web" }
+    },
+    {
+      "name": "clock skew +61s rejected",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180861;sig=AK_YBtaHQVtQD9hwr-HunojUV2qSCPx7wVlWvfGc3FU",
+      "expected": { "kind": "respond", "status": 401, "body": "unauthorized" }
+    },
+    {
+      "name": "clock skew -60s accepted",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180740;sig=GfizcpQiIDq0Mi5hh9hMndPr54Pe-A1n2_dyZh1VaEQ",
+      "expected": { "kind": "pass", "caller": "web" }
+    },
+    {
+      "name": "clock skew -61s rejected",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180739;sig=pfVXgt7MQM4Xnq26lTYzqFPnz2_1IqfFh_DYuzvfv2g",
+      "expected": { "kind": "respond", "status": 401, "body": "unauthorized" }
+    },
+    {
+      "name": "rotation accepts old key while dual-key active",
+      "mode": "enforce",
+      "keys": {
+        "web": [
+          "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
+          "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+        ]
+      },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180800;sig=rDTcw4xbhbhInkwq_w1gTthaiwJIkMHfGsSOJVnS55s",
+      "expected": { "kind": "pass", "caller": "web" }
+    },
+    {
+      "name": "rotation accepts new key while dual-key active",
+      "mode": "enforce",
+      "keys": {
+        "web": [
+          "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
+          "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+        ]
+      },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": "v1;caller=web;ts=1765180800;sig=kFf_VAZrhw2_X6iQ4HV4ehyflhamXn0zWiaeD0nlbkE",
+      "expected": { "kind": "pass", "caller": "web" }
+    },
+    {
+      "name": "probe signed returns 204",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": ["/__freeweave/*"],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/__freeweave/mesh",
+      "header": "v1;caller=web;ts=1765180800;sig=y-zviS2w-bMokHNZIlJo75e2jNLf2K2VeL-qJv7R0MI",
+      "expected": { "kind": "respond", "status": 204, "body": "" }
+    },
+    {
+      "name": "probe unsigned in enforce returns 401 even if listed in publicPaths",
+      "mode": "enforce",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": ["/__freeweave/*"],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/__freeweave/mesh",
+      "header": null,
+      "expected": { "kind": "respond", "status": 401, "body": "unauthorized" }
+    },
+    {
+      "name": "probe unsigned in report returns 200 report",
+      "mode": "report",
+      "keys": { "web": ["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"] },
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/__freeweave/mesh",
+      "header": null,
+      "expected": { "kind": "respond", "status": 200, "body": "report" }
+    },
+    {
+      "name": "off mode always passes",
+      "mode": "off",
+      "keys": {},
+      "publicPaths": [],
+      "now": 1765180800,
+      "method": "GET",
+      "host": "api.example",
+      "target": "/users",
+      "header": null,
+      "expected": { "kind": "pass" }
     }
   ]
 }

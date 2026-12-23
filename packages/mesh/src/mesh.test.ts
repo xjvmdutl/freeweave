@@ -6,14 +6,18 @@ import {
   createMeshFetch,
   decide,
   freeweaveMesh,
+  isPublic,
   meshConfigFromEnv,
   meshGuard,
   parseHeader,
   resolvePeer,
+  routedPath,
   signatureHeader,
   verifyRequest,
   withMesh,
+  type Decision,
   type MeshConfig,
+  type MeshMode,
 } from "./index.js";
 
 interface Vector {
@@ -27,7 +31,32 @@ interface Vector {
   canonical: string;
   header: string;
 }
-const spec = JSON.parse(readFileSync(new URL("../spec/mesh-v1.json", import.meta.url), "utf8")) as { key: string; cases: Vector[] };
+interface PublicPathCase {
+  name: string;
+  target: string;
+  publicPaths: string[];
+  routedPath: string;
+  public: boolean;
+}
+interface VerifyCase {
+  name: string;
+  mode: MeshMode;
+  keys: Record<string, string[]>;
+  publicPaths: string[];
+  now: number;
+  method: string;
+  host: string;
+  target: string;
+  header: string | null;
+  expected: Decision;
+}
+const spec = JSON.parse(readFileSync(new URL("../spec/mesh-v1.json", import.meta.url), "utf8")) as {
+  key: string;
+  cases: Vector[];
+  parseInvalid: string[];
+  publicPathCases: PublicPathCase[];
+  verifyCases: VerifyCase[];
+};
 const KEY = spec.key;
 const T = 1765180800;
 const cfg = (over: Partial<MeshConfig> = {}): MeshConfig => ({
@@ -68,8 +97,26 @@ describe("signature (test vectors)", () => {
 
   it("parses strictly", () => {
     expect(parseHeader(spec.cases[0]!.header)?.caller).toBe("web");
-    for (const bad of ["", "v2;caller=a;ts=1;sig=x", "v1;caller=a;ts=1", "v1;caller=a;ts=1;sig=x;sig=y", "v1;caller=a b;ts=1;sig=x", "v1;caller=a;ts=1;sig=x;extra=1", "v1;caller=a;ts=1;h=X-Up;sig=x"]) {
+    for (const bad of spec.parseInvalid) {
       expect(parseHeader(bad)).toBeNull();
+    }
+  });
+
+  it("matches every publicPath and routedPath conformance vector", () => {
+    for (const c of spec.publicPathCases) {
+      const rp = routedPath(c.target);
+      expect(rp, c.name).toBe(c.routedPath);
+      expect(isPublic(rp, c.publicPaths), c.name).toBe(c.public);
+    }
+  });
+
+  it("matches every receiver decision conformance vector", async () => {
+    for (const c of spec.verifyCases) {
+      const decision = await decide(
+        { mode: c.mode, keys: c.keys, publicPaths: c.publicPaths, now: () => c.now * 1000, log: () => {} },
+        { method: c.method, host: c.host, target: c.target, header: (n) => (n === "x-freeweave-mesh" ? c.header : null) },
+      );
+      expect(decision, c.name).toEqual(c.expected);
     }
   });
 });

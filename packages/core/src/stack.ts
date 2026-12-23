@@ -74,6 +74,12 @@ const componentSchema = z.discriminatedUnion("layer", [
     main: z.string().optional(),
     /** Bundle `main` and its imports with esbuild before uploading. false = upload the file as it is. */
     bundle: z.boolean().default(true),
+    /**
+     * When bundling a Cloudflare Worker (`bundle: true`) that participates in the mesh (internal receiver
+     * or caller), automatically wrap its entrypoint to verify incoming X-FreeWeave-Mesh headers and sign
+     * outgoing peer fetches (default true). Set false to handle mesh verification/signing manually in code.
+     */
+    meshWrap: z.boolean().optional(),
     /** On Cloudflare, reach an outside Postgres through Hyperdrive (pooled, bound as env.<DB>). */
     hyperdrive: z.boolean().default(true),
     /**

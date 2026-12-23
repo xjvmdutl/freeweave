@@ -1,6 +1,16 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { deriveMeshKey, meshEdges, meshInjection, meshIssues, meshMaterial } from "./mesh.js";
+import {
+  deriveMeshKey,
+  finishMeshRotation,
+  meshEdges,
+  meshInjection,
+  meshIssues,
+  meshMaterial,
+  rollbackMeshRotation,
+  rotatingEdges,
+  stageMeshRotation,
+} from "./mesh.js";
 import { stackSchema } from "./stack.js";
 
 const base = {
@@ -83,8 +93,30 @@ describe("meshIssues", () => {
     expect(issues(browser)).toContainEqual(expect.objectContaining({ level: "error", component: "web", message: expect.stringMatching(/browser can't sign/) }));
     expect(issues(browser, "report").filter((i) => i.level === "error")).toEqual([]);
     expect(issues({}, "enforce", "vercel")).toContainEqual(expect.objectContaining({ level: "error", message: expect.stringMatching(/on vercel can't sign/) }));
+    const ruby = { worker: { layer: "backend", runtime: "ruby", env: { API: "${api.url}" } } };
+    expect(issues(ruby)).toContainEqual(expect.objectContaining({ level: "error", component: "worker" }));
     const py = { worker: { layer: "backend", runtime: "python", env: { API: "${api.url}" } } };
-    expect(issues(py)).toContainEqual(expect.objectContaining({ level: "error", component: "worker" }));
+    expect(issues(py)).toContainEqual(expect.objectContaining({ level: "warning", component: "worker", message: expect.stringMatching(/freeweave_mesh/) }));
+  });
+
+  it("stages, finishes, and rolls back edge key rotations cleanly", () => {
+    const staged = stageMeshRotation({}, ["web>api"]);
+    expect(staged.epochs).toEqual({ "web>api": { current: 1, next: 2 } });
+    expect(staged.steps).toEqual([{ edge: "web>api", from: 1, to: 2 }]);
+    expect(rotatingEdges(staged.epochs)).toEqual(["web>api"]);
+
+    // Idempotent when already rotating.
+    const again = stageMeshRotation(staged.epochs, ["web>api"]);
+    expect(again.epochs).toEqual({ "web>api": { current: 1, next: 2 } });
+    expect(again.steps[0]?.alreadyRotating).toBe(true);
+
+    const rolled = rollbackMeshRotation(staged.epochs, ["web>api"]);
+    expect(rolled.epochs).toEqual({ "web>api": { current: 1 } });
+    expect(rotatingEdges(rolled.epochs)).toEqual([]);
+
+    const finished = finishMeshRotation(staged.epochs, ["web>api"]);
+    expect(finished.epochs).toEqual({ "web>api": { current: 2 } });
+    expect(finished.steps).toEqual([{ edge: "web>api", from: 1, to: 2 }]);
   });
 
   it("warns about receivers that stay open and settings that do nothing", () => {

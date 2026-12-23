@@ -344,7 +344,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     },
     baseDir,
     readFile: (p) => readFile(resolve(baseDir, p)),
-    bundle: (entry) => bundleWorker(baseDir, entry),
+    bundle: (entry, opts) => bundleWorker(baseDir, entry, opts),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     userEnv: userEnv.values,
     force: values.force,

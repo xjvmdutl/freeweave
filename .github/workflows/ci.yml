@@ -37,6 +37,17 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck   # sources and tests
       - run: pnpm test
+      - name: Python mesh conformance tests
+        run: python3 -m unittest discover -s packages/mesh/python/tests -v
+      - name: Java mesh conformance tests
+        run: |
+          mkdir -p /tmp/fw-mesh-java
+          javac -d /tmp/fw-mesh-java \
+            packages/mesh/java/src/test/java/jakarta/servlet/*.java \
+            packages/mesh/java/src/test/java/jakarta/servlet/http/*.java \
+            packages/mesh/java/src/main/java/dev/freeweave/mesh/*.java \
+            packages/mesh/java/src/test/java/dev/freeweave/mesh/ConformanceTest.java
+          java -cp /tmp/fw-mesh-java dev.freeweave.mesh.ConformanceTest packages/mesh/spec/mesh-v1.json
 
   # The real OS keychain: Windows Credential Manager and Linux Secret Service (GNOME Keyring, unlocked
   # inside a private D-Bus session). macOS is in keychain-macos.yml.
