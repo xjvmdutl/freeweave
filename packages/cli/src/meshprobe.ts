@@ -106,7 +106,7 @@ async function probeCallee(stack: Stack, state: Pick<State, "resources">, materi
         out.push({ caller, callee, status: "unverified", detail: `unsigned probe: ${describe(unsigned)}` });
         continue;
       }
-      const key = material.keys[meshEdgeId(caller, callee)]?.at(-1);
+      const key = material.keys[meshEdgeId(caller, callee)]?.[0];
       if (!key) {
         out.push({ caller, callee, status: "unverified", detail: "no key for this edge" });
         continue;

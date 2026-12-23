@@ -108,7 +108,10 @@ Usage:
                                           (Postgres data is copied with pg_dump/pg_restore)
   freeweave relocate <component> --resume | --rollback | --finish
                                           Continue, undo, or complete a move (--finish deletes the original)
-  freeweave mesh status [-f stack.yaml]   Probe every internal backend: is it closed, and does it accept its callers?
+  freeweave mesh status [-f stack.yaml] [--env <name>]
+                                          Probe every internal backend: is it closed, and does it accept its callers?
+  freeweave mesh rotate <edge | --all> [--apply] [--finish | --rollback] [--env <name>]
+                                          Zero-downtime mesh key rotation (two-phase by default, or --apply end-to-end)
   freeweave logs <component> [--since 15m] [--limit 100] [--level all|error]
                                           Read recent scrubbed runtime logs for a deployed component
   freeweave health [-f stack.yaml] [--no-probe]
@@ -397,7 +400,19 @@ async function main(argv: string[]): Promise<number> {
       return dashboardCommand(rest, { adapters, store: await store(), cwd });
 
     case "mesh":
-      return meshCommand(rest, { store: await store(), cwd });
+      return meshCommand(rest, {
+        adapters,
+        store: await store(),
+        cwd,
+        confirm: process.stdin.isTTY
+          ? async (q) => {
+              const rl = createInterface({ input: process.stdin, output: process.stdout });
+              const answer = await rl.question(q);
+              rl.close();
+              return /^y(es)?$/i.test(answer.trim());
+            }
+          : undefined,
+      });
 
     case "logs":
       return logsCommand(rest, { adapters, store: await store(), cwd });

@@ -104,14 +104,14 @@ describe("up with the mesh", () => {
   });
 
   it("stops before deploying anything when a caller can't sign in enforce, and only warns in report", async () => {
-    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce", "python"));
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce", "ruby"));
     const a = adapters();
     expect(await run(a)).toBe(1);
     expect(a.inputs).toEqual([]);
-    expect(out.join("\n")).toMatch(/Mesh error: worker calls api, which is internal, but Python has no mesh helper/);
+    expect(out.join("\n")).toMatch(/Mesh error: worker calls api, which is internal, but runtime "ruby" has no mesh helper/);
     expect(await store.get(masterKeyName("shop"))).toBeNull();
 
-    writeFileSync(join(cwd, "stack.yaml"), STACK("report", "python"));
+    writeFileSync(join(cwd, "stack.yaml"), STACK("report", "ruby"));
     out = [];
     expect(await run(a)).toBe(0);
     expect(out.join("\n")).toMatch(/Mesh warning: worker calls api/);
@@ -189,5 +189,98 @@ describe("up with the mesh", () => {
     out = [];
     expect(await meshCommand(["status"], { store, cwd, log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(1);
     expect(out.join("\n")).toContain("run `freeweave up` first");
+  });
+
+  it("rotates keys in two manual phases (stage → up → --finish → up) and supports --rollback", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    const a = adapters();
+    expect(await run(a)).toBe(0);
+    const key1 = JSON.parse(a.inputs.find((i) => i.component === "worker")!.env.FREEWEAVE_MESH!).peers.api.key as string;
+
+    // Stage rotation
+    out = [];
+    expect(await meshCommand(["rotate", "worker>api"], { store, cwd, log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(0);
+    expect(loadState(cwd).meshEpochs).toEqual({ "worker>api": { current: 1, next: 2 } });
+
+    // Rollback cancels pending next epoch
+    out = [];
+    expect(await meshCommand(["rotate", "worker>api", "--rollback"], { store, cwd, log: (m) => out.push(m), error: (m) => out.push(m) })).toBe(0);
+    expect(loadState(cwd).meshEpochs).toEqual({ "worker>api": { current: 1 } });
+
+    // Stage again, then run `up` → dual-key receiver [key2, key1] + caller [key2]
+    expect(await meshCommand(["rotate", "worker>api"], { store, cwd, log: () => {}, error: () => {} })).toBe(0);
+    const b = adapters();
+    expect(await run(b)).toBe(0);
+    const apiDualKeys = JSON.parse(b.inputs.find((i) => i.component === "api")!.env.FREEWEAVE_MESH_KEYS!).worker as string[];
+    const key2 = JSON.parse(b.inputs.find((i) => i.component === "worker")!.env.FREEWEAVE_MESH!).peers.api.key as string;
+    expect(key2).not.toBe(key1);
+    expect(apiDualKeys).toEqual([key2, key1]);
+
+    // Finish rotation → `up` drops old key from receiver
+    expect(await meshCommand(["rotate", "worker>api", "--finish"], { store, cwd, log: () => {}, error: () => {} })).toBe(0);
+    expect(loadState(cwd).meshEpochs).toEqual({ "worker>api": { current: 2 } });
+    const c = adapters();
+    expect(await run(c)).toBe(0);
+    expect(c.inputs.map((i) => i.component)).toEqual(["api"]); // only receiver changed!
+    expect(JSON.parse(c.inputs[0]!.env.FREEWEAVE_MESH_KEYS!).worker).toEqual([key2]);
+  });
+
+  it("performs full zero-downtime rotation with --apply and stops before revoking if probe fails", async () => {
+    writeFileSync(join(cwd, "stack.yaml"), STACK("enforce"));
+    let liveApiEnv: Record<string, string> = {};
+    const deployed: { component: string; env: Record<string, string> }[] = [];
+    const edge: ProviderAdapter = {
+      ...createStubAdapter(meta("edge", ["backend"])),
+      implemented: { verify: true, quota: false, deploy: ["backend"] },
+      deploy: async (input) => {
+        deployed.push({ component: input.component, env: { ...input.env } });
+        if (input.component === "api") liveApiEnv = { ...input.env };
+        return { resourceId: `w-${input.component}`, outputs: { url: `https://${input.component}.example` }, secrets: {} };
+      },
+    };
+    const liveFetch = ((input: RequestInfo | URL, init?: RequestInit) => receiver(liveApiEnv)(input, init)) as typeof fetch;
+
+    expect(await upCommand(["--yes", "--offline"], { adapters: [edge], store, cwd, env: { FREEWEAVE_EDGE_TOKEN: "t" }, log: () => {}, error: () => {} })).toBe(0);
+    const key1 = JSON.parse(deployed.find((d) => d.component === "worker")!.env.FREEWEAVE_MESH!).peers.api.key as string;
+    deployed.length = 0;
+
+    // Automated zero-downtime rotation: dual-key api → new worker → probe → single-key api
+    out = [];
+    const code = await meshCommand(["rotate", "--all", "--apply", "--yes"], {
+      adapters: [edge],
+      store,
+      cwd,
+      env: { FREEWEAVE_EDGE_TOKEN: "t" },
+      fetch: liveFetch,
+      sleep: async () => {},
+      log: (m) => out.push(m),
+      error: (m) => out.push(m),
+    });
+    expect(code).toBe(0);
+    expect(deployed.map((d) => d.component)).toEqual(["api", "worker", "api"]);
+    const phase1ApiKeys = JSON.parse(deployed[0]!.env.FREEWEAVE_MESH_KEYS!).worker as string[];
+    const key2 = JSON.parse(deployed[1]!.env.FREEWEAVE_MESH!).peers.api.key as string;
+    const phase3ApiKeys = JSON.parse(deployed[2]!.env.FREEWEAVE_MESH_KEYS!).worker as string[];
+    expect(phase1ApiKeys).toEqual([key2, key1]);
+    expect(phase3ApiKeys).toEqual([key2]);
+    expect(loadState(cwd).meshEpochs).toEqual({ "worker>api": { current: 2 } });
+
+    // Safety gate: if probe rejects, rotation stops BEFORE revoking old key
+    out = [];
+    const brokenFetch = (async () => new Response("Not found", { status: 404 })) as unknown as typeof fetch;
+    const failCode = await meshCommand(["rotate", "worker>api", "--apply", "--yes"], {
+      adapters: [edge],
+      store,
+      cwd,
+      env: { FREEWEAVE_EDGE_TOKEN: "t" },
+      fetch: brokenFetch,
+      retries: 0,
+      sleep: async () => {},
+      log: (m) => out.push(m),
+      error: (m) => out.push(m),
+    });
+    expect(failCode).toBe(1);
+    expect(out.join("\n")).toContain("Stopping before revoking the old key");
+    expect(loadState(cwd).meshEpochs).toEqual({ "worker>api": { current: 2, next: 3 } });
   });
 });

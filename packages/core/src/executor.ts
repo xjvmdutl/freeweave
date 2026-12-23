@@ -1,6 +1,6 @@
-import { meshInjection, proxyCanSign, type MeshMaterial } from "./mesh.js";
+import { MESH_ENV, meshInjection, proxyCanSign, type MeshMaterial } from "./mesh.js";
 import type { Placement } from "./planner.js";
-import { normalizeEnv, type Stack } from "./stack.js";
+import { normalizeEnv, type ComponentSpec, type Stack } from "./stack.js";
 import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter, ScheduledCall } from "./types.js";
 import { dependencies, deployOrder, domainOutputs, ENV_SOURCE, referencedOutputs, resolveEnv, staticOutputs } from "./wiring.js";
 
@@ -125,6 +125,12 @@ export function previewActions(
   return [...actions.values()];
 }
 
+/** Options passed to `bundle()` when bundling a Worker entrypoint. */
+export interface BundleOptions {
+  /** Automatically wrap the bundled Worker entrypoint to enforce/sign mesh traffic. */
+  mesh?: { receiver: boolean; caller: boolean };
+}
+
 export interface ApplyOptions {
   stack: Stack;
   placements: readonly Placement[];
@@ -139,7 +145,7 @@ export interface ApplyOptions {
   baseDir: string;
   readFile(path: string): Promise<Uint8Array>;
   listFiles(dir: string): Promise<string[]>;
-  bundle?(entry: string): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
+  bundle?(entry: string, opts?: BundleOptions): Promise<{ code: Uint8Array; nodeBuiltins: boolean }>;
   /** Values for `${env.NAME}`: the environment `up` runs in. Every one of them is treated as a secret. */
   userEnv?: Readonly<Record<string, string | undefined>>;
   /** Redeploy stateless components even when nothing they are built from changed. */
@@ -290,6 +296,13 @@ function prepare(
   };
 }
 
+function bundleOptionsFor(spec: ComponentSpec, prepared: Prepared): BundleOptions | undefined {
+  if (spec.layer !== "backend" || spec.meshWrap === false) return undefined;
+  const receiver = MESH_ENV.mode in prepared.env;
+  const caller = MESH_ENV.caller in prepared.env;
+  return receiver || caller ? { mesh: { receiver, caller } } : undefined;
+}
+
 /** Deploy one component on `provider`, recording what it read so the next `up` can tell if it changed. */
 async function deployWith(
   ctx: DeployContext,
@@ -303,6 +316,7 @@ async function deployWith(
   const adapter = ctx.adapters.find((a) => a.meta.id === provider);
   if (!adapter) throw new Error(`no adapter for ${provider}`);
   const prepared = prepare(ctx, name, provider, values, secretKeys, records);
+  const bundleOpts = bundleOptionsFor(spec, prepared);
   const reads = new Map<string, string>();
   const note = async (input: BuildInput, data: Uint8Array | string) => {
     reads.set(`${input.kind}:${input.path}`, await sha256(data));
@@ -333,7 +347,7 @@ async function deployWith(
       },
       bundle: ctx.bundle
         ? async (entry) => {
-            const out = await ctx.bundle!(entry);
+            const out = await ctx.bundle!(entry, bundleOpts);
             await note({ kind: "bundle", path: entry }, out.code);
             return out;
           }
@@ -368,6 +382,7 @@ async function unchanged(
   if (!previous.fingerprint || !previous.inputs || previous.provider !== provider) return false;
   try {
     const prepared = prepare(ctx, name, provider, values, secretKeys, records);
+    const bundleOpts = bundleOptionsFor(ctx.stack.components[name]!, prepared);
     const reads = new Map<string, string>();
     for (const input of previous.inputs) {
       const data =
@@ -376,7 +391,7 @@ async function unchanged(
           : input.kind === "dir"
             ? JSON.stringify([...(await ctx.listFiles(input.path))].sort())
             : ctx.bundle
-              ? (await ctx.bundle(input.path)).code
+              ? (await ctx.bundle(input.path, bundleOpts)).code
               : null;
       if (data === null) return false;
       reads.set(`${input.kind}:${input.path}`, await sha256(data));

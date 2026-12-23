@@ -21,7 +21,8 @@
 | `guard confirm <provider>` | Record that you set up a guard FreeWeave can't check (B2 Caps & Alerts) |
 | `down [component …] [--keep-data] [--include-adopted] [--yes [--delete-data]]` | Delete what `up` created; adopted resources only with `--include-adopted` |
 | `run [-f file] [-c <component> \| --all-outputs] -- <command> [args…]` | Run a local command (e.g. DB migrations, dev server) with the stack's resolved outputs and keychain secrets in its env |
-| `mesh status [-f file]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
+| `mesh status [-f file] [--env <name>]` | Probe every link into an internal backend, live; exit 1 if one is open or refused |
+| `mesh rotate <edge \| --all> [--apply] [--finish \| --rollback] [--env <name>]` | Zero-downtime mesh key rotation (two-phase staging by default, or `--apply` to deploy dual-key, probe, and revoke old key automatically) |
 | `graph [--live] [--open] [--format html\|mermaid] [-o file]` | The stack as provider clusters with its wiring |
 | `dashboard [--port 8081] [-f file]` | A local page (127.0.0.1 only) to add, wire and edit components in `stack.yaml`, see placement and usage, and run `up` |
 | `watch [--once] [--interval <min>] [--webhook <url>] [--no-metrics]` | Track usage, forecast limits, alert; show compute time (Cloud Run vCPU-s / GiB-s) against the free tier; push the usage to the stack's observability component |

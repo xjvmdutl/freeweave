@@ -84,10 +84,18 @@ export function meshIssues(stack: Stack, providerOf: (component: string) => stri
       issues.push({ level: "warning", component: callee, message: `${callee} is ingress: internal but nothing in stack.yaml calls it; only its publicPaths are reachable` });
     }
     if (spec.layer === "backend" && spec.runtime === "python") {
-      issues.push({ level: "warning", component: callee, message: `${callee} runs Python, which has no mesh helper yet: until it checks signatures itself, it stays open` });
+      issues.push({
+        level: "warning",
+        component: callee,
+        message: `${callee} runs Python: mount the freeweave_mesh ASGI/WSGI/Django middleware, or it stays open`,
+      });
     }
     if (spec.layer === "backend" && spec.runtime === "docker") {
-      issues.push({ level: "warning", component: callee, message: `${callee} is built from a Dockerfile: it must check signatures itself (@freeweave/mesh for Node), or it stays open` });
+      issues.push({
+        level: "warning",
+        component: callee,
+        message: `${callee} is built from a Dockerfile: it must check signatures itself (@freeweave/mesh, freeweave_mesh, or FreeWeaveMeshFilter), or it stays open`,
+      });
     }
   }
 
@@ -108,9 +116,23 @@ export function meshIssues(stack: Stack, providerOf: (component: string) => stri
       continue;
     }
     if (spec.layer === "backend" && spec.runtime === "python") {
-      issues.push({ level: strict, component: e.caller, message: `${e.caller} calls ${e.callee}, which is internal, but Python has no mesh helper yet to sign the calls` });
+      issues.push({
+        level: "warning",
+        component: e.caller,
+        message: `${e.caller} calls ${e.callee}, which is internal: sign calls with freeweave_mesh (mesh_fetch / sign_headers)`,
+      });
     } else if (spec.layer === "backend" && spec.runtime === "docker") {
-      issues.push({ level: "warning", component: e.caller, message: `${e.caller} calls ${e.callee}, which is internal: it must sign the calls (meshFetch from @freeweave/mesh for Node)` });
+      issues.push({
+        level: "warning",
+        component: e.caller,
+        message: `${e.caller} calls ${e.callee}, which is internal: it must sign the calls (@freeweave/mesh, freeweave_mesh, or FreeWeaveMesh)`,
+      });
+    } else if (spec.layer === "backend" && !["node", "node-edge"].includes(spec.runtime)) {
+      issues.push({
+        level: strict,
+        component: e.caller,
+        message: `${e.caller} calls ${e.callee}, which is internal, but runtime "${spec.runtime}" has no mesh helper yet to sign the calls`,
+      });
     } else if (spec.layer !== "backend") {
       issues.push({ level: strict, component: e.caller, message: `${e.caller} is a ${spec.layer} and can't sign calls to ${e.callee}, which is internal` });
     }
@@ -143,11 +165,94 @@ export async function deriveMeshKey(master: Uint8Array, project: string, caller:
   return base64url(new Uint8Array(bits));
 }
 
+/** Key epoch state for one edge (stored in .freeweave/state.json; not secret). */
+export interface MeshEpochEntry {
+  current: number;
+  next?: number;
+}
+
+/** One edge transition produced by staging, finishing, or rolling back a key rotation. */
+export interface MeshRotationStep {
+  edge: string;
+  from: number;
+  to: number;
+  alreadyRotating?: boolean;
+}
+
+/** Edges currently in the middle of a two-phase rotation (`next` is set). */
+export function rotatingEdges(epochs: Readonly<Record<string, MeshEpochEntry>> = {}): string[] {
+  return Object.entries(epochs)
+    .filter(([, e]) => e.next !== undefined)
+    .map(([id]) => id);
+}
+
+/**
+ * Phase 1 of key rotation: set `next = current + 1` on each edge so receivers accept `[new, old]`
+ * and callers switch to signing with `new`. Idempotent for edges already mid-rotation.
+ */
+export function stageMeshRotation(
+  epochs: Readonly<Record<string, MeshEpochEntry>>,
+  edgeIds: readonly string[],
+): { epochs: Record<string, MeshEpochEntry>; steps: MeshRotationStep[] } {
+  const updated: Record<string, MeshEpochEntry> = {};
+  for (const [k, v] of Object.entries(epochs)) updated[k] = { ...v };
+  const steps: MeshRotationStep[] = [];
+  for (const edge of edgeIds) {
+    const cur = updated[edge] ?? { current: 1 };
+    if (cur.next !== undefined) {
+      steps.push({ edge, from: cur.current, to: cur.next, alreadyRotating: true });
+    } else {
+      const next = cur.current + 1;
+      updated[edge] = { current: cur.current, next };
+      steps.push({ edge, from: cur.current, to: next });
+    }
+  }
+  return { epochs: updated, steps };
+}
+
+/**
+ * Phase 2 of key rotation: promote `next` → `current` and clear `next` so receivers drop the old key.
+ */
+export function finishMeshRotation(
+  epochs: Readonly<Record<string, MeshEpochEntry>>,
+  edgeIds: readonly string[],
+): { epochs: Record<string, MeshEpochEntry>; steps: MeshRotationStep[] } {
+  const updated: Record<string, MeshEpochEntry> = {};
+  for (const [k, v] of Object.entries(epochs)) updated[k] = { ...v };
+  const steps: MeshRotationStep[] = [];
+  for (const edge of edgeIds) {
+    const cur = updated[edge];
+    if (!cur || cur.next === undefined) continue;
+    steps.push({ edge, from: cur.current, to: cur.next });
+    updated[edge] = { current: cur.next };
+  }
+  return { epochs: updated, steps };
+}
+
+/**
+ * Abort an in-progress rotation: drop `next` and keep `current`.
+ */
+export function rollbackMeshRotation(
+  epochs: Readonly<Record<string, MeshEpochEntry>>,
+  edgeIds: readonly string[],
+): { epochs: Record<string, MeshEpochEntry>; steps: MeshRotationStep[] } {
+  const updated: Record<string, MeshEpochEntry> = {};
+  for (const [k, v] of Object.entries(epochs)) updated[k] = { ...v };
+  const steps: MeshRotationStep[] = [];
+  for (const edge of edgeIds) {
+    const cur = updated[edge];
+    if (!cur || cur.next === undefined) continue;
+    steps.push({ edge, from: cur.next, to: cur.current });
+    updated[edge] = { current: cur.current };
+  }
+  return { epochs: updated, steps };
+}
+
 /** Derive every edge's key. `epochs` (edge id → epoch, default 1) comes from state; `next` holds rotations under way. */
 export async function meshMaterial(
   stack: Stack,
   master: Uint8Array,
-  epochs: Readonly<Record<string, { current: number; next?: number }>> = {},
+  epochs: Readonly<Record<string, MeshEpochEntry>> = {},
 ): Promise<MeshMaterial> {
   const keys: Record<string, string[]> = {};
   for (const e of meshEdges(stack)) {

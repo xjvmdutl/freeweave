@@ -1,10 +1,10 @@
 # Private wiring (mesh)
 
-::: warning Phase 1 of 3
-Phase 1 works: `ingress`, `publicPaths` and `mesh.mode`, the checks before deploying, keys and their injection,
-signing in the Cloudflare proxy Worker, and `@freeweave/mesh` for Node and Workers. The rest of this page is the
-design for phases 2 and 3 (see the table at the end). Install the package with
-`npm i @freeweave/mesh`.
+::: tip Node, Workers, Python, and Java
+Private wiring supports Node, Express, Hono, and Cloudflare Workers (`@freeweave/mesh`), **automatic Worker wrapping**
+when `bundle: true`, **Python** (`packages/mesh/python/` for FastAPI, Flask, Django), **Java / Spring Boot**
+(`packages/mesh/java/` Jakarta Servlet filter + `HttpClient` signer), and **zero-downtime key rotation**
+(`freeweave mesh rotate`). Install the JS/TS package with `npm i @freeweave/mesh`.
 :::
 
 Free tiers give every service a public URL, and providers share no private network. FreeWeave can't make the
@@ -157,7 +157,15 @@ The receiver's middleware, in order:
 
 The mode is `enforce` but the key list is missing or unreadable → every request gets 401. It fails closed.
 
-## Using the helper (Node, Workers)
+## Using the helpers
+
+### Node & Cloudflare Workers (`@freeweave/mesh`)
+
+For bundled Cloudflare Workers (`bundle: true`, the default), FreeWeave **automatically wraps** the entrypoint during
+`freeweave up` whenever the Worker is an internal receiver or calls an internal backend — verifying incoming
+`X-FreeWeave-Mesh` headers before user code runs, and signing outgoing `fetch("http://api/...")` / peer URL calls
+(routing through Cloudflare service bindings automatically). Named exports such as Durable Object classes are
+preserved. Set `meshWrap: false` on a backend in `stack.yaml` if you prefer to wire `@freeweave/mesh` manually:
 
 ```ts
 // Receiver (Express, Connect, node:http): first, before body parsers and routes
@@ -168,7 +176,7 @@ app.use(freeweaveMesh());                 // req.freeweaveCaller is the verified
 import { honoMesh } from "@freeweave/mesh";
 app.use(honoMesh());
 
-// Receiver (a Worker)
+// Receiver (a Worker, when bundle: false or meshWrap: false)
 import { withMesh } from "@freeweave/mesh";
 export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")) };
 
@@ -176,23 +184,52 @@ export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")
 import { meshFetch } from "@freeweave/mesh";
 await meshFetch("http://api/users/42");
 
-// Caller (a Worker): its env holds FREEWEAVE_MESH
+// Caller (a Worker, when bundle: false or meshWrap: false): its env holds FREEWEAVE_MESH
 import { createMeshFetch } from "@freeweave/mesh";
 const res = await createMeshFetch(env)("http://api/users/42");
 ```
 
-Without FreeWeave's env (running locally) the receiver lets everything through and `meshFetch` is plain `fetch`.
+### Python (`packages/mesh/python/`, zero dependencies)
+
+Install `pip install ./packages/mesh/python` or copy `freeweave_mesh/` into your repo (Python 3.9+ stdlib only):
+
+```python
+# FastAPI / Starlette (ASGI)
+from freeweave_mesh import MeshASGIMiddleware
+app.add_middleware(MeshASGIMiddleware)
+
+# Flask (WSGI)
+from freeweave_mesh import MeshWSGIMiddleware
+app.wsgi_app = MeshWSGIMiddleware(app.wsgi_app)
+
+# Django (first in MIDDLEWARE): "freeweave_mesh.FreeWeaveMeshDjangoMiddleware"
+
+# Caller (urllib, or sign_headers() for requests / httpx)
+from freeweave_mesh import mesh_fetch, sign_headers
+with mesh_fetch("http://api/users/42") as res:
+    data = res.read()
+url, headers = sign_headers("POST", "http://api/orders", {"Content-Type": "application/json"})
+```
+
+### Java / Spring Boot (`packages/mesh/java/`, zero dependencies)
+
+Copy `FreeWeaveMesh.java` and `FreeWeaveMeshFilter.java` into your Spring Boot 3 project and register the Jakarta
+Servlet filter at `Ordered.HIGHEST_PRECEDENCE` via `FilterRegistrationBean`. Verified callers are stored on
+`request.getAttribute("freeweaveCaller")`. Outgoing `java.net.http.HttpRequest.Builder` calls can be signed with
+`FreeWeaveMesh.signRequest(...)`.
+
+Without FreeWeave's env (running locally) every receiver lets requests through and caller helpers send plain unsigned requests.
 
 ## Who signs, who checks
 
 | Where | Signing (caller) | Checking (receiver) |
 | --- | --- | --- |
 | Cloudflare frontend `proxy` | Automatic: the proxy Worker FreeWeave writes. It drops any `X-FreeWeave-Mesh` from the browser and sets `X-FreeWeave-Client-IP` (signed) and `X-Forwarded-For` from Cloudflare's client IP | — |
-| Cloudflare Worker → Cloudflare Worker | Signed as usual, and sent through a service binding: a Worker can't fetch a `workers.dev` URL on its own account (error 1042). Turning the receiver's `workers.dev` URL off (truly private) is phase 2 | `withMesh()` |
-| Cloudflare Worker backend, other targets | Automatic: `up` wraps `fetch` in the bundle | Automatic: `up` wraps the `fetch` handler |
+| Cloudflare Worker → Cloudflare Worker | Automatic (`bundle: true`): wrapped `fetch` signs and routes via service binding (avoids error 1042) | Automatic (`bundle: true`), or `withMesh()` |
+| Cloudflare Worker backend, other targets | Automatic (`bundle: true`): `up` wraps `fetch`, `queue`, and `scheduled` | Automatic (`bundle: true`): `up` wraps `fetch` |
 | Render / Docker, Node | `meshFetch()` from `@freeweave/mesh` | `freeweaveMesh()` for Express, Hono or a plain `Request` |
-| Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |
-| Render / Docker, Java | — | Servlet filter (Spring Boot) |
+| Render / Docker, Python | `freeweave_mesh` (`mesh_fetch`, `sign_headers`) | `freeweave_mesh` (FastAPI/ASGI, Flask/WSGI, Django) |
+| Render / Docker, Java | `FreeWeaveMesh.signRequest()` (`HttpClient`) | `FreeWeaveMeshFilter` (Spring Boot / Jakarta Servlet) |
 | Vercel or Netlify frontend `proxy` | Not possible: their rewrites can't add a secret header | — |
 | Browser code | Never: anything in the browser is public | — |
 
@@ -230,14 +267,26 @@ wide open. So:
 
 ## Rotating a key
 
-Deploys take minutes on Render, so a key can't change in one step without 401s in between. Rotation is two-phase,
-like `relocate`:
+Deploys take minutes on Render, so a key can't change in one step without 401s in between. Rotation is zero-downtime
+and supports both one-shot automation (`--apply`) and manual two-phase control:
 
-1. `freeweave mesh rotate web>api` sets `next = epoch + 1` in state. `up` gives the receiver both keys (`[new, old]`)
-   and then the caller only the new one.
-2. `freeweave mesh rotate web>api --finish` drops the old key from the receiver on the next `up`.
+```sh
+# Automatic zero-downtime rotation (all 3 steps: dual-key deploy → live probe → revoke old key)
+freeweave mesh rotate web>api --apply
+freeweave mesh rotate --all --apply --yes
 
-`--all` rotates every edge. Rotating the master key rotates everything the same way.
+# Or manual two-phase workflow:
+freeweave mesh rotate web>api          # sets next = epoch + 1 in .freeweave/state.json
+freeweave up                           # deploys receiver [new, old], then caller [new]
+freeweave mesh rotate web>api --finish # promotes next → current
+freeweave up                           # redeploys receiver with [new] only (revokes old key)
+
+# Abort an in-progress rotation:
+freeweave mesh rotate web>api --rollback [--apply]
+```
+
+With `--apply`, if the live `/__freeweave/mesh` probe fails after Phase 1, rotation stops before revoking the old key so
+live traffic is never interrupted. `--env <name>` targets a specific environment's state and master key.
 
 ## What it doesn't change
 
@@ -268,8 +317,8 @@ like `relocate`:
 
 | Phase | What |
 | --- | --- |
-| 1 (done) | `mesh`, `ingress`, `publicPaths` and the pre-deploy checks; master key and derived keys; injection; the Cloudflare proxy Worker signs; `@freeweave/mesh` for Node (check, `meshFetch`, `/__freeweave/mesh`); test vectors |
-| 2 | ~~Probe after `up` and `freeweave mesh status`; locks in the graph~~ (done); Worker backends sign and check automatically; Worker → Worker service bindings; Python helpers |
-| 3 | `freeweave mesh rotate`; Java filter; body signing |
+| 1 (done) | `mesh`, `ingress`, `publicPaths` and pre-deploy checks; master key and HKDF derived keys; injection; Cloudflare proxy Worker signing; `@freeweave/mesh` for Node/Workers; test vectors |
+| 2 (done) | Probe after `up` and `freeweave mesh status`; locks in `graph`; automatic Worker mesh wrapper (`bundle: true`, `meshWrap`); Worker → Worker service bindings; zero-dependency Python helper (`freeweave-mesh`) |
+| 3 (done) | Zero-downtime `freeweave mesh rotate` (two-phase & `--apply` / `--finish` / `--rollback`); zero-dependency Java / Spring Boot filter & signer (`FreeWeaveMesh`); shared conformance suite in `packages/mesh/spec/mesh-v1.json` |
 
 See also [Secrets](./secrets.md): the master key lives there, and mesh keys show up in `freeweave secrets list`.

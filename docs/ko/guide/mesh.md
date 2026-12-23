@@ -1,9 +1,10 @@
 # 내부 연결 (mesh)
 
-::: warning 3단계 중 1단계
-1단계는 동작합니다: `ingress`, `publicPaths`, `mesh.mode`, 배포 전 확인, 키 생성과 주입, Cloudflare 프록시 Worker의 서명,
-Node와 Workers용 `@freeweave/mesh`. 나머지는 2·3단계 설계입니다(맨 아래 표 참고). 패키지는 `npm i @freeweave/mesh`로
-설치합니다.
+::: tip Node, Workers, Python, Java 지원
+내부 연결은 Node·Express·Hono·Cloudflare Workers(`@freeweave/mesh`), `bundle: true`일 때의 **Worker 자동 래핑**,
+**Python**(`packages/mesh/python/`, FastAPI·Flask·Django), **Java / Spring Boot**(`packages/mesh/java/`, Jakarta 서블릿
+필터·`HttpClient` 서명), 그리고 **무중단 키 교체**(`freeweave mesh rotate`)를 모두 지원합니다. JS/TS 패키지는
+`npm i @freeweave/mesh`로 설치합니다.
 :::
 
 무료 티어는 모든 서비스에 공개 주소를 주고, 공급자끼리는 내부망을 나누지 않습니다. FreeWeave가 네트워크를 내부망으로
@@ -155,7 +156,14 @@ v1
 
 모드가 `enforce`인데 키 목록이 없거나 읽을 수 없으면 모든 요청에 401로 답합니다. 실패하면 닫힙니다.
 
-## 헬퍼 쓰기 (Node, Workers)
+## 헬퍼 쓰기
+
+### Node · Cloudflare Workers (`@freeweave/mesh`)
+
+번들하는 Cloudflare Worker(`bundle: true`, 기본값)가 내부 수신자이거나 내부 백엔드를 호출하면 `freeweave up`이 진입점을
+**자동으로 감쌉니다**. 사용자 코드 실행 전에 `X-FreeWeave-Mesh`를 검증하고, 외부로 나가는 `fetch("http://api/...")`나 상대
+URL 호출에 자동으로 서명하며 Cloudflare 서비스 바인딩으로 라우팅합니다. Durable Object 클래스 같은 named export도 그대로
+유지됩니다. 직접 처리하려면 `stack.yaml`의 해당 백엔드에 `meshWrap: false`를 지정하세요:
 
 ```ts
 // 받는 쪽 (Express, Connect, node:http): 본문 파서와 라우트보다 먼저
@@ -166,7 +174,7 @@ app.use(freeweaveMesh());                 // req.freeweaveCaller가 확인된 �
 import { honoMesh } from "@freeweave/mesh";
 app.use(honoMesh());
 
-// 받는 쪽 (Worker)
+// 받는 쪽 (Worker — bundle: false 또는 meshWrap: false일 때)
 import { withMesh } from "@freeweave/mesh";
 export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")) };
 
@@ -174,23 +182,51 @@ export default { fetch: withMesh(async (request, env, ctx) => new Response("ok")
 import { meshFetch } from "@freeweave/mesh";
 await meshFetch("http://api/users/42");
 
-// 부르는 쪽 (Worker): env에 FREEWEAVE_MESH가 있음
+// 부르는 쪽 (Worker — bundle: false 또는 meshWrap: false일 때): env에 FREEWEAVE_MESH가 있음
 import { createMeshFetch } from "@freeweave/mesh";
 const res = await createMeshFetch(env)("http://api/users/42");
 ```
 
-FreeWeave가 넣는 env가 없으면(로컬 실행) 받는 쪽은 모두 통과시키고, `meshFetch`는 일반 `fetch`입니다.
+### Python (`packages/mesh/python/`, 외부 의존성 없음)
+
+`pip install ./packages/mesh/python`으로 설치하거나 `freeweave_mesh/` 디렉터리를 복사해 넣습니다(Python 3.9+ 표준 라이브러리만 사용):
+
+```python
+# FastAPI / Starlette (ASGI)
+from freeweave_mesh import MeshASGIMiddleware
+app.add_middleware(MeshASGIMiddleware)
+
+# Flask (WSGI)
+from freeweave_mesh import MeshWSGIMiddleware
+app.wsgi_app = MeshWSGIMiddleware(app.wsgi_app)
+
+# Django (MIDDLEWARE 첫 항목): "freeweave_mesh.FreeWeaveMeshDjangoMiddleware"
+
+# 부르는 쪽 (urllib, 또는 requests / httpx용 sign_headers)
+from freeweave_mesh import mesh_fetch, sign_headers
+with mesh_fetch("http://api/users/42") as res:
+    data = res.read()
+url, headers = sign_headers("POST", "http://api/orders", {"Content-Type": "application/json"})
+```
+
+### Java / Spring Boot (`packages/mesh/java/`, 외부 의존성 없음)
+
+`FreeWeaveMesh.java`와 `FreeWeaveMeshFilter.java`를 Spring Boot 3 프로젝트에 복사하고 `FilterRegistrationBean`으로
+`Ordered.HIGHEST_PRECEDENCE` 순서에 등록합니다. 검증된 호출자 이름은 `request.getAttribute("freeweaveCaller")`로 읽고,
+나가는 `java.net.http.HttpRequest.Builder` 호출은 `FreeWeaveMesh.signRequest(...)`로 서명합니다.
+
+FreeWeave가 넣는 env가 없으면(로컬 실행) 모든 받는 쪽은 요청을 통과시키고, 부르는 쪽 헬퍼는 서명 없이 일반 요청을 보냅니다.
 
 ## 누가 서명하고 누가 확인하나
 
 | 위치 | 서명 (부르는 쪽) | 확인 (받는 쪽) |
 | --- | --- | --- |
 | Cloudflare 프런트엔드 `proxy` | 자동: FreeWeave가 만드는 프록시 Worker. 브라우저가 보낸 `X-FreeWeave-Mesh`는 지우고, `X-FreeWeave-Client-IP`(서명됨)와 `X-Forwarded-For`는 Cloudflare가 아는 클라이언트 IP로 채움 | — |
-| Cloudflare Worker → Cloudflare Worker | 평소처럼 서명하고 서비스 바인딩으로 보냄: Worker는 같은 계정의 `workers.dev` 주소를 fetch할 수 없음(오류 1042). 받는 쪽 `workers.dev` 주소 끄기(진짜 비공개)는 2단계 | `withMesh()` |
-| Cloudflare Worker 백엔드, 그 밖의 대상 | 자동: `up`이 번들에서 `fetch`를 감쌈 | 자동: `up`이 `fetch` 핸들러를 감쌈 |
+| Cloudflare Worker → Cloudflare Worker | 자동 (`bundle: true`): 감싼 `fetch`가 서명하고 서비스 바인딩으로 전송(오류 1042 방지) | 자동 (`bundle: true`) 또는 `withMesh()` |
+| Cloudflare Worker 백엔드, 그 밖의 대상 | 자동 (`bundle: true`): `up`이 `fetch`·`queue`·`scheduled`를 감쌈 | 자동 (`bundle: true`): `up`이 `fetch` 핸들러를 감쌈 |
 | Render / Docker, Node | `@freeweave/mesh`의 `meshFetch()` | Express, Hono, 일반 `Request`용 `freeweaveMesh()` |
-| Render / Docker, Python | `freeweave_mesh` (requests, httpx) | `freeweave_mesh` (FastAPI, Flask) |
-| Render / Docker, Java | — | 서블릿 필터 (Spring Boot) |
+| Render / Docker, Python | `freeweave_mesh` (`mesh_fetch`, `sign_headers`) | `freeweave_mesh` (FastAPI/ASGI, Flask/WSGI, Django) |
+| Render / Docker, Java | `FreeWeaveMesh.signRequest()` (`HttpClient`) | `FreeWeaveMeshFilter` (Spring Boot / Jakarta 서블릿) |
 | Vercel·Netlify 프런트엔드 `proxy` | 불가: 이들의 rewrites는 비밀 헤더를 붙일 수 없음 | — |
 | 브라우저 코드 | 절대 불가: 브라우저에 있는 것은 모두 공개 | — |
 
@@ -226,13 +262,26 @@ mesh가 거짓 안심을 주면 안 됩니다: 미들웨어가 없는 `ingress: 
 
 ## 키 바꾸기
 
-Render 배포는 몇 분 걸려서, 키를 한 번에 바꾸면 그 사이에 401이 납니다. 그래서 `relocate`처럼 두 단계로 바꿉니다:
+Render 배포는 몇 분 걸려서, 키를 한 번에 바꾸면 그 사이에 401이 납니다. 키 교체는 무중단으로 동작하며, 한 번에 자동 실행(`--apply`)하거나
+수동 두 단계로 진행할 수 있습니다:
 
-1. `freeweave mesh rotate web>api`가 state에 `next = epoch + 1`을 둡니다. `up`은 받는 쪽에 두 키(`[new, old]`)를 주고,
-   그다음 부르는 쪽에 새 키만 줍니다.
-2. `freeweave mesh rotate web>api --finish`가 다음 `up`에서 받는 쪽의 옛 키를 뺍니다.
+```sh
+# 무중단 자동 키 교체 (이중 키 배포 → 실시간 프로브 검증 → 옛 키 폐기)
+freeweave mesh rotate web>api --apply
+freeweave mesh rotate --all --apply --yes
 
-`--all`은 모든 연결을 바꿉니다. 마스터 키를 바꾸면 모든 것이 같은 방식으로 바뀝니다.
+# 또는 수동 두 단계:
+freeweave mesh rotate web>api          # .freeweave/state.json에 next = epoch + 1 기록
+freeweave up                           # 받는 쪽 [new, old], 부르는 쪽 [new] 배포
+freeweave mesh rotate web>api --finish # next → current 승격
+freeweave up                           # 받는 쪽을 [new]만 남기도록 재배포(옛 키 폐기)
+
+# 진행 중인 교체 취소:
+freeweave mesh rotate web>api --rollback [--apply]
+```
+
+`--apply` 실행 중 1단계 뒤 `/__freeweave/mesh` 프로브가 실패하면 옛 키를 폐기하기 전에 멈추므로 기존 트래픽이 끊기지 않습니다.
+`--env <name>`으로 환경별 키를 독립적으로 교체할 수 있습니다.
 
 ## 바뀌지 않는 것
 
@@ -262,8 +311,8 @@ Render 배포는 몇 분 걸려서, 키를 한 번에 바꾸면 그 사이에 40
 
 | 단계 | 내용 |
 | --- | --- |
-| 1 (완료) | `mesh`, `ingress`, `publicPaths`와 배포 전 확인; 마스터 키와 파생 키; 주입; Cloudflare 프록시 Worker 서명; Node용 `@freeweave/mesh` (확인, `meshFetch`, `/__freeweave/mesh`); 테스트 벡터 |
-| 2 | ~~`up` 뒤 확인과 `freeweave mesh status`; 그래프 자물쇠~~ (완료); Worker 백엔드 자동 서명·확인; Worker → Worker 서비스 바인딩; Python 헬퍼 |
-| 3 | `freeweave mesh rotate`; Java 필터; 본문 서명 |
+| 1 (완료) | `mesh`, `ingress`, `publicPaths`와 배포 전 확인; 마스터 키와 HKDF 파생 키; 주입; Cloudflare 프록시 Worker 서명; Node/Workers용 `@freeweave/mesh`; 테스트 벡터 |
+| 2 (완료) | `up` 뒤 확인과 `freeweave mesh status`; 그래프 자물쇠; Worker 백엔드 자동 래핑(`bundle: true`, `meshWrap`); Worker → Worker 서비스 바인딩; 외부 의존성 없는 Python 헬퍼(`freeweave-mesh`) |
+| 3 (완료) | 무중단 `freeweave mesh rotate`(두 단계·`--apply`·`--finish`·`--rollback`); 외부 의존성 없는 Java / Spring Boot 필터·서명(`FreeWeaveMesh`); 공용 적합성 테스트 벡터(`packages/mesh/spec/mesh-v1.json`) |
 
 [시크릿](./secrets.md)도 참고하세요. 마스터 키가 거기 있고, mesh 키는 `freeweave secrets list`에 나옵니다.

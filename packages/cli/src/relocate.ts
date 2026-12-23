@@ -538,7 +538,7 @@ async function makeIO(
     baseDir,
     readFile: (p) => readFile(resolve(baseDir, p)),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
-    bundle: (entry) => bundleWorker(baseDir, entry),
+    bundle: (entry, opts) => bundleWorker(baseDir, entry, opts),
     userEnv: (await resolveUserEnv(stack, baseDir, deps.env ?? process.env, deps.store, envName)).values,
     mesh,
     log: ioLog,
