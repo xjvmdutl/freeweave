@@ -13,7 +13,7 @@ free-tier usage you can see before it runs out.
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/freeweave/)**
+English · [한국어](README.ko.md) · **[Interactive Stack Planner (No Account Needed)](https://xjvmdutl.github.io/freeweave/planner)** · **[Docs](https://xjvmdutl.github.io/freeweave/)**
 
 <p align="center">
   <img src="docs/mesh-demo.gif" width="860" alt="freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified">
@@ -24,14 +24,21 @@ English · [한국어](README.ko.md) · **[Docs](https://xjvmdutl.github.io/free
 
 ## Try it in 30 seconds
 
-No account, key or card needed: a sample app (frontend + backend + Postgres) with its plan, usage warnings and
-the dashboard, on made-up data. Nothing is created.
+**In your browser (zero install, zero account):** design a stack, compare free-tier limits and cold starts, and export `stack.yaml` in the **[Free-Tier Stack Planner](https://xjvmdutl.github.io/freeweave/planner)**.
+
+**In your terminal (no account, key, or card):** run a full sample app (frontend + backend + Postgres) with its plan, usage warnings, and local dashboard on made-up data. Nothing is created:
 
 ```bash
 npx freeweave demo
 ```
 
-Then on your own app, still without an account:
+**Already running on free tiers?** Discover existing resources read-only and bring them into `stack.yaml` without recreating anything:
+
+```bash
+npx freeweave adopt --write
+```
+
+Or start fresh on your own app, still without an account:
 
 ```bash
 mkdir my-app && cd my-app
@@ -46,7 +53,7 @@ npx freeweave keys add neon       # key → OS keychain
 npx freeweave up                  # creates the database
 ```
 
-In an existing repo, `init` drafts the stack from your code instead (frameworks, Prisma, Drizzle, wrangler, `.env.example`).
+In an existing repo, `init` drafts the stack from your code instead (frameworks, Dockerfiles, SSR Next.js, Prisma, Drizzle, wrangler, `.env.example`).
 
 ## Only what you need
 
@@ -92,21 +99,22 @@ Free tiers are generous one provider at a time: a frontend on Cloudflare, Postgr
 dashboards on Grafana. Using them together usually means five dashboards, secrets pasted between them, a backend
 anyone can call, and learning about a limit when the site goes down.
 
-- **Multi-cloud, one config.** Each component goes where it fits: live free-tier headroom, region, what the provider
-  can run, and the terms of its free plan (`usage: commercial` skips the non-commercial ones). `relocate` moves a
-  component to another provider later, with rollback.
-- **Private connections across clouds.** A backend with `ingress: internal` only answers the components wired to it:
-  each caller signs its requests with a key for that one link, and a forged or unsigned call gets 401. `up` checks
-  every link live, and `freeweave graph` shows a lock on each.
-- **Free-tier visibility.** `status` and `watch` read real usage per provider, forecast when a limit runs out, alert
-  before it does, and can push the numbers to Grafana.
-- **Within the rules.** One account per provider, terms reviewed for every adapter, nothing that stretches a single
-  free tier. These checks can't be turned off ([below](#compliance-by-design)).
+- **Multi-cloud, one config — with environments & adopt.** Each component goes where it fits: live free-tier headroom,
+  region, runtime, and free-plan terms (`usage: commercial` skips non-commercial plans). Isolate `dev`, `staging`, and
+  `prod` via `--env`, adopt existing free resources with `freeweave adopt`, and move components between providers with
+  `relocate` (including automatic Cloudflare DNS cutover & rollback).
+- **Private connections across clouds (`@freeweave/mesh`).** A backend with `ingress: internal` only answers components
+  wired to it: bundled Cloudflare Workers wrap verification & signing automatically, zero-dependency helpers ship for
+  Node, Python (FastAPI/Flask/Django) and Java (Spring Boot), and `freeweave mesh rotate` rotates keys with zero downtime.
+- **Free-tier visibility & operations.** `status`, `watch --health`, `capacity`, `logs`, `health`, `run`, encrypted
+  Postgres `backup`, and `ci init` keep your $0 stack observable and safe before limits or idle pauses hit.
+- **Within the rules.** One account per provider, terms reviewed for every adapter, spend guards on billable providers,
+  and nothing that stretches a single free tier. These checks can't be turned off ([below](#compliance-by-design)).
 
 FreeWeave is not a VPN or an overlay network like Tailscale. It is for developers building an app out of managed
 free-tier services: it chooses them, deploys to them, connects them and keeps an eye on their limits.
 
-### Thirteen providers, six layers
+### Fifteen providers, seven layers
 
 | Layer | Deploys to |
 | --- | --- |
@@ -115,9 +123,10 @@ free-tier services: it chooses them, deploys to them, connects them and keeps an
 | Database | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
 | Storage | Cloudflare R2, Backblaze B2 |
 | Queue | Cloudflare Queues, Upstash QStash |
+| Email | Resend, Brevo |
 | Observability | Grafana Cloud |
 
-Live usage from Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash and Grafana Cloud; Render's and
+Live usage from Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud, Resend and Brevo; Render's and
 Cloud Run's are estimated; Vercel, Netlify and Backblaze B2 publish no usage API. Code that hasn't changed is not redeployed.
 More providers: [community adapters](#community-adapters).
 
@@ -187,6 +196,8 @@ draft without writing anything; the MCP server offers it as `freeweave_detect`, 
 | Google Cloud Run | `freeweave keys add cloudrun --setup` prints one gcloud script (APIs, service accounts, exactly the roles needed), then a service-account JSON key: `freeweave keys add cloudrun --token-stdin < key.json`. Keyless where the organization blocks keys: impersonation, or Workload Identity Federation in CI ([its page](https://xjvmdutl.github.io/freeweave/adapters/cloudrun)) | The billing account (the free tier is counted on it), and this month's vCPU-seconds, GiB-seconds, requests and egress from Cloud Monitoring, build minutes, image storage and Cloud Scheduler jobs, for the key's project |
 | Vercel | Account token | Account only — Vercel publishes no usage API |
 | Netlify | Personal access token | Account only — Netlify publishes no credit usage API |
+| Resend | API key (full access to deploy sending keys & domains, or read-only for status) | Sending domains and free-tier limits (3,000/month, 100/day) |
+| Brevo | API key (SMTP & API → API Keys) | Account email quota (300/day) and verified senders |
 
 A missing permission only skips that part of `status`.
 
@@ -241,6 +252,8 @@ R2 asks for a payment method even on its free tier. Without one, deploy the same
 | Supabase | database → new project (waits until healthy) | `ref`, `host`, `apiUrl`, `region`, secret `url` (shared pooler, works over IPv4), `directUrl` (IPv6-only on the free plan), `password` |
 | Vercel | frontend → production deployment of the static build (`dist:`; `spa: true` adds rewrites to `index.html`). Hobby is non-commercial, so `usage: commercial` stacks never land here | `url` (`<project>.vercel.app`), `project` |
 | Netlify | frontend → file-digest deploy of the static build (`dist:`; `spa` and `proxy` become `_redirects`). Free is 300 credits a month, 15 per production deploy, and running out pauses every project on the team. Teams created since 28 July 2026 start projects private (visitors get 401): `up` warns and links to the setting that makes the site public | `url` (`<site>.netlify.app`), `site` |
+| Resend | email → sending-only API key (stored in OS keychain only) and optional sender `domain:` verification DNS records | `domain`, `from`, `apiUrl`, secret `apiKey` |
+| Brevo | email → transactional email wiring over HTTP API (300 emails/day free) with optional sender domain | `from`, `apiUrl`, `smtpHost`, `smtpPort`, secret `apiKey` |
 
 **Frontends** are static builds (`dist:` points at the build folder; `spa: true` serves `index.html` for client-side
 routes). A static build can't read env at runtime, so `up` publishes the frontend's `env` as `/__freeweave/env.json`
@@ -481,7 +494,7 @@ fails to load or reuses a built-in id is skipped with a note.
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave mcp` serves `freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up` and `freeweave_doctor` over stdio, in the
+`freeweave mcp` serves `freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_logs`, `freeweave_health`, `freeweave_graph`, `freeweave_relocate`, `freeweave_down`, and `freeweave_doctor` over stdio, in the
 directory it starts in. Tokens come from the keychain as usual; the tools never see them. `freeweave_up` only previews
 until it is called again with `confirm: true`, so the agent has to show you what it will create first.
 
@@ -498,24 +511,24 @@ The planner is a pure function: same input, same plan.
 
 | Package | What |
 | --- | --- |
-| [`freeweave`](https://www.npmjs.com/package/freeweave) | The CLI, with all thirteen adapters bundled in |
-| [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, terms guards, planner, wiring, quota forecast, and the `ProviderAdapter` type for adapter authors |
-| [`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh) | Signs and checks calls to `ingress: internal` backends (Node 20+, Workers) |
+| [`freeweave`](https://www.npmjs.com/package/freeweave) | The CLI, with all fifteen adapters bundled in |
+| [`@freeweave/core`](https://www.npmjs.com/package/@freeweave/core) | Stack schema, terms guards, planner, wiring, quota forecast, browser planner bundle, and `ProviderAdapter` types |
+| [`@freeweave/mesh`](https://www.npmjs.com/package/@freeweave/mesh) | Signs and checks calls to `ingress: internal` backends (Node 20+, Workers, plus zero-dependency Python & Java/Spring Boot helpers in `packages/mesh/`) |
 
 What each adapter reads and deploys: [Adapters](https://xjvmdutl.github.io/freeweave/adapters/).
 
 ## Roadmap
 
-Done so far: placement, deploys and wiring on thirteen providers, `watch`, `relocate` with Postgres data, `graph`, MCP,
-community adapters, private wiring and keychain secrets. Every release is in the [changelog](CHANGELOG.md).
+Shipped in `v0.10.0` (see full [changelog](CHANGELOG.md)):
 
-Next:
+- Fifteen providers across seven layers (including transactional `email` via Resend & Brevo)
+- Separate environments (`--env dev | staging | prod`) with `stack.yaml` overrides
+- Automatic Cloudflare DNS management and zero-downtime custom-domain `relocate` cutover & rollback
+- `freeweave adopt` for existing free-tier resources, `freeweave backup` (encrypted Postgres), `freeweave ci init`, `freeweave run`, `freeweave logs`, `freeweave health`, `freeweave capacity`, and `watch --health`
+- Interactive browser-only [Free-Tier Stack Planner](https://xjvmdutl.github.io/freeweave/planner)
+- Private wiring (`@freeweave/mesh` 0.2.0): automatic Cloudflare Worker wrapping, zero-downtime `freeweave mesh rotate`, and zero-dependency Python & Java/Spring Boot helpers
 
-- `watch` checks that the deployed app is up, not only its quotas
-- `freeweave backup` for Postgres
-- Custom domains, so a move keeps the address
-- Separate dev and prod environments
-- Private wiring: Workers sign and check on their own, Python and Java helpers, key rotation
+Have a provider or feature you'd like next? Open an issue or send an adapter PR!
 
 ## Contributing
 
