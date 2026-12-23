@@ -12,7 +12,7 @@ FreeWeave는 여러 클라우드의 무료 플랜을 하나의 스택으로 묶�
 [![CI](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml/badge.svg)](https://github.com/xjvmdutl/freeweave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[English](README.md) · 한국어 · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
+[English](README.md) · 한국어 · **[브라우저 스택 플래너 (설치·계정 불필요)](https://xjvmdutl.github.io/freeweave/ko/planner)** · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
 
 <p align="center">
   <img src="docs/mesh-demo.gif" width="860" alt="Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시">
@@ -23,14 +23,21 @@ FreeWeave는 여러 클라우드의 무료 플랜을 하나의 스택으로 묶�
 
 ## 30초 만에 해 보기
 
-계정도, 키도, 카드도 필요 없습니다. 예제 앱(프론트엔드 + 백엔드 + Postgres)의 배치 결과, 한도 경고, 대시보드를
-가짜 데이터로 보여 줍니다. 실제로 만들어지는 건 없습니다.
+**브라우저에서 바로 (설치·계정 불필요):** **[무료 티어 스택 플래너](https://xjvmdutl.github.io/freeweave/ko/planner)**에서 컴포넌트를 조합하고 무료 한도·콜드 스타트를 비교한 뒤 `stack.yaml`을 바로 내보낼 수 있습니다.
+
+**터미널에서 (계정·키·카드 불필요):** 예제 앱(프론트엔드 + 백엔드 + Postgres)의 배치 결과, 한도 경고, 로컬 대시보드를 가짜 데이터로 체험합니다. 실제로 만들어지는 건 없습니다.
 
 ```bash
 npx freeweave demo
 ```
 
-내 앱으로는, 역시 계정 없이:
+**이미 무료 티어에 올려 둔 서비스가 있다면?** 재생성 없이 읽기 전용으로 찾아 `stack.yaml`에 편입할 수 있습니다.
+
+```bash
+npx freeweave adopt --write
+```
+
+내 앱으로 처음 시작할 때도 계정 없이:
 
 ```bash
 mkdir my-app && cd my-app
@@ -45,7 +52,7 @@ npx freeweave keys add neon       # 키 → OS 키체인
 npx freeweave up                  # DB 생성
 ```
 
-이미 있는 저장소에서는 `init`이 코드(프레임워크, Prisma, Drizzle, wrangler, `.env.example`)를 보고 초안을 써 줍니다.
+이미 있는 저장소에서는 `init`이 코드(프레임워크, Dockerfile, SSR Next.js, Prisma, Drizzle, wrangler, `.env.example`)를 보고 초안을 써 줍니다.
 
 ## 필요한 것만
 
@@ -91,21 +98,22 @@ React + Spring Boot + Postgres 실제 앱을 클라우드 3곳에 올린 예: [�
 Grafana. 그런데 같이 쓰려면 대시보드 다섯 개를 오가며 비밀값을 복사해 붙이고, 백엔드는 누구나 부를 수 있는 채로
 두고, 한도는 사이트가 멈춰야 알게 됩니다.
 
-- **여러 클라우드, 설정 하나.** 남은 무료 한도, 리전, 서비스가 돌릴 수 있는 것, 무료 플랜 약관을 보고 컴포넌트마다
-  자리를 정합니다(`usage: commercial`이면 비상업용 플랜은 뺍니다). 나중에 `relocate`로 다른 서비스로 옮기고,
-  실패하면 되돌립니다.
-- **클라우드를 넘는 비공개 연결.** `ingress: internal`인 백엔드는 연결된 컴포넌트에만 응답합니다. 호출하는 쪽이 그
-  연결 전용 키로 요청에 서명하고, 위조되거나 서명 없는 요청은 401을 받습니다. `up`이 연결마다 실제로 확인하고,
-  `freeweave graph`에 자물쇠로 표시합니다.
-- **무료 한도가 보입니다.** `status`와 `watch`가 서비스별 실제 사용량을 읽고, 한도가 언제 찰지 예측해 미리 알리며,
-  Grafana로 보낼 수도 있습니다.
-- **규칙 안에서.** 서비스당 계정 하나, 어댑터마다 약관 검토, 한 서비스의 무료 한도를 부풀리는 일은 하지 않습니다.
-  이 검사는 끌 수 없습니다([아래](#약관-준수를-코드로-강제합니다)).
+- **여러 클라우드, 설정 하나 — 환경 분리와 기존 리소스 편입까지.** 남은 무료 한도, 리전, 런타임, 약관을 보고 자리를
+  정합니다(`usage: commercial`이면 비상업용 플랜은 제외). `--env dev | staging | prod`로 환경을 격리하고,
+  `freeweave adopt`로 이미 쓰던 무료 리소스를 그대로 편입하며, `relocate`로 Cloudflare DNS 자동 전환·롤백을 포함해
+  다른 서비스로 무중단 이전합니다.
+- **클라우드를 넘는 비공개 연결 (`@freeweave/mesh`).** `ingress: internal` 백엔드는 연결된 컴포넌트에만 응답합니다.
+  Cloudflare Worker 번들은 검증·서명을 자동 래핑하고, Node·Python(FastAPI/Flask/Django)·Java(Spring Boot) 제로 의존성
+  헬퍼와 무중단 키 교체(`freeweave mesh rotate`)를 제공합니다.
+- **무료 한도와 운영 가시성.** `status`, `watch --health`, `capacity`, `logs`, `health`, `run`, 암호화 Postgres `backup`,
+  `ci init`으로 한도 초과나 유휴 일시정지 전에 먼저 감지합니다.
+- **규칙 안에서.** 서비스당 계정 하나, 어댑터마다 약관 검토, 과금 가능 서비스의 과금 방지 장치(spend guard) 확인까지
+  코드로 강제합니다([아래](#약관-준수를-코드로-강제합니다)).
 
 FreeWeave는 VPN이나 Tailscale 같은 오버레이 네트워크가 아닙니다. 관리형 무료 서비스들로 앱을 만드는 개발자를 위한
 도구입니다. 서비스를 고르고, 배포하고, 연결하고, 한도를 지켜봅니다.
 
-### 서비스 13곳, 레이어 6개
+### 서비스 15곳, 레이어 7개
 
 | 레이어 | 배포 대상 |
 | --- | --- |
@@ -114,9 +122,10 @@ FreeWeave는 VPN이나 Tailscale 같은 오버레이 네트워크가 아닙니�
 | 데이터베이스 | Neon, Supabase (Postgres) · TiDB Cloud (MySQL) · Turso, Cloudflare D1 (SQLite) · MongoDB Atlas · Upstash (Redis) |
 | 스토리지 | Cloudflare R2, Backblaze B2 |
 | 큐 | Cloudflare Queues, Upstash QStash |
+| 이메일 | Resend, Brevo |
 | 관측 | Grafana Cloud |
 
-Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud는 실제 사용량을 읽고, Render와
+Cloudflare, Supabase, Neon, MongoDB Atlas, TiDB Cloud, Turso, Upstash, Grafana Cloud, Resend, Brevo는 실제 사용량을 읽고, Render와
 Cloud Run은 추정하며, Vercel·Netlify·Backblaze B2는 사용량 API가 없습니다. 바뀌지 않은 코드는 다시 배포하지 않습니다.
 다른 서비스는 [커뮤니티 어댑터](#커뮤니티-어댑터)로.
 
@@ -184,6 +193,8 @@ freeweave graph --open          # 배포된 스택을 한눈에
 | Backblaze B2 | ✓ | 공개 사용량 API 없음 | 비공개 버킷과 그 버킷 전용 애플리케이션 키 (S3 호환, 10 GB 무료, 카드 불필요) |
 | Vercel | ✓ | 공개 사용량 API 없음 | 정적 프론트 (production 배포, 비상업 용도만) |
 | Netlify | ✓ | 공개 사용량 API 없음 | 정적 프론트 (월 300크레딧, 배포 1회 15크레딧, 소진 시 팀 전체 프로젝트 일시 정지. 2026년 7월 28일 이후 만든 팀은 새 프로젝트가 비공개라 방문자에게 401이 뜨고, `up`이 공개 설정 링크와 함께 경고) |
+| Resend | ✓ | 발신 도메인·무료 한도 (월 3,000통, 일 100통) | 트랜잭션 이메일 (발신 전용 API 키는 OS 키체인에만 보관, 도메인 DNS 검증 레코드 연동) |
+| Brevo | ✓ | 일일 이메일 발신 한도 (일 300통) | HTTP API 기반 트랜잭션 이메일 연동 |
 
 - 이미 있는 DB와 버킷은 다시 만들지 않고, 코드만 재배포합니다.
 - 비밀번호와 접속 정보는 OS 키체인에만 저장하고 `state.json`에는 남기지 않습니다.
@@ -380,21 +391,21 @@ freeweave adapters        # source 열에 어디서 온 어댑터인지 표시
 claude mcp add freeweave -- npx -y freeweave mcp
 ```
 
-`freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
+`freeweave_detect`, `freeweave_keys_setup`, `freeweave_status`, `freeweave_plan`, `freeweave_up`, `freeweave_logs`, `freeweave_health`, `freeweave_graph`, `freeweave_relocate`, `freeweave_down`, `freeweave_doctor` 도구를 stdio로 제공합니다(실행한 디렉터리 기준).
 토큰은 평소처럼 키체인에서 읽고 도구에는 넘기지 않습니다. `freeweave_up`은 `confirm: true`로 다시 호출하기 전까지 미리보기만 보여 줍니다.
 
 ## 로드맵
 
-지금까지: 서비스 12곳 배치·배포·연결, `watch`, Postgres 데이터까지 옮기는 `relocate`, `graph`, MCP, 커뮤니티 어댑터, 비공개 연결,
-키체인 비밀값. 릴리스별 내용은 [변경 기록](CHANGELOG.md)에 있습니다.
+`v0.10.0`까지 완료된 내용 (전체 [변경 기록](CHANGELOG.md)):
 
-다음:
+- 서비스 15곳 · 레이어 7개 지원 (Resend · Brevo `email` 레이어 포함)
+- `--env dev | staging | prod` 환경 분리 및 `stack.yaml` 오버라이드
+- Cloudflare DNS 자동 관리 및 무중단 커스텀 도메인 `relocate` 전환·롤백
+- 기존 리소스 편입(`adopt`), 암호화 Postgres `backup`, `ci init`, `run`, `logs`, `health`, `capacity`, `watch --health`
+- 브라우저 전용 [무료 티어 스택 플래너](https://xjvmdutl.github.io/freeweave/ko/planner)
+- 비공개 연결(`@freeweave/mesh` 0.2.0): Cloudflare Worker 자동 래핑, 무중단 `freeweave mesh rotate`, 외부 의존성 없는 Python·Java/Spring Boot 헬퍼
 
-- `watch`가 한도뿐 아니라 배포한 앱이 살아 있는지도 확인
-- Postgres용 `freeweave backup`
-- 옮겨도 주소가 그대로인 커스텀 도메인
-- 개발·운영 환경 분리
-- 비공개 연결: Worker 자동 서명·검사, Python·Java 도우미, 키 교체
+추가로 원하는 무료 클라우드 어댑터나 기능이 있다면 이슈나 PR로 제안해 주세요!
 
 ## 기여하기
 
