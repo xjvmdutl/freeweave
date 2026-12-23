@@ -126,10 +126,13 @@ or accept the loss with `--recreate <component>`. Only a clear "not found", for 
 on, counts as deleted; a missing permission or a network error doesn't. `--recreate` refuses anything that still
 exists or that couldn't be checked.
 
-After deploying, `up` attaches each component's [`domain`](./stack-yaml.md#custom-domains), prints the DNS records to
-add, and checks again every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10;
-`0` checks once). A domain still pending isn't an error: run `up` again later to check it, which redeploys nothing
-unchanged. A domain the provider refuses makes `up` exit with 1.
+After deploying, `up` attaches each component's [`domain`](./stack-yaml.md#custom-domains). If `cloudflare` is
+registered and manages the domain's active zone (with `Zone:Read` and `Zone:DNS:Edit`), `up` automatically upserts
+the required `CNAME` / `A` / `AAAA` / `TXT` / `MX` records in DNS-only mode (`proxied: false`) so external hosts can
+complete ACME verification; pass `--no-dns` to skip automatic DNS updates and print manual records instead. It then
+checks every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10; `0` checks
+once). A domain still pending isn't an error: run `up` again later to check it, which redeploys nothing unchanged. A
+domain the provider refuses makes `up` exit with 1.
 
 A provider that can bill you (Cloud Run, B2) gets nothing until its [spend guard](./spend-guards.md) is in place or
 you confirmed it with `guard confirm`; `up` checks this even with `--offline`. `--allow-unguarded <provider>` deploys

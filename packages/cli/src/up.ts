@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   apply,
+  domainOf,
   internalBackends,
   normalizeEnv,
   plan,
@@ -74,6 +75,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       recreate: { type: "string", multiple: true },
       "allow-unguarded": { type: "string", multiple: true },
       "domain-wait": { type: "string", default: "10" },
+      "no-dns": { type: "boolean" },
     },
   });
   let envName: string | undefined;
@@ -225,6 +227,15 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     }
     creds.set(provider, { provider, token: tok.token, accountId: state.accounts[provider] });
   }
+  // If any component has a custom domain and a DNS manager (Cloudflare) is registered, load its credential for automatic DNS upsert.
+  const hasDomains = Object.values(stack.components).some((c) => domainOf(c) !== undefined);
+  if (hasDomains && !values["no-dns"]) {
+    for (const a of deps.adapters) {
+      if (!a.dns || creds.has(a.meta.id) || !state.accounts[a.meta.id]) continue;
+      const tok = await resolveToken(a.meta.id, deps.store, env).catch(() => null);
+      if (tok) creds.set(a.meta.id, { provider: a.meta.id, token: tok.token, accountId: state.accounts[a.meta.id] });
+    }
+  }
 
   // A missing role found now costs nothing; found by the deploy, it leaves a stack half made.
   if (!values.offline) {
@@ -368,7 +379,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     }
   }
 
-  // Custom domains: attach, print the DNS records to add, wait (bounded) for the certificate.
+  // Custom domains: attach, auto-upsert DNS if Cloudflare manages the zone (unless --no-dns), wait (bounded) for the certificate.
   const domainsOk = await connectDomains(
     stack,
     state.resources,
@@ -380,6 +391,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
       error,
       sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       waitMs: domainWait * 60_000,
+      autoDns: !values["no-dns"],
     },
   );
   return ok && domainsOk ? 0 : 1;

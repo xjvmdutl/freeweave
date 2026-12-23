@@ -4,7 +4,7 @@ import type { ResourceRecord } from "./executor.js";
 import { capabilityCheck, headroomDetail, withPerComponent } from "./planner.js";
 import { expectedUsageOf, type Stack } from "./stack.js";
 import type { AdapterMeta, Layer, ProviderAdapter, QuotaSnapshot, RelocationRecord } from "./types.js";
-import { dependencies, deployOrder } from "./wiring.js";
+import { dependencies, deployOrder, domainOf } from "./wiring.js";
 
 /** Why a relocation cannot start. One code per guard in the relocate design. */
 export type RelocationGuard =
@@ -160,6 +160,13 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
     }
   } else {
     steps.push({ step: "verify", description: `check the new ${layer === "frontend" ? "site" : "Worker"} answers at its url` });
+  }
+  const domain = domainOf(spec);
+  if (domain) {
+    steps.push({
+      step: "switch",
+      description: `attach ${domain} on ${toName}, stage verification TXT records, then cut over DNS once healthy`,
+    });
   }
   steps.push({
     step: "switch",

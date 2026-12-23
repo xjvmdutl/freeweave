@@ -1,8 +1,22 @@
 import { deployComponent, type DeployContext, type ResourceRecord } from "./executor.js";
-import type { Layer, Outputs, RelocationRecord } from "./types.js";
+import type { Layer, ManagedDnsRecord, Outputs, RelocationRecord } from "./types.js";
 
 /** Where an unfinished relocation stands. The original resource exists at every step. */
 export type RelocationStage = "started" | "created" | "verified" | "switched";
+
+/** DNS cutover state persisted in RelocationRun so --rollback restores live DNS and --finish cleans verification TXT records. */
+export interface RelocationDnsState {
+  dnsProvider: string;
+  zoneId: string;
+  zoneName: string;
+  hostname: string;
+  /** Pre-verification TXT records created for the target before cutover. */
+  verificationRecords: ManagedDnsRecord[];
+  /** Previous live routing records (CNAME/A/AAAA) replaced during cutover. */
+  previousRouting: ManagedDnsRecord[];
+  /** New routing records written during cutover. */
+  currentRouting: ManagedDnsRecord[];
+}
 
 /** A relocation in progress, persisted after every step (state.json `relocations`). */
 export interface RelocationRun {
@@ -22,6 +36,8 @@ export interface RelocationRun {
   freeze?: boolean;
   /** The source database was made read-only; --rollback undoes it. */
   readOnly?: boolean;
+  /** Custom-domain DNS records staged/swapped on a managed zone during this relocation. */
+  dns?: RelocationDnsState;
 }
 
 /** Secret outputs of one component: the live set, the new resource's, and the old one's after the switch. */
@@ -44,6 +60,14 @@ export interface RelocationIO extends DeployContext {
   unfreezeSource?(run: RelocationRun): Promise<void>;
   /** Databases: copy the source into the new database and compare row counts; throws on a mismatch. */
   copyData?(run: RelocationRun): Promise<{ tables: number; rows: number }>;
+  /** Custom domains: attach domain on target and upsert pre-verification TXT records without touching live routing. */
+  prepareDomain?(run: RelocationRun): Promise<RelocationDnsState | undefined>;
+  /** Custom domains: swap live CNAME/A/AAAA routing records to the target and return updated DNS state. */
+  cutoverDomain?(run: RelocationRun): Promise<RelocationDnsState | undefined>;
+  /** Custom domains (--rollback): restore previous routing records and delete staged verification records. */
+  rollbackDomain?(run: RelocationRun): Promise<void>;
+  /** Custom domains (--finish): delete stale verification TXT records while keeping live routing intact. */
+  finishDomain?(run: RelocationRun): Promise<void>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }
@@ -143,10 +167,18 @@ export async function advanceRelocation(start: RelocationRun, io: RelocationIO):
     } else {
       io.log(`${name} has no url to check; skipping the health check`);
     }
+    if (io.prepareDomain && !run.dns) {
+      const dns = await io.prepareDomain(run);
+      if (dns) await save({ ...run, dns });
+    }
     await save({ ...run, stage: "verified" });
   }
 
   if (run.stage === "verified") {
+    if (io.cutoverDomain && !run.dns?.currentRouting.length) {
+      const dns = await io.cutoverDomain(run);
+      if (dns) await save({ ...run, dns });
+    }
     // Point the component at the new resource once; a resumed switch only redeploys.
     const current = io.records()[name];
     if (current?.provider !== run.new!.provider || current.resourceId !== run.new!.resourceId) {
@@ -188,6 +220,9 @@ export async function finishRelocation(run: RelocationRun, io: RelocationIO): Pr
   } else {
     io.log(`${source?.meta.displayName ?? run.from} cannot delete ${run.layer}: remove ${run.old.resourceId} yourself`);
   }
+  if (io.finishDomain && run.dns) {
+    await io.finishDomain(run);
+  }
   await io.dropSecrets(run.component, "previous");
   await io.addHistory({ component: run.component, from: run.from, to: run.to, at: iso(io) });
   await io.saveRun(null);
@@ -202,6 +237,10 @@ export async function rollbackRelocation(start: RelocationRun, io: RelocationIO)
     await io.saveRun(run);
   };
   const name = run.component;
+  if (run.dns && io.rollbackDomain) {
+    await io.rollbackDomain(run);
+    await save({ ...run, dns: undefined });
+  }
   if (run.stage === "switched") {
     await io.saveSecrets(name, "next", await io.loadSecrets(name, "current"));
     await io.saveSecrets(name, "current", await io.loadSecrets(name, "previous"));

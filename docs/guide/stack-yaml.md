@@ -284,8 +284,14 @@ api:
     CORS_ORIGINS: ${web.domainUrl},http://localhost:5173
 ```
 
-- After deploying the component, `up` attaches the domain at its provider, prints the DNS records to add at your DNS
-  host, and checks every 15 seconds until the certificate is issued, for up to `--domain-wait` minutes (default 10).
+- After deploying the component, `up` attaches the domain at its provider. When `cloudflare` is registered and holds an
+  active zone for the hostname (with `Zone:Read` + `Zone:DNS:Edit`), FreeWeave automatically upserts the required
+  `CNAME`/`A`/`AAAA`/`TXT`/`MX` records (DNS-only, `proxied: false`, and strictly scoped to the declared hostname and
+  its verification names; pass `--no-dns` to print manually instead). During `freeweave relocate`, FreeWeave previews
+  the planned DNS changes, stages verification `TXT` records first without touching live traffic, swaps routing once
+  healthy, restores the previous record on `--rollback`, and cleans up verification `TXT` records on `--finish`.
+  Otherwise `up` prints the DNS records to add at your DNS host, and checks every 15 seconds until the certificate is
+  issued, for up to `--domain-wait` minutes (default 10).
   If it isn't ready by then, add the records and run `up` again later: it checks the domain again and redeploys
   nothing that hasn't changed.
 - The component gets a `domainUrl` output, `https://<domain>`. `url` stays the provider's own address (e.g.
