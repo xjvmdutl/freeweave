@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import {
   advanceRelocation,
   finishRelocation,
+  normalizeEnv,
   planRelocation,
   rollbackRelocation,
   startRun,
@@ -78,8 +79,8 @@ export function renderRelocation(p: RelocationPlan, names: (id: string) => strin
 }
 
 /** Keychain key for a secret slot: the live set keeps up's key; the others get a suffix. */
-const slotKey = (project: string, component: string, slot: SecretSlot) =>
-  slot === "current" ? secretKey(project, component) : `${secretKey(project, component)}.${slot}`;
+const slotKey = (project: string, component: string, slot: SecretSlot, env?: string) =>
+  slot === "current" ? secretKey(project, component, env) : `${secretKey(project, component, env)}.${slot}`;
 
 /**
  * `freeweave relocate`: plan a move (default, changes nothing), run it (--apply),
@@ -94,6 +95,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
     options: {
       to: { type: "string" },
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       offline: { type: "boolean" },
       apply: { type: "boolean" },
       resume: { type: "boolean" },
@@ -103,6 +105,13 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       "no-freeze": { type: "boolean" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   const [component] = positionals;
   const modes = [values.apply, values.resume, values.rollback, values.finish].filter(Boolean).length;
   if (!component || positionals.length > 1 || modes > 1 || ((!modes || values.apply) && !values.to)) {
@@ -111,10 +120,10 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
   }
 
   const file = resolve(deps.cwd, values.file!);
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -129,7 +138,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
       return 1;
     }
     const run: RelocationRun = values["no-freeze"] ? { ...saved, freeze: false } : saved;
-    const io = await makeIO(stack, file, state, run, deps);
+    const io = await makeIO(stack, file, state, run, deps, envName);
     if ("problem" in io) return fail(error, io.problem);
     if (values.finish) {
       if (!(await approve(deps, values.yes, `Delete ${component} on ${names(run.from)} (${run.old.resourceId}) for good? [y/N] `))) return cancelled(log);
@@ -188,7 +197,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
 
   const started = startRun(component, result.layer!, state.resources[component]!, to, result.redeploy, deps.now ?? new Date());
   const run: RelocationRun = values["no-freeze"] ? { ...started, freeze: false } : started;
-  const io = await makeIO(stack, file, state, run, deps);
+  const io = await makeIO(stack, file, state, run, deps, envName);
   if ("problem" in io) return fail(error, io.problem);
   if (run.layer === "database") {
     // The copy needs the client tools and the source's address before anything is created.
@@ -278,7 +287,14 @@ const fail = (error: (s: string) => void, message: string) => {
  * Tokens for every provider the run touches, a working keychain, and the state
  * callbacks that persist each step. Returns { problem } when something is missing.
  */
-async function makeIO(stack: Stack, file: string, state: State, run: RelocationRun, deps: RelocateDeps): Promise<RunIO | { problem: string }> {
+async function makeIO(
+  stack: Stack,
+  file: string,
+  state: State,
+  run: RelocationRun,
+  deps: RelocateDeps,
+  envName?: string,
+): Promise<RunIO | { problem: string }> {
   const env = deps.env ?? process.env;
   if (deps.store.ephemeral) {
     return { problem: "Refusing to relocate from FREEWEAVE_SECRETS: there is no keychain here for the new copy's secrets. Run it on your machine." };
@@ -300,7 +316,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
   // Internal backends and their callers must keep their mesh keys when they are redeployed elsewhere.
   let mesh;
   try {
-    mesh = await loadMesh(stack, state, deps.store, deps.log ?? console.log);
+    mesh = await loadMesh(stack, state, deps.store, deps.log ?? console.log, envName);
   } catch (e) {
     return { problem: `Refusing to relocate: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -309,14 +325,15 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
   let stage: string = run.stage;
   const pg = deps.pg ?? execTool;
   const secretUrl = async (c: string, slot: SecretSlot) => {
-    const raw = await deps.store.get(slotKey(stack.project, c, slot));
+    const raw = await deps.store.get(slotKey(stack.project, c, slot, envName));
     const url = raw ? (JSON.parse(raw) as Outputs).url : undefined;
     if (!url) throw new Error(`no ${slot === "next" ? "new" : "current"} connection string for ${c} in the keychain`);
     return url;
   };
-  const persist = () => saveState(deps.cwd, state);
+  const persist = () => saveState(deps.cwd, state, envName);
   return {
     stack,
+    envName,
     adapters: deps.adapters,
     credentialFor: (p) => {
       const c = creds.get(p);
@@ -327,7 +344,7 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
     readFile: (p) => readFile(resolve(baseDir, p)),
     listFiles: (dir) => listFilesUnder(baseDir, dir),
     bundle: (entry) => bundleWorker(baseDir, entry),
-    userEnv: (await resolveUserEnv(stack, baseDir, deps.env ?? process.env, deps.store)).values,
+    userEnv: (await resolveUserEnv(stack, baseDir, deps.env ?? process.env, deps.store, envName)).values,
     mesh,
     log: deps.log ?? console.log,
     records: () => state.resources,
@@ -346,15 +363,15 @@ async function makeIO(stack: Stack, file: string, state: State, run: RelocationR
       persist();
     },
     loadSecrets: async (c, slot) => {
-      const raw = await deps.store.get(slotKey(stack.project, c, slot));
+      const raw = await deps.store.get(slotKey(stack.project, c, slot, envName));
       return raw ? (JSON.parse(raw) as Outputs) : {};
     },
     saveSecrets: async (c, slot, secrets) => {
-      if (Object.keys(secrets).length) await deps.store.set(slotKey(stack.project, c, slot), JSON.stringify(secrets));
-      else await deps.store.delete(slotKey(stack.project, c, slot)).catch(() => false);
+      if (Object.keys(secrets).length) await deps.store.set(slotKey(stack.project, c, slot, envName), JSON.stringify(secrets));
+      else await deps.store.delete(slotKey(stack.project, c, slot, envName)).catch(() => false);
     },
     dropSecrets: async (c, slot) => {
-      await deps.store.delete(slotKey(stack.project, c, slot)).catch(() => false);
+      await deps.store.delete(slotKey(stack.project, c, slot, envName)).catch(() => false);
     },
     addHistory: async (h) => {
       state.history.push(h);

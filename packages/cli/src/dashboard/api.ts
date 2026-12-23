@@ -12,6 +12,7 @@ import {
   freeTierBehaviorOf,
   freeTierWarnings,
   LAYERS,
+  normalizeEnv,
   parseStack,
   plan,
   planDestroy,
@@ -75,6 +76,8 @@ export interface DashboardDeps {
   cwd: string;
   /** stack.yaml, relative to cwd or absolute. */
   file: string;
+  /** Optional named environment (`--env staging`, `--env prod`). */
+  envName?: string;
   /** The port the server listens on: the Host and Origin a request must carry. */
   port: number;
   env?: NodeJS.ProcessEnv;
@@ -336,10 +339,14 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
   // ---------- reading ----------
 
+  const envName = normalizeEnv(deps.envName);
+  const envArgs = envName ? ["--env", envName] : [];
+  const envFlagText = envName ? ` --env ${envName}` : "";
+
   function readStack(): { text: string; version: string; stack: Stack } {
     if (!existsSync(file)) throw new HttpError(404, `${shownFile} not found: run \`freeweave init\` first.`);
     const text = readFileSync(file, "utf8");
-    const stack = parseStack(text);
+    const stack = parseStack(text, { env: envName });
     deployOrder(stack);
     return { text, version: versionOf(text), stack };
   }
@@ -364,12 +371,12 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     const version = versionOf(text);
     let stack: Stack;
     try {
-      stack = parseStack(text);
+      stack = parseStack(text, { env: envName });
       deployOrder(stack);
     } catch (e) {
-      return { file: shownFile, version, error: `${e instanceof Error ? e.message : String(e)}\nFix ${shownFile} by hand, then reload.`, deploying: run.running };
+      return { file: shownFile, version, environment: envName ?? null, error: `${e instanceof Error ? e.message : String(e)}\nFix ${shownFile} by hand, then reload.`, deploying: run.running };
     }
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const { result, preview } = planFor(stack, state);
     const topology = buildTopology({
       stack,
@@ -455,6 +462,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       file: shownFile,
       version,
       project: stack.project,
+      environment: envName ?? null,
       demo: deps.demo === true,
       usage: stack.usage,
       regionHint: stack.regionHint ?? null,
@@ -540,7 +548,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
   function planView() {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const { result, preview } = planFor(stack, state);
     const name = (id: string) => metas.find((m) => m.id === id)?.displayName ?? id;
     return {
@@ -567,7 +575,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   }
 
   async function usageView(refresh: boolean) {
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     let warnAt = 0.8;
     try {
       warnAt = readStack().stack.policy.warnAt;
@@ -682,7 +690,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
   async function computeChecks() {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const { result } = planFor(stack, state);
     const placed = [...new Set(result.placements.map((p) => p.provider))];
     const registered = placed.filter((p) => p in state.accounts);
@@ -720,9 +728,9 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     for (const p of permissions.filter((x) => x.blocks)) todo.push({ text: `Grant the ${p.provider} credential the permissions it is missing (Checks → Permissions)`, command: p.fix[0] });
 
     const freeTier = freeTierWarnings(stack, result.placements, metas);
-    const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store).catch(() => null);
+    const userEnv = await resolveUserEnv(stack, baseDir, env, deps.store, envName).catch(() => null);
     for (const [name, source] of userEnv?.sources ?? []) {
-      if (!source) todo.push({ text: `Set \${env.${name}}: stack.yaml uses it and it has no value yet (Secrets tab)`, command: `freeweave secrets set ${name}` });
+      if (!source) todo.push({ text: `Set \${env.${name}}: stack.yaml uses it and it has no value yet (Secrets tab)`, command: `freeweave secrets set ${name}${envFlagText}` });
     }
     return {
       takenAt: now().toISOString(),
@@ -742,7 +750,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
    */
   async function healthView(refresh: boolean) {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const fresh = existence && now().getTime() - existence.at.getTime() < (deps.usageTtlMs ?? USAGE_TTL_MS);
     if (refresh || !fresh) {
       existenceInFlight ??= checkResources(state, deps.adapters, deps.store, env, (c) => c in stack.components)
@@ -813,7 +821,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
    */
   async function probeHealth(body: Record<string, unknown>): Promise<DashboardResponse> {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const wanted = body.component === undefined ? Object.keys(stack.components) : [str(body.component, "component", 40)];
     for (const c of wanted) {
       if (!(c in stack.components)) throw new HttpError(400, `No component "${c}" in stack.yaml.`);
@@ -854,7 +862,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   function relocateView(comp: string | null, to: string | null) {
     if (!comp) throw new HttpError(400, "Query parameter `component` is required.");
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const spec = hasComponent(stack, comp) ? stack.components[comp] : undefined;
     if (!spec) throw new HttpError(404, `No component "${comp}" in stack.yaml.`);
     const record = state.resources[comp];
@@ -910,7 +918,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     writeFileSync(file, next.text);
     checks = null;
     const removed = body.changes.filter((op) => op?.op === "remove").map((op) => String(op.component));
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const stillDeployed = removed.filter((c) => state.resources[c]);
     const note = stillDeployed.length
       ? `Removed from ${shownFile} only. ${stillDeployed.join(", ")} still ${stillDeployed.length === 1 ? "runs" : "run"} on ${stillDeployed.map((c) => state.resources[c]!.provider).join(", ")}: \`freeweave down ${stillDeployed.join(" ")}\` deletes ${stillDeployed.length === 1 ? "it" : "them"} (data needs the project name typed).`
@@ -931,7 +939,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (body.component !== undefined || body.key !== undefined) {
       next = editStackYaml(text, toChanges(stack, { op: "env", component: body.component, key: body.key, value: `\${${ENV_SOURCE}.${name}}` })).text;
     }
-    await storeUserSecret(deps.store, deps.cwd, stack.project, name, value);
+    await storeUserSecret(deps.store, deps.cwd, stack.project, name, value, envName);
     if (next !== null) writeFileSync(file, next);
     checks = null;
     return json(200, { ...view(), saved: name });
@@ -1052,9 +1060,9 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     const target = body.component === undefined ? null : str(body.component, "component", 40);
     if (target && !hasComponent(stack, target)) throw new HttpError(400, `No component "${target}" in stack.yaml.`);
     const force = body.force === true;
-    const argv = ["--yes", ...(force ? ["--force"] : []), ...(target ? ["--only", target] : []), "-f", file];
+    const argv = ["--yes", ...(force ? ["--force"] : []), ...(target ? ["--only", target] : []), "-f", file, ...envArgs];
     const label = target ? (force ? `redeploy ${target}` : `deploy ${target}`) : "deploy";
-    const cmdLine = `$ freeweave up -f ${shownFile}${target ? ` --only ${target}` : ""}${force ? " --force" : ""} --yes   (from the dashboard)`;
+    const cmdLine = `$ freeweave up -f ${shownFile}${envFlagText}${target ? ` --only ${target}` : ""}${force ? " --force" : ""} --yes   (from the dashboard)`;
     const up = deps.up ?? upCommand;
     return startTask(label, cmdLine, target, (log, error) =>
       up(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
@@ -1063,7 +1071,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
   async function startRelocate(body: Record<string, unknown>): Promise<DashboardResponse> {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const comp = str(body.component, "component", 40);
     if (!hasComponent(stack, comp)) throw new HttpError(400, `No component "${comp}" in stack.yaml.`);
     const action = str(body.action, "action", 20);
@@ -1090,8 +1098,8 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       } else if (body.confirm !== "relocate") {
         throw new HttpError(400, 'Confirm in the page first (send {"confirm":"relocate"}).');
       }
-      const argv = [comp, "--to", to, "--apply", "--yes", ...(noFreeze ? ["--no-freeze"] : []), "-f", file];
-      const cmdLine = `$ freeweave relocate ${comp} --to ${to} --apply --yes${noFreeze ? " --no-freeze" : ""} -f ${shownFile}   (from the dashboard)`;
+      const argv = [comp, "--to", to, "--apply", "--yes", ...(noFreeze ? ["--no-freeze"] : []), "-f", file, ...envArgs];
+      const cmdLine = `$ freeweave relocate ${comp} --to ${to} --apply --yes${noFreeze ? " --no-freeze" : ""} -f ${shownFile}${envFlagText}   (from the dashboard)`;
       return startTask(`relocate ${comp} → ${to}`, cmdLine, comp, (log, error) =>
         reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
       );
@@ -1101,23 +1109,23 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (!saved) throw new HttpError(400, `No relocation of "${comp}" is under way.`);
     if (action === "resume") {
       if (body.confirm !== "resume") throw new HttpError(400, 'Confirm first (send {"confirm":"resume"}).');
-      const argv = [comp, "--resume", ...(noFreeze ? ["--no-freeze"] : []), "-f", file];
-      return startTask(`resume relocate ${comp}`, `$ freeweave relocate ${comp} --resume -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+      const argv = [comp, "--resume", ...(noFreeze ? ["--no-freeze"] : []), "-f", file, ...envArgs];
+      return startTask(`resume relocate ${comp}`, `$ freeweave relocate ${comp} --resume -f ${shownFile}${envFlagText}   (from the dashboard)`, comp, (log, error) =>
         reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
       );
     }
     if (action === "finish") {
       const need = STATEFUL.has(saved.layer) ? comp : "finish";
       if (body.confirm !== need) throw new HttpError(400, STATEFUL.has(saved.layer) ? `Type "${comp}" to delete the original on ${saved.from}.` : 'Confirm first (send {"confirm":"finish"}).');
-      const argv = [comp, "--finish", "--yes", "-f", file];
-      return startTask(`finish relocate ${comp}`, `$ freeweave relocate ${comp} --finish --yes -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+      const argv = [comp, "--finish", "--yes", "-f", file, ...envArgs];
+      return startTask(`finish relocate ${comp}`, `$ freeweave relocate ${comp} --finish --yes -f ${shownFile}${envFlagText}   (from the dashboard)`, comp, (log, error) =>
         reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
       );
     }
     if (action === "rollback") {
       if (body.confirm !== "rollback") throw new HttpError(400, 'Confirm first (send {"confirm":"rollback"}).');
-      const argv = [comp, "--rollback", "--yes", "-f", file];
-      return startTask(`rollback relocate ${comp}`, `$ freeweave relocate ${comp} --rollback --yes -f ${shownFile}   (from the dashboard)`, comp, (log, error) =>
+      const argv = [comp, "--rollback", "--yes", "-f", file, ...envArgs];
+      return startTask(`rollback relocate ${comp}`, `$ freeweave relocate ${comp} --rollback --yes -f ${shownFile}${envFlagText}   (from the dashboard)`, comp, (log, error) =>
         reloc(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),
       );
     }
@@ -1126,20 +1134,21 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
 
   async function startDestroy(body: Record<string, unknown>): Promise<DashboardResponse> {
     const { stack } = readStack();
-    const state = loadState(deps.cwd);
+    const state = loadState(deps.cwd, envName);
     const comp = str(body.component, "component", 40);
     const { targets } = planDestroy(stack, state.resources, { only: [comp] });
     const target = targets[0];
     if (!target) throw new HttpError(400, `"${comp}" is not deployed.`);
     if (target.stateful) {
-      if (body.confirm !== stack.project) {
-        throw new HttpError(400, `Deleting data requires the project name typed ("${stack.project}").`);
+      const confirmTarget = envName ? `${stack.project}/${envName}` : stack.project;
+      if (body.confirm !== confirmTarget) {
+        throw new HttpError(400, `Deleting data requires "${confirmTarget}" typed.`);
       }
     } else if (body.confirm !== "delete") {
       throw new HttpError(400, 'Confirm in the page first (send {"confirm":"delete"}).');
     }
-    const argv = [comp, "--yes", ...(target.stateful ? ["--delete-data"] : []), "-f", file];
-    const cmdLine = `$ freeweave down ${comp} --yes${target.stateful ? " --delete-data" : ""} -f ${shownFile}   (from the dashboard)`;
+    const argv = [comp, "--yes", ...(target.stateful ? ["--delete-data"] : []), "-f", file, ...envArgs];
+    const cmdLine = `$ freeweave down ${comp} --yes${target.stateful ? " --delete-data" : ""} -f ${shownFile}${envFlagText}   (from the dashboard)`;
     const down = deps.down ?? downCommand;
     return startTask(`delete ${comp}`, cmdLine, comp, (log, error) =>
       down(argv, { adapters: deps.adapters, store: deps.store, cwd: deps.cwd, env, log, error }),

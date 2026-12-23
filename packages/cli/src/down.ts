@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { planDestroy, type ProviderAdapter } from "@freeweave/core";
+import { normalizeEnv, planDestroy, type ProviderAdapter } from "@freeweave/core";
 import { checkResources } from "./existence.js";
 import { loadStackOrError } from "./files.js";
 import { table } from "./format.js";
@@ -18,7 +18,7 @@ export interface DownDeps {
   error?: (s: string) => void;
 }
 
-const USAGE = `Usage: freeweave down [component ...] [-f stack.yaml] [--keep-data] [--include-adopted] [--yes [--delete-data]]`;
+const USAGE = `Usage: freeweave down [component ...] [-f stack.yaml] [--env <name>] [--keep-data] [--include-adopted] [--yes [--delete-data]]`;
 
 /**
  * Delete what `up` created. Dependents go before what they depend on.
@@ -33,6 +33,7 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     allowPositionals: true,
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       yes: { type: "boolean", short: "y" },
       "delete-data": { type: "boolean" },
       "keep-data": { type: "boolean" },
@@ -40,10 +41,18 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     },
   });
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -106,8 +115,12 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     error("Not interactive: re-run with --yes (and --delete-data to delete databases, buckets, queues, observability stacks or email providers).");
     return 1;
   } else if (deletesData) {
-    const answer = await deps.ask(`\nThis permanently deletes data. Type the project name (${stack.project}) to confirm: `);
-    if (answer.trim() !== stack.project) {
+    const confirmTarget = envName ? `${stack.project}/${envName}` : stack.project;
+    const promptText = envName
+      ? `\nThis permanently deletes data in ${envName}. Type "${confirmTarget}" to confirm: `
+      : `\nThis permanently deletes data. Type the project name (${stack.project}) to confirm: `;
+    const answer = await deps.ask(promptText);
+    if (answer.trim() !== confirmTarget) {
       log("Cancelled.");
       return 1;
     }
@@ -135,8 +148,8 @@ export async function downCommand(args: string[], deps: DownDeps): Promise<numbe
     }
     delete state.resources[t.component];
     if (Object.keys(state.resources).length === 0) state.project = null;
-    saveState(deps.cwd, state);
-    await deps.store.delete(secretKey(stack.project, t.component)).catch(() => false);
+    saveState(deps.cwd, state, envName);
+    await deps.store.delete(secretKey(stack.project, t.component, envName)).catch(() => false);
     log(alreadyGone ? `✓ ${t.component} was already gone from ${adapter.meta.displayName}; removed from state` : `✓ ${t.component} deleted`);
   }
   return 0;

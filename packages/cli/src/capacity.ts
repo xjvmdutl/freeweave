@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { analyzeCapacity, plan, type Bottleneck, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
+import { analyzeCapacity, normalizeEnv, plan, type Bottleneck, type ProviderAdapter, type QuotaSnapshot } from "@freeweave/core";
 import { loadStackOrError } from "./files.js";
 import { table } from "./format.js";
 import type { SecretStore } from "./secrets.js";
@@ -41,14 +41,22 @@ export async function capacityCommand(args: string[], deps: CapacityDeps): Promi
     args,
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       live: { type: "boolean" },
       providers: { type: "string" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
   const metas = deps.adapters.map((a) => a.meta);
   const extra = values.providers ? values.providers.split(",").filter(Boolean) : [];
   const registered = new Set([...Object.keys(state.accounts), ...extra]);

@@ -1,11 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RelocationRecord, RelocationRun, ResourceRecord } from "@freeweave/core";
+import { normalizeEnv, type RelocationRecord, type RelocationRun, type ResourceRecord } from "@freeweave/core";
 import type { ProbeRecord } from "./meshprobe.js";
 
 /**
- * Local state in .freeweave/state.json. Never holds secrets: API tokens and secret
- * deploy outputs (passwords, connection strings) live in the OS keychain.
+ * Local state in .freeweave/state.json (or .freeweave/state.<env>.json for named environments).
+ * Never holds secrets: API tokens and secret deploy outputs live in the OS keychain.
+ *
+ * Compliance: `accounts`, `tosAcceptedAt`, and `spendGuards` always live in .freeweave/state.json
+ * and are shared across every environment so one provider can never hold two accounts.
  */
 export interface State {
   tosAcceptedAt: string | null;
@@ -15,7 +18,7 @@ export interface State {
    * the first project's resources too.
    */
   project?: string | null;
-  /** provider → account id (one account per provider). */
+  /** provider → account id (one account per provider, shared across all environments). */
   accounts: Record<string, string>;
   /** component → what `up` deployed (public outputs only). */
   resources: Record<string, ResourceRecord>;
@@ -38,27 +41,82 @@ export interface State {
 const empty = (): State => ({ tosAcceptedAt: null, accounts: {}, resources: {}, history: [], relocations: {} });
 
 export const stateDir = (cwd: string) => join(cwd, ".freeweave");
-const statePath = (cwd: string) => join(stateDir(cwd), "state.json");
 
-export function loadState(cwd: string): State {
-  const p = statePath(cwd);
-  if (!existsSync(p)) return empty();
-  return { ...empty(), ...(JSON.parse(readFileSync(p, "utf8")) as Partial<State>) };
+/** File name inside `.freeweave/`: `state.json` for default, `state.<env>.json` for named environments. */
+export function stateFileName(env?: string): string {
+  const clean = normalizeEnv(env);
+  return clean ? `state.${clean}.json` : "state.json";
 }
 
-export function saveState(cwd: string, state: State): void {
+export function statePath(cwd: string, env?: string): string {
+  return join(stateDir(cwd), stateFileName(env));
+}
+
+function readRawState(path: string): Partial<State> {
+  if (!existsSync(path)) return {};
+  return JSON.parse(readFileSync(path, "utf8")) as Partial<State>;
+}
+
+export function loadState(cwd: string, env?: string): State {
+  const base: State = { ...empty(), ...readRawState(statePath(cwd)) };
+  const clean = normalizeEnv(env);
+  if (!clean) return base;
+  const envRaw = readRawState(statePath(cwd, clean));
+  return {
+    ...empty(),
+    ...envRaw,
+    // Shared across all environments (one account per provider).
+    tosAcceptedAt: base.tosAcceptedAt,
+    accounts: base.accounts,
+    ...(base.spendGuards ? { spendGuards: base.spendGuards } : {}),
+  };
+}
+
+export function saveState(cwd: string, state: State, env?: string): void {
   mkdirSync(stateDir(cwd), { recursive: true });
-  writeFileSync(statePath(cwd), JSON.stringify(state, null, 2) + "\n");
+  const clean = normalizeEnv(env);
+  if (!clean) {
+    writeFileSync(statePath(cwd), JSON.stringify(state, null, 2) + "\n");
+    return;
+  }
+  const envState: Partial<State> = {
+    project: state.project ?? null,
+    resources: state.resources,
+    history: state.history,
+    relocations: state.relocations,
+    ...(state.meshEpochs ? { meshEpochs: state.meshEpochs } : {}),
+    ...(state.meshProbe ? { meshProbe: state.meshProbe } : {}),
+    ...(state.secrets ? { secrets: state.secrets } : {}),
+  };
+  writeFileSync(statePath(cwd, clean), JSON.stringify(envState, null, 2) + "\n");
+
+  // Keep shared directory-level fields synced in state.json without touching default's resources.
+  const base: State = { ...empty(), ...readRawState(statePath(cwd)) };
+  const sharedChanged =
+    base.tosAcceptedAt !== state.tosAcceptedAt ||
+    JSON.stringify(base.accounts) !== JSON.stringify(state.accounts) ||
+    JSON.stringify(base.spendGuards ?? null) !== JSON.stringify(state.spendGuards ?? null);
+  if (sharedChanged) {
+    const updatedBase: State = {
+      ...base,
+      tosAcceptedAt: state.tosAcceptedAt ?? base.tosAcceptedAt,
+      accounts: state.accounts,
+      ...(state.spendGuards ? { spendGuards: state.spendGuards } : {}),
+    };
+    if (!state.spendGuards) delete updatedBase.spendGuards;
+    writeFileSync(statePath(cwd), JSON.stringify(updatedBase, null, 2) + "\n");
+  }
 }
 
 /**
  * Why `project` can't use this directory's state, or null if it can: another project's resources are
  * recorded here. A state with no resources is free, whatever project it last held.
  */
-export function projectMismatch(state: State, project: string): string | null {
+export function projectMismatch(state: State, project: string, env?: string): string | null {
   const other = state.project;
   if (!other || other === project || Object.keys(state.resources).length === 0) return null;
-  return `This directory's state (.freeweave/state.json) belongs to project ${other}, not ${project}: run ${project} from its own directory, or \`freeweave down\` ${other} first.`;
+  const file = stateFileName(env);
+  return `This directory's state (.freeweave/${file}) belongs to project ${other}, not ${project}: run ${project} from its own directory, or \`freeweave down\` ${other} first.`;
 }
 
 /** component → provider it is deployed on, for the planner. */

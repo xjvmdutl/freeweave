@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ENV_SOURCE, referencedOutputs, type Stack } from "@freeweave/core";
+import { ENV_SOURCE, normalizeEnv, referencedOutputs, type Stack } from "@freeweave/core";
 import { readStackFile, StackNotFoundError } from "./files.js";
 import { table } from "./format.js";
 import { promptHidden, readStdin } from "./prompt.js";
@@ -33,11 +33,11 @@ export interface SecretsDeps {
 }
 
 const USAGE = `Usage:
-  freeweave secrets set <NAME> [--stdin] [-f stack.yaml]
-  freeweave secrets list [-f stack.yaml]
-  freeweave secrets rm <NAME> [-f stack.yaml]
-  freeweave secrets export [-o file] [--no-tokens] [-f stack.yaml]
-  freeweave secrets import [file] [-f stack.yaml]`;
+  freeweave secrets set <NAME> [--stdin] [-f stack.yaml] [--env <name>]
+  freeweave secrets list [-f stack.yaml] [--env <name>]
+  freeweave secrets rm <NAME> [-f stack.yaml] [--env <name>]
+  freeweave secrets export [-o file] [--no-tokens] [-f stack.yaml] [--env <name>]
+  freeweave secrets import [file] [-f stack.yaml] [--env <name>]`;
 
 export const PASSPHRASE_ENV = "FREEWEAVE_SECRETS_PASSPHRASE";
 
@@ -68,13 +68,21 @@ function outputUsers(stack: Stack): Map<string, string[]> {
  * Keep a value for `${env.NAME}` in the keychain and its name in state.json (the keychain can't list its
  * entries). The one path every way of setting a secret goes through: `secrets set` and the dashboard.
  */
-export async function storeUserSecret(store: SecretStore, cwd: string, project: string, name: string, value: string): Promise<void> {
+export async function storeUserSecret(
+  store: SecretStore,
+  cwd: string,
+  project: string,
+  name: string,
+  value: string,
+  env?: string,
+): Promise<void> {
   if (!SECRET_NAME.test(name)) throw new Error(`"${name}" isn't a valid name: letters, digits and _, not starting with a digit`);
   if (!value) throw new Error("Empty value: nothing saved.");
-  await store.set(userSecretKey(project, name), value);
-  const state = loadState(cwd);
+  const cleanEnv = normalizeEnv(env);
+  await store.set(userSecretKey(project, name, cleanEnv), value);
+  const state = loadState(cwd, cleanEnv);
   state.secrets = [...new Set([...(state.secrets ?? []), name])].sort();
-  saveState(cwd, state);
+  saveState(cwd, state, cleanEnv);
 }
 
 /**
@@ -91,13 +99,21 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
     allowPositionals: true,
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
       stdin: { type: "boolean" },
       output: { type: "string", short: "o" },
       "no-tokens": { type: "boolean" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   const [sub, name, extra] = positionals;
-  if (sub === "export" || sub === "import") return bundleCommand(sub, name, values, deps);
+  if (sub === "export" || sub === "import") return bundleCommand(sub, name, { ...values, env: envName }, deps);
   if (!sub || !["set", "list", "rm"].includes(sub) || (sub !== "list" && !name)) {
     error(USAGE);
     return 1;
@@ -113,25 +129,26 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
   const file = resolve(deps.cwd, values.file!);
   let stack: Stack;
   try {
-    stack = readStackFile(deps.cwd, values.file!);
+    stack = readStackFile(deps.cwd, values.file!, envName);
   } catch (e) {
     error(e instanceof StackNotFoundError ? e.message : `Can't read ${values.file}: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
+  const sharedNames = envName ? new Set(loadState(deps.cwd).secrets ?? []) : new Set<string>();
   const names = new Set(state.secrets ?? []);
   const refs = envReferences(stack);
 
   if (sub === "list") {
-    const { sources } = await resolveUserEnv(stack, dirname(file), env, deps.store);
-    const all = [...new Set([...refs.keys(), ...names])].sort();
+    const { sources } = await resolveUserEnv(stack, dirname(file), env, deps.store, envName);
+    const all = [...new Set([...refs.keys(), ...names, ...sharedNames])].sort();
     const rows = all.map((n) => {
-      const source = sources.get(n) ?? (names.has(n) ? "keychain" : null);
+      const source = sources.get(n) ?? (names.has(n) ? "keychain" : sharedNames.has(n) ? "keychain (shared)" : null);
       return [n, source ?? "missing", refs.get(n)?.join(", ") ?? "(not used by stack.yaml)", regenerationEffect(n)];
     });
     // Deploy outputs and the master key: listed when this machine holds them, so `export` has no surprises.
     const users = outputUsers(stack);
-    for (const info of projectEntries(stack.project, state, { tokens: false })) {
+    for (const info of projectEntries(stack.project, state, { tokens: false, env: envName })) {
       if (info.kind === "user") continue;
       if ((await deps.store.get(info.key).catch(() => null)) === null) continue;
       rows.push(
@@ -145,20 +162,20 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
       return 0;
     }
     log(table(["name", "value from", "used by", "if regenerated"], rows));
-    if (rows.some((r) => r[1] === "missing")) log("\nSet a missing one with `freeweave secrets set <NAME>`.");
+    if (rows.some((r) => r[1] === "missing")) log(`\nSet a missing one with \`freeweave secrets set <NAME>${envName ? ` --env ${envName}` : ""}\`.`);
     if (rows.some((r) => r[3] === "signs users out" || r[3] === "data encrypted with it can't be read")) {
       log("\n\"if regenerated\" is a guess from the name. Move these with `freeweave secrets export` rather than making new ones.");
     }
     return 0;
   }
 
-  const key = userSecretKey(stack.project, name!);
+  const key = userSecretKey(stack.project, name!, envName);
   if (sub === "rm") {
     const deleted = await deps.store.delete(key);
     names.delete(name!);
     state.secrets = [...names].sort();
-    saveState(deps.cwd, state);
-    log(deleted ? `Removed ${name} from the keychain.` : `${name} wasn't in the keychain.`);
+    saveState(deps.cwd, state, envName);
+    log(deleted ? `Removed ${name} from the keychain${envName ? ` (${envName})` : ""}.` : `${name} wasn't in the keychain${envName ? ` (${envName})` : ""}.`);
     if (refs.has(name!)) log(`stack.yaml still reads \${env.${name}} (${refs.get(name!)!.join(", ")}): the next \`up\` needs it from the shell or .env.`);
     return 0;
   }
@@ -170,9 +187,9 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
     error("Empty value: nothing saved.");
     return 1;
   }
-  await storeUserSecret(deps.store, deps.cwd, stack.project, name!, value);
+  await storeUserSecret(deps.store, deps.cwd, stack.project, name!, value, envName);
   const users = refs.get(name!);
-  log(`Saved ${name} in the keychain (${stack.project}).`);
+  log(`Saved ${name} in the keychain (${stack.project}${envName ? `/${envName}` : ""}).`);
   log(
     users
       ? `Used by ${users.join(", ")}: the next \`freeweave up\` redeploys ${users.length === 1 ? "it" : "them"} with the new value.`
@@ -182,21 +199,22 @@ export async function secretsCommand(args: string[], deps: SecretsDeps): Promise
   return 0;
 }
 
-type BundleOptions = { file?: string; output?: string; "no-tokens"?: boolean };
+type BundleOptions = { file?: string; env?: string; output?: string; "no-tokens"?: boolean };
 
 /** `secrets export` and `secrets import`. Messages go to stderr: stdout may carry the bundle. */
 async function bundleCommand(sub: "export" | "import", path: string | undefined, values: BundleOptions, deps: SecretsDeps): Promise<number> {
   const error = deps.error ?? console.error;
   const env = deps.env ?? process.env;
+  const envName = normalizeEnv(values.env);
   const stackArg = values.file ?? "stack.yaml";
   let stack: Stack;
   try {
-    stack = readStackFile(deps.cwd, stackArg);
+    stack = readStackFile(deps.cwd, stackArg, envName);
   } catch (e) {
     error(e instanceof StackNotFoundError ? e.message : `Can't read ${stackArg}: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
-  const state = loadState(deps.cwd);
+  const state = loadState(deps.cwd, envName);
   const interactive = deps.interactive ?? !!process.stdin.isTTY;
   const ask = deps.readPassphrase ?? defaultPassphrase;
 
@@ -220,14 +238,19 @@ async function bundleCommand(sub: "export" | "import", path: string | undefined,
         error(`No passphrase: set ${PASSPHRASE_ENV}, or run in a terminal to be asked.`);
         return 1;
       }
-      const { bundle, included } = await collectBundle(stack.project, state, deps.store, { tokens: !values["no-tokens"] });
+      const sharedSecrets = envName ? loadState(deps.cwd).secrets : undefined;
+      const { bundle, included } = await collectBundle(stack.project, state, deps.store, {
+        tokens: !values["no-tokens"],
+        env: envName,
+        sharedSecrets,
+      });
       const sealed = await sealBundle(bundle, passphrase, deps.cost);
       if (values.output) writeFileSync(resolve(deps.cwd, values.output), sealed + "\n", { mode: 0o600, flag: "wx" });
       else (deps.writeStdout ?? ((s: string) => process.stdout.write(s)))(sealed + "\n");
       const count = (kind: string) => included.filter((i) => i.kind === kind).length;
       error(
-        `Exported ${stack.project}: ${count("provider token")} provider token(s), ${count("user")} secret(s), ` +
-          `${count("output")} deploy output(s)${count("master") ? ", the master key" : ""} and state.json, encrypted with the passphrase.`,
+        `Exported ${stack.project}${envName ? ` (${envName})` : ""}: ${count("provider token")} provider token(s), ${count("user")} secret(s), ` +
+          `${count("output")} deploy output(s)${count("master") ? ", the master key" : ""} and ${envName ? `state.${envName}.json` : "state.json"}, encrypted with the passphrase.`,
       );
       const missing = (state.secrets ?? []).filter((n) => !included.some((i) => i.kind === "user" && i.name === n));
       if (missing.length) error(`Not in the keychain, so not exported: ${missing.join(", ")}.`);
@@ -253,7 +276,14 @@ async function bundleCommand(sub: "export" | "import", path: string | undefined,
       error(`The bundle is for project ${bundle.project}, and stack.yaml is ${stack.project}. Nothing imported.`);
       return 1;
     }
-    return await importBundle(bundle, stack, state, deps);
+    const bundleEnv = normalizeEnv(bundle.env);
+    if (envName && bundleEnv !== envName) {
+      error(`The bundle is for environment "${bundleEnv ?? "default"}", not "${envName}". Nothing imported.`);
+      return 1;
+    }
+    const targetEnv = envName ?? bundleEnv;
+    const targetState = targetEnv === envName ? state : loadState(deps.cwd, targetEnv);
+    return await importBundle(bundle, stack, targetState, deps, targetEnv);
   } catch (e) {
     if (e instanceof BundleError) {
       error(e.message);
@@ -272,6 +302,7 @@ async function importBundle(
   stack: Stack,
   local: State,
   deps: SecretsDeps,
+  envName?: string,
 ): Promise<number> {
   const error = deps.error ?? console.error;
   if (deps.store.ephemeral) {
@@ -299,14 +330,16 @@ async function importBundle(
     await deps.store.set(key, value);
     written++;
   }
+  const envPrefix = envName ? `secret:${stack.project}/${envName}/` : `secret:${stack.project}/`;
   const userNames = Object.keys(bundle.entries)
-    .filter((k) => k.startsWith(`secret:${stack.project}/`))
-    .map((k) => k.slice(`secret:${stack.project}/`.length));
+    .filter((k) => k.startsWith(envPrefix) && !k.slice(envPrefix.length).includes("/"))
+    .map((k) => k.slice(envPrefix.length));
   state.secrets = [...new Set([...(state.secrets ?? []), ...userNames])].sort();
   if (fresh && !state.tosAcceptedAt) state.tosAcceptedAt = bundle.state.tosAcceptedAt ?? null;
-  saveState(deps.cwd, state);
-  error(`Imported ${written} value(s) for ${stack.project} into the keychain (exported ${bundle.createdAt}).`);
-  error(fresh ? "This directory had no state, so it now has the exporting machine's state.json." : "Kept this directory's own state.json; only the secret names were added.");
+  saveState(deps.cwd, state, envName);
+  const stateLabel = envName ? `state.${envName}.json` : "state.json";
+  error(`Imported ${written} value(s) for ${stack.project}${envName ? ` (${envName})` : ""} into the keychain (exported ${bundle.createdAt}).`);
+  error(fresh ? `This directory had no state, so it now has the exporting machine's ${stateLabel}.` : `Kept this directory's own ${stateLabel}; only the secret names were added.`);
   for (const s of skipped) error(`Skipped the token for ${s}: one account per provider.`);
   return skipped.length ? 1 : 0;
 }

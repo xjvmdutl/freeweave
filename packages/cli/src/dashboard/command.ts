@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { ProviderAdapter } from "@freeweave/core";
+import { normalizeEnv, type ProviderAdapter } from "@freeweave/core";
 import type { SecretStore } from "../secrets.js";
 import { createDashboard, MAX_BODY, type Dashboard, type DashboardRequest, type DashboardResponse, type DeployEvent } from "./api.js";
 
@@ -95,8 +95,19 @@ export async function dashboardCommand(args: string[], deps: DashboardCommandDep
   const error = deps.error ?? console.error;
   const { values } = parseArgs({
     args,
-    options: { file: { type: "string", short: "f", default: "stack.yaml" }, port: { type: "string", short: "p", default: String(DEFAULT_PORT) } },
+    options: {
+      file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
+      port: { type: "string", short: "p", default: String(DEFAULT_PORT) },
+    },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
   const port = Number(values.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     error(`--port must be a port number (got "${values.port}")`);
@@ -110,7 +121,7 @@ export async function dashboardCommand(args: string[], deps: DashboardCommandDep
     error(`${values.file} not found. Run \`freeweave init\` first, or point at one with -f.`);
     return 1;
   }
-  const dashboard = createDashboard({ adapters: deps.adapters, store: deps.store, cwd: deps.cwd, file: values.file!, port, env: deps.env });
+  const dashboard = createDashboard({ adapters: deps.adapters, store: deps.store, cwd: deps.cwd, file: values.file!, envName, port, env: deps.env });
   const server = dashboardServer(dashboard);
   try {
     await listen(server, dashboard, port);
@@ -119,7 +130,7 @@ export async function dashboardCommand(args: string[], deps: DashboardCommandDep
     error(code === "EADDRINUSE" ? `Port ${port} is in use: pick another with --port.` : `Can't listen on ${HOST}:${port}: ${(e as Error).message}`);
     return 1;
   }
-  log(`FreeWeave dashboard for ${values.file} — open this address in a browser on this machine:\n`);
+  log(`FreeWeave dashboard for ${values.file}${envName ? ` [${envName}]` : ""} — open this address in a browser on this machine:\n`);
   log(`  http://${HOST}:${dashboard.port}/?token=${dashboard.token}\n`);
   log("Only this machine can reach it, and only with that token (new every run). Anyone with the address can edit");
   log("stack.yaml and deploy with your keys, so don't share it. Ctrl+C stops the dashboard.");

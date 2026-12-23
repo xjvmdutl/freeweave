@@ -3,6 +3,27 @@ import { z } from "zod";
 
 const envSchema = z.record(z.string(), z.string()).default({});
 
+/** Environment name for `--env <name>` and `environments:` in stack.yaml. */
+export const ENV_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+/** Normalize `--env`: undefined / "" / "default" → undefined (default state.json); otherwise validate [a-z0-9-]. */
+export function normalizeEnv(env?: string): string | undefined {
+  if (env === undefined) return undefined;
+  const clean = env.trim().toLowerCase();
+  if (!clean || clean === "default") return undefined;
+  if (!ENV_NAME.test(clean)) {
+    throw new Error(`Invalid environment name "${env}": use lower-case letters, digits and - (1–24 chars, e.g. dev, staging, prod)`);
+  }
+  return clean;
+}
+
+const environmentOverrideSchema = z.object({
+  usage: z.enum(["personal", "commercial"]).optional(),
+  regionHint: z.string().optional(),
+  mesh: z.object({ mode: z.enum(["report", "enforce"]).optional() }).optional(),
+  components: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+});
+
 /**
  * A custom domain you own, e.g. api.example.com: a hostname only (no https://, port, path or wildcard).
  * `up` attaches it and prints the DNS records to add; the component gets a `domainUrl` output.
@@ -243,6 +264,39 @@ export const stackSchema = z.object({
         .prefault({}),
     })
     .prefault({}),
+  /** Per-environment overrides selected with `--env <name>` (e.g. staging, prod). */
+  environments: z
+    .record(
+      z
+        .string()
+        .regex(ENV_NAME, "an environment name such as dev, staging or prod (lower-case letters, digits and -)")
+        .refine((e) => e !== "default", '"default" is the base stack, not an override'),
+      environmentOverrideSchema,
+    )
+    .optional(),
+}).superRefine((stack, ctx) => {
+  for (const [envName, override] of Object.entries(stack.environments ?? {})) {
+    if (envName in Object.prototype) {
+      ctx.addIssue({ code: "custom", path: ["environments", envName], message: `"${envName}" is a reserved name` });
+      continue;
+    }
+    for (const [compName, patch] of Object.entries(override.components ?? {})) {
+      const base = stack.components[compName];
+      if (!base) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["environments", envName, "components", compName],
+          message: `unknown component "${compName}"`,
+        });
+      } else if (patch.layer !== undefined && patch.layer !== base.layer) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["environments", envName, "components", compName, "layer"],
+          message: `cannot change layer of "${compName}" from ${base.layer} to ${String(patch.layer)}`,
+        });
+      }
+    }
+  }
 });
 
 export type Stack = z.infer<typeof stackSchema>;
@@ -255,15 +309,75 @@ function readable(issue: z.core.$ZodIssue): string {
   return issue.message;
 }
 
-/** Parse and validate stack.yaml text. Throws a readable error on invalid input. */
-export function parseStack(text: string): Stack {
+function mergeMap(base: Record<string, string>, patch: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = { ...base };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k];
+    else out[k] = v as string;
+  }
+  return out;
+}
+
+/**
+ * Apply the `environments.<env>` overrides from stack.yaml onto the base stack and re-validate.
+ * Passing undefined or "default", or an env with no override block, returns the base stack unchanged.
+ */
+export function resolveStackEnvironment(stack: Stack, env?: string): Stack {
+  const name = normalizeEnv(env);
+  if (!name) return stack;
+  const override = stack.environments?.[name];
+  if (!override) return stack;
+
+  const components: Record<string, Record<string, unknown>> = {};
+  for (const [comp, spec] of Object.entries(stack.components)) {
+    const patch = override.components?.[comp];
+    if (!patch) {
+      components[comp] = spec as Record<string, unknown>;
+      continue;
+    }
+    const merged: Record<string, unknown> = { ...(spec as Record<string, unknown>) };
+    for (const [k, v] of Object.entries(patch)) {
+      if ((k === "env" || k === "proxy") && v && typeof v === "object" && !Array.isArray(v)) {
+        const prev = (merged[k] as Record<string, string> | undefined) ?? {};
+        merged[k] = mergeMap(prev, v as Record<string, unknown>);
+      } else if (v === null) {
+        delete merged[k];
+      } else {
+        merged[k] = v;
+      }
+    }
+    components[comp] = merged;
+  }
+
+  const candidate = {
+    project: stack.project,
+    usage: override.usage ?? stack.usage,
+    regionHint: override.regionHint ?? stack.regionHint,
+    components,
+    mesh: override.mesh ? { ...stack.mesh, ...override.mesh } : stack.mesh,
+    policy: stack.policy,
+  };
+  const checked = stackSchema.safeParse(candidate);
+  if (!checked.success) {
+    const lines = checked.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${readable(i)}`);
+    throw new Error(`Invalid stack.yaml (environment "${name}"):\n${lines.join("\n")}`);
+  }
+  return { ...checked.data, environments: stack.environments };
+}
+
+/** Parse and validate stack.yaml text, optionally applying `--env <name>` overrides. Throws a readable error on invalid input. */
+export function parseStack(text: string, options?: { env?: string }): Stack {
   const raw = parse(text);
   const result = stackSchema.safeParse(raw);
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${readable(i)}`);
     throw new Error(`Invalid stack.yaml:\n${lines.join("\n")}`);
   }
-  return result.data;
+  // Validate every declared environment override eagerly so typos fail at parse time.
+  for (const envName of Object.keys(result.data.environments ?? {})) {
+    resolveStackEnvironment(result.data, envName);
+  }
+  return options?.env ? resolveStackEnvironment(result.data, options.env) : result.data;
 }
 
 /** A delivered message is written, read and deleted (acknowledged): three operations. */

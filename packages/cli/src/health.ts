@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { internalBackends, type ProviderAdapter } from "@freeweave/core";
+import { internalBackends, normalizeEnv, type ProviderAdapter } from "@freeweave/core";
 import { checkResources, renderResources } from "./existence.js";
 import { loadStackOrError } from "./files.js";
 import { table } from "./format.js";
@@ -57,13 +57,21 @@ export async function healthCommand(args: string[], deps: HealthDeps): Promise<n
     args: args.filter((a) => a !== "--no-probe"),
     options: {
       file: { type: "string", short: "f", default: "stack.yaml" },
+      env: { type: "string" },
     },
   });
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
@@ -107,7 +115,8 @@ export async function healthCommand(args: string[], deps: HealthDeps): Promise<n
 
   if (internalBackends(stack).length > 0) {
     log("\nPrivate links (mesh)");
-    const meshCode = await meshCommand(["status", "-f", values.file!], {
+    const meshArgs = ["status", "-f", values.file!, ...(envName ? ["--env", envName] : [])];
+    const meshCode = await meshCommand(meshArgs, {
       store: deps.store,
       cwd: deps.cwd,
       fetch: fetchImpl,

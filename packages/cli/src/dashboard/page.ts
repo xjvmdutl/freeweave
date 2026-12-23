@@ -9,6 +9,8 @@ const CSS = `
   .top h1 { font-size:19px; margin:0; }
   .top .file { color:var(--muted); font-size:12px; }
   .top .demo { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; border-radius:999px; padding:2px 10px; font-size:12px; font-weight:600; }
+  .top .env-badge { background:#e0f2fe; color:#075985; border:1px solid #38bdf8; border-radius:999px; padding:2px 10px; font-size:12px; font-weight:650; }
+  .top .env-badge.prod { background:#fee2e2; color:#991b1b; border-color:#f87171; }
   .top label { font-size:12px; color:var(--muted); display:flex; gap:6px; align-items:center; }
   .top .spacer { flex:1; }
   button, select, input, textarea { font:inherit; font-size:13px; color:var(--ink); }
@@ -110,7 +112,7 @@ ${GRAPH_CSS}${CSS}</style>
 </head>
 <body>
 <div class="top">
-  <h1 id="project">FreeWeave</h1><span class="demo" id="demo" hidden>DEMO · made-up data, nothing is deployed</span><span class="file" id="file"></span>
+  <h1 id="project">FreeWeave</h1><span class="env-badge" id="envbadge" hidden></span><span class="demo" id="demo" hidden>DEMO · made-up data, nothing is deployed</span><span class="file" id="file"></span>
   <label>usage <select id="usage"><option>personal</option><option>commercial</option></select></label>
   <label>region hint <select id="region"></select></label>
   <span class="spacer"></span>
@@ -184,9 +186,17 @@ function switchTab(next) { tab = next; renderTabs(); renderPanel(); }
 // ---------- canvas ----------
 function render() {
   $("#project").textContent = V.project || "FreeWeave";
+  const badge = $("#envbadge");
+  if (V.environment) {
+    badge.textContent = "env: " + V.environment;
+    badge.className = "env-badge" + (/^prod/i.test(V.environment) ? " prod" : "");
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
   $("#demo").hidden = !V.demo;
   $("#file").textContent = V.file ? V.file + (V.preview ? " · preview: no accounts registered, every provider considered" : "") : "";
-  document.title = (V.project || "stack") + " · FreeWeave dashboard";
+  document.title = (V.project || "stack") + (V.environment ? " [" + V.environment + "]" : "") + " · FreeWeave dashboard";
   $("#error").innerHTML = V.error ? '<div class="error">' + esc(V.error) + "</div>" : "";
   $("#usage").value = V.usage || "personal";
   const regions = (V.schema && V.schema.regions) || [];
@@ -481,7 +491,7 @@ function openDestroy(name, info) {
     + "<p>Runs <code>freeweave down " + esc(name) + (info.stateful ? " --delete-data" : "") + "</code>. Deletes <code>" + esc(info.resourceId) + "</code> on " + esc(prov) + " and removes it from <code>state.json</code>. <code>stack.yaml</code> is untouched.</p>"
     + (usedBy.length ? '<div class="note warn">' + esc(usedBy.join(", ")) + " still reference " + esc(name) + " and will break.</div>" : "")
     + (info.stateful
-      ? '<div class="note bad"><b>This permanently deletes data.</b> Type the project name <code>' + esc(V.project) + '</code> to confirm.</div><div class="row"><label>project name</label><input type="text" name="confirmProj" placeholder="' + esc(V.project) + '" autocomplete="off"></div>'
+      ? '<div class="note bad"><b>This permanently deletes data.</b> Type <code>' + esc(V.environment ? V.project + "/" + V.environment : V.project) + '</code> to confirm.</div><div class="row"><label>confirm</label><input type="text" name="confirmProj" placeholder="' + esc(V.environment ? V.project + "/" + V.environment : V.project) + '" autocomplete="off"></div>'
       : "")
     + '<div class="actions"><button data-close>Cancel</button><button class="danger" data-ok>Delete on provider</button></div>',
     async (dlg) => {

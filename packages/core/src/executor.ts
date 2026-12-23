@@ -1,6 +1,6 @@
 import { meshInjection, proxyCanSign, type MeshMaterial } from "./mesh.js";
 import type { Placement } from "./planner.js";
-import type { Stack } from "./stack.js";
+import { normalizeEnv, type Stack } from "./stack.js";
 import type { Credential, DeployedDependency, DeployResult, Layer, Outputs, ProviderAdapter, ScheduledCall } from "./types.js";
 import { dependencies, deployOrder, domainOutputs, ENV_SOURCE, referencedOutputs, resolveEnv, staticOutputs } from "./wiring.js";
 
@@ -52,9 +52,11 @@ export interface Action {
 /** Hold data or external state: reused once created, never recreated (queues, telemetry stacks, verified email senders). */
 export const STATEFUL: ReadonlySet<Layer> = new Set(["database", "storage", "queue", "observability", "email"]);
 
-/** `<project>-<component>`, lower-case, only [a-z0-9-], at most 63 characters. */
-export function resourceNameFor(project: string, component: string): string {
-  return `${project}-${component}`
+/** `<project>-<component>`, or `<project>-<env>-<component>` for a named env; lower-case, [a-z0-9-], max 63 chars. */
+export function resourceNameFor(project: string, component: string, env?: string): string {
+  const cleanEnv = normalizeEnv(env);
+  const raw = cleanEnv ? `${project}-${cleanEnv}-${component}` : `${project}-${component}`;
+  return raw
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "-")
     .replace(/-+/g, "-")
@@ -144,6 +146,8 @@ export interface ApplyOptions {
   force?: boolean;
   /** Deploy or update only these components; already-deployed dependencies are kept for wiring. */
   only?: readonly string[];
+  /** Optional environment name (e.g. staging, prod): prefixes deployed resource names as `<project>-<env>-<component>`. */
+  envName?: string;
   /** Keys for private wiring, when the stack has internal backends (see mesh.ts). */
   mesh?: MeshMaterial;
   log(message: string): void;
@@ -231,7 +235,7 @@ export async function apply(opts: ApplyOptions): Promise<{ ok: boolean; results:
 /** What deploying one component needs, shared by `up` and `relocate`. */
 export type DeployContext = Pick<
   ApplyOptions,
-  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log" | "mesh"
+  "stack" | "adapters" | "credentialFor" | "baseDir" | "readFile" | "listFiles" | "bundle" | "userEnv" | "log" | "mesh" | "envName"
 >;
 
 interface Prepared {
@@ -308,7 +312,7 @@ async function deployWith(
       project: ctx.stack.project,
       component: name,
       spec,
-      resourceName: resourceNameFor(ctx.stack.project, name),
+      resourceName: resourceNameFor(ctx.stack.project, name, ctx.envName),
       env: prepared.env,
       proxy: prepared.proxy,
       secretEnvKeys: prepared.secretEnvKeys,

@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb, type ScryptOptions } from "node:crypto";
+import { normalizeEnv } from "@freeweave/core";
 import { masterKeyName } from "./mesh.js";
 import type { SecretStore } from "./secrets.js";
-import { saveState, stateDir, type State } from "./state.js";
+import { saveState, statePath, type State } from "./state.js";
 import { secretKey } from "./up.js";
 import { userSecretKey } from "./userenv.js";
 
@@ -17,6 +17,8 @@ import { userSecretKey } from "./userenv.js";
 export interface SecretBundle {
   v: 1;
   project: string;
+  /** Named environment this bundle belongs to (omitted for the default environment). */
+  env?: string;
   createdAt: string;
   /** Keychain key → value: provider tokens, `secret:`, `output:` and `master:` entries. */
   entries: Record<string, string>;
@@ -92,12 +94,23 @@ export interface BundleEntryInfo {
 }
 
 /** Every keychain entry the project's state knows about, whether or not it holds a value. */
-export function projectEntries(project: string, state: State, opts: { tokens: boolean }): BundleEntryInfo[] {
+export function projectEntries(
+  project: string,
+  state: State,
+  opts: { tokens: boolean; env?: string; sharedSecrets?: readonly string[] },
+): BundleEntryInfo[] {
+  const cleanEnv = normalizeEnv(opts.env);
   const out: BundleEntryInfo[] = [];
   if (opts.tokens) for (const p of Object.keys(state.accounts).sort()) out.push({ key: p, kind: "provider token", name: p });
-  for (const n of [...(state.secrets ?? [])].sort()) out.push({ key: userSecretKey(project, n), kind: "user", name: n });
-  for (const c of Object.keys(state.resources).sort()) out.push({ key: secretKey(project, c), kind: "output", name: c });
-  out.push({ key: masterKeyName(project), kind: "master", name: "master" });
+  const envSecretNames = new Set(state.secrets ?? []);
+  for (const n of [...envSecretNames].sort()) out.push({ key: userSecretKey(project, n, cleanEnv), kind: "user", name: n });
+  if (cleanEnv && opts.sharedSecrets?.length) {
+    for (const n of [...new Set(opts.sharedSecrets)].sort()) {
+      if (!envSecretNames.has(n)) out.push({ key: userSecretKey(project, n), kind: "user", name: n });
+    }
+  }
+  for (const c of Object.keys(state.resources).sort()) out.push({ key: secretKey(project, c, cleanEnv), kind: "output", name: c });
+  out.push({ key: masterKeyName(project, cleanEnv), kind: "master", name: "master" });
   return out;
 }
 
@@ -106,8 +119,9 @@ export async function collectBundle(
   project: string,
   state: State,
   store: SecretStore,
-  opts: { tokens: boolean; now?: Date },
+  opts: { tokens: boolean; env?: string; sharedSecrets?: readonly string[]; now?: Date },
 ): Promise<{ bundle: SecretBundle; included: BundleEntryInfo[] }> {
+  const cleanEnv = normalizeEnv(opts.env);
   const entries: Record<string, string> = {};
   const included: BundleEntryInfo[] = [];
   for (const info of projectEntries(project, state, opts)) {
@@ -116,7 +130,17 @@ export async function collectBundle(
     entries[info.key] = value;
     included.push(info);
   }
-  return { bundle: { v: 1, project, createdAt: (opts.now ?? new Date()).toISOString(), entries, state }, included };
+  return {
+    bundle: {
+      v: 1,
+      project,
+      ...(cleanEnv ? { env: cleanEnv } : {}),
+      createdAt: (opts.now ?? new Date()).toISOString(),
+      entries,
+      state,
+    },
+    included,
+  };
 }
 
 /** Which project a keychain key in a bundle belongs to, or null for a provider token (shared by projects). */
@@ -166,12 +190,14 @@ export async function storeFromEnv(
   env: NodeJS.ProcessEnv,
   cwd: string,
   keychain: () => SecretStore,
+  envName?: string,
 ): Promise<SecretStore> {
   const sealed = env[BUNDLE_ENV];
   if (!sealed) return keychain();
   const passphrase = env.FREEWEAVE_SECRETS_PASSPHRASE;
   if (!passphrase) throw new BundleError(`${BUNDLE_ENV} is set but FREEWEAVE_SECRETS_PASSPHRASE isn't: the bundle can't be opened.`);
   const bundle = await openBundle(sealed, passphrase);
-  if (!existsSync(join(stateDir(cwd), "state.json"))) saveState(cwd, { ...bundle.state, project: bundle.project });
+  const targetEnv = normalizeEnv(bundle.env ?? envName);
+  if (!existsSync(statePath(cwd, targetEnv))) saveState(cwd, { ...bundle.state, project: bundle.project }, targetEnv);
   return new BundleStore(bundle.entries);
 }

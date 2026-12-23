@@ -308,3 +308,47 @@ api:
 ```
 
 그래서 `env`는 컴포넌트 이름으로 쓸 수 없습니다.
+
+## `environments`와 `--env`로 환경 분리하기
+
+`plan`, `up`, `down`, `status`, `graph`, `relocate`, `mesh`, `secrets`, `dashboard`, `run`, `health`, `logs`,
+`backup`, `capacity` 명령에 `--env <이름>`(예: `dev`, `staging`, `prod`)을 주면 한 저장소에서 여러 환경을 격리해 운영할 수 있습니다:
+
+```yaml
+project: shop
+usage: commercial
+components:
+  web:
+    layer: frontend
+    dist: ./web/dist
+    domain: app.example.com
+  api:
+    layer: backend
+    runtime: node
+    branch: main
+    env:
+      LOG_LEVEL: info
+      STRIPE_KEY: ${env.STRIPE_KEY}
+
+environments:
+  staging:
+    usage: personal
+    components:
+      web:
+        domain: staging.example.com
+      api:
+        branch: staging
+        env:
+          LOG_LEVEL: debug
+```
+
+- **상태·리소스 격리**: 기본 이외의 환경은 `.freeweave/state.<env>.json`에 상태를 따로 저장하고, 배포 리소스 이름에
+  `<project>-<env>-<component>` 접두사를 붙입니다. `--env`를 생략하거나 `--env default`를 쓰면 기존과 동일하게
+  `.freeweave/state.json`과 `<project>-<component>`를 씁니다.
+- **1계정 원칙 유지**: 등록된 서비스 계정(`accounts`)과 과금 방지 기록은 `.freeweave/state.json`에 공유됩니다.
+  환경이 여러 개여도 서비스당 1계정만 허용되며 `plan --live`는 같은 계정의 실제 무료 한도를 기준으로 계산합니다.
+- **환경별 시크릿 + 공유 폴백**: `freeweave secrets set NAME --env staging`은 OS 키체인의 `<project>/staging/NAME`에
+  저장하며, 환경에 값이 없으면 프로젝트 공용 `<project>/NAME`(및 `.env.staging` → `.env`)을 이어서 읽습니다.
+  `freeweave secrets export --env staging`으로 스테이징 전용 CI 번들을 내보낼 수 있습니다.
+- **안전한 `down`**: 지정한 환경의 데이터를 지울 때는 `<project>/<env>`(예: `shop/prod`)를 입력해야 합니다.
+  특정 환경에서 상속된 선택 필드를 빼려면 `domain: null`처럼 `null`로 덮어쓰세요.

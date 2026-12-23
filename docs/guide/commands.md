@@ -137,7 +137,8 @@ there anyway.
 
 ## down
 
-Dependents go first. Deleting a database, bucket, queue or observability stack needs the project name typed, or `--yes --delete-data`.
+Dependents go first. Deleting a database, bucket, queue, observability stack or email provider needs the project name
+typed (or `<project>/<env>` when `--env <name>` is set), or `--yes --delete-data`.
 `--keep-data` deletes code only. R2 buckets must be empty. Resources brought in with `adopt` are kept unless you pass
 `--include-adopted`, and then need the project name typed too: they are your originals.
 
@@ -148,7 +149,7 @@ provider, and if it answers "not found" for the account the resource was deploye
 ## dashboard
 
 Serves a page on `127.0.0.1` (port 8081 unless `--port`) and prints its address, with a random token that changes
-every run. The page reads and writes `stack.yaml`, every edit checked by the same schema as `plan` and `up`, with the
+every run. Pass `--env <name>` to manage a named environment (shown as a badge in the header). The page reads and writes `stack.yaml`, every edit checked by the same schema as `plan` and `up`, with the
 file's comments kept; shows the plan and live usage; and runs `up --yes` after you confirm in the page, with its log
 streamed in. Secret values typed into it go to the keychain only. See [Dashboard](./dashboard.md).
 

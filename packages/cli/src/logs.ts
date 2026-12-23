@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import type { Credential, LogEntry, ProviderAdapter } from "@freeweave/core";
+import { normalizeEnv, type Credential, type LogEntry, type ProviderAdapter } from "@freeweave/core";
 import { loadStackOrError } from "./files.js";
 import { resolveToken, type SecretStore } from "./secrets.js";
 import { loadState, projectMismatch } from "./state.js";
@@ -46,7 +46,7 @@ export async function logsCommand(args: string[], deps: LogsDeps): Promise<numbe
   const env = deps.env ?? process.env;
   const now = (deps.now ?? (() => new Date()))();
 
-  let values: { file?: string; since?: string; limit?: string; level?: string };
+  let values: { file?: string; env?: string; since?: string; limit?: string; level?: string };
   let positionals: string[];
   try {
     const parsed = parseArgs({
@@ -54,6 +54,7 @@ export async function logsCommand(args: string[], deps: LogsDeps): Promise<numbe
       allowPositionals: true,
       options: {
         file: { type: "string", short: "f", default: "stack.yaml" },
+        env: { type: "string" },
         since: { type: "string", default: "15m" },
         limit: { type: "string", default: "100" },
         level: { type: "string", default: "all" },
@@ -64,6 +65,13 @@ export async function logsCommand(args: string[], deps: LogsDeps): Promise<numbe
   } catch (e) {
     error(e instanceof Error ? e.message : String(e));
     error(USAGE);
+    return 1;
+  }
+  let envName: string | undefined;
+  try {
+    envName = normalizeEnv(values.env);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
     return 1;
   }
 
@@ -88,15 +96,15 @@ export async function logsCommand(args: string[], deps: LogsDeps): Promise<numbe
     return 1;
   }
 
-  const stack = loadStackOrError(deps.cwd, values.file!, error);
+  const stack = loadStackOrError(deps.cwd, values.file!, error, envName);
   if (!stack) return 1;
   if (!(component in stack.components)) {
     error(`No component named "${component}" in ${values.file}.`);
     return 1;
   }
 
-  const state = loadState(deps.cwd);
-  const mismatch = projectMismatch(state, stack.project);
+  const state = loadState(deps.cwd, envName);
+  const mismatch = projectMismatch(state, stack.project, envName);
   if (mismatch) {
     error(mismatch);
     return 1;
