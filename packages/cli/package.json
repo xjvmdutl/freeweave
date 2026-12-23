@@ -55,7 +55,7 @@
     "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {
-    "@napi-rs/keyring": "^2.1.2",
+    "@napi-rs/keyring": "^2.1.3",
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
@@ -75,7 +75,7 @@
     "@freeweave/adapter-netlify": "workspace:*",
     "@freeweave/adapter-vercel": "workspace:*",
     "@freeweave/core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7",
     "@freeweave/mesh": "workspace:*"
   }
