@@ -1,6 +1,6 @@
 {
   "name": "@freeweave/mesh",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "FreeWeave private wiring: sign calls between the components of a stack and check them on the receiving side (Node, Workers, Express, Hono).",
   "license": "MIT",
   "type": "module",

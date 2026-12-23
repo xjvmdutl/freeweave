@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.0
+
+- **Separate environments (`--env dev | staging | prod`)** (#164): define `environments:` overrides in `stack.yaml` and isolate state (`.freeweave/state.<env>.json`), keychain outputs/secrets/master keys, and deployed resource names (`<project>-<env>-<component>`) per environment while sharing one-account-per-provider registrations and spend guards across the directory.
+- **Automatic Cloudflare DNS management & zero-downtime `relocate`** (#163): `freeweave up` automatically upserts `CNAME`/`A`/`AAAA`/`TXT`/`MX` records (DNS-only for external ACME verification) when Cloudflare manages the zone (`--no-dns` opts out). `freeweave relocate` previews planned DNS changes, stages verification `TXT` records before cutover, swaps routing once healthy, restores previous records on `--rollback`, and cleans up temporary `TXT` records on `--finish`.
+- **Private wiring (`@freeweave/mesh` 0.2.0) Phases 2 & 3** (#167):
+  - Zero-downtime key rotation via `freeweave mesh rotate <edge | --all>` (two-phase manual staging or `--apply` end-to-end dual-key deploy → live probe → old key revocation, plus `--finish` and `--rollback`).
+  - Automatic Cloudflare Worker mesh wrapper when `bundle: true` (verifies incoming `X-FreeWeave-Mesh` before user code runs, signs outgoing peer fetches and routes via service bindings across `fetch`, `queue`, and `scheduled`, preserving Durable Object exports; opt out with `meshWrap: false`).
+  - Zero-dependency Python (`packages/mesh/python/` for FastAPI/ASGI, Flask/WSGI, Django + `mesh_fetch`/`sign_headers`) and Java / Spring Boot (`packages/mesh/java/` Jakarta Servlet `FreeWeaveMeshFilter` + `HttpClient` signer) helpers, all verified against shared conformance vectors in `packages/mesh/spec/mesh-v1.json`.
+- **Transactional `email` layer (Resend & Brevo)** (#168): new `layer: email` with official adapters for Resend (3,000/month, 100/day) and Brevo (300/day), optional sender `domain:` verification records, sending keys kept strictly in the OS keychain, and `detect` heuristics.
+- **Adopt existing free-tier resources (`freeweave adopt`)** (#159): read-only discovery across Cloudflare, Neon, Supabase, Render, Cloud Run, Vercel, and Netlify to bring existing resources into `stack.yaml` (pinned) and `state.json` (`adopted: true`) without recreating them; `up` skips redeploying adopted code and `down` leaves them untouched unless `--include-adopted` is passed.
+- **Interactive browser-only Free-Tier Stack Planner** (#166): static docs tool powered by `@freeweave/core/browser` to design a stack, preview placement and free-tier headroom, and export `stack.yaml` with no account or server.
+- **Encrypted Postgres backups & CI generator** (#161): `freeweave backup` / `backup restore` (AES-256-GCM encrypted `pg_dump` archives using keychain-stored connection strings) and `freeweave ci init` to scaffold GitHub Actions workflows for deploy, quota watch, and backups.
+- **Runtime diagnostics & expanded MCP tools** (#158): `freeweave logs <component>` (scrubbed recent logs), `freeweave health` (existence, HTTPS reachability, and mesh checks), and expanded read-only/operational MCP tools.
+- **Uptime probes & inactivity-pause warnings in `watch`** (#162): `freeweave watch --health` probes deployed endpoints and warns before free-tier databases or containers hit idle pause thresholds.
+- **Bottleneck & graduation analyzer (`freeweave capacity`)** (#165): ranks free-tier bottlenecks, headroom, and paid graduation paths across the stack.
+- **Local command runner (`freeweave run`)** (#157): run migrations or dev servers with resolved stack outputs and keychain secrets injected into the subprocess environment without writing `.env` files.
+- **Improved `detect`** (#160): recognizes Dockerfile backends and SSR Next.js (standalone / OpenNext) layouts.
+
 ## 0.9.2
 
 - `freeweave demo`: try FreeWeave with no account, key or card. A sample app (frontend + backend + Postgres) on
