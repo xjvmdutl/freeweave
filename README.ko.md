@@ -15,10 +15,10 @@ FreeWeave는 여러 클라우드의 무료 플랜을 하나의 스택으로 묶�
 [English](README.md) · 한국어 · **[브라우저 스택 플래너 (설치·계정 불필요)](https://xjvmdutl.github.io/freeweave/ko/planner)** · **[문서](https://xjvmdutl.github.io/freeweave/ko/)**
 
 <p align="center">
-  <img src="docs/mesh-demo.gif" width="860" alt="Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시">
+  <a href="https://xjvmdutl.github.io/freeweave/ko/planner"><img src="docs/planner.ko.png" width="860" alt="과금 가능 서비스를 제외한 브라우저 플래너: 프론트엔드는 Cloudflare, Docker 백엔드는 Render, Postgres는 Neon, Redis는 Upstash, 관측은 Grafana Cloud에 배치되어 월 0원"></a>
   <br>
-  <sub><code>freeweave up</code>이 배포하고 연결하고, 비공개 연결을 하나하나 확인합니다 · 직접 부르면 401, 앱 자신의 호출은 통과 ·
-  <a href="#클라우드를-넘는-비공개-연결-ingress-internal">▶ 고화질 영상 (34초)</a></sub>
+  <sub>앱에 필요한 것만 고르면 카드 없이 쓸 수 있는 무료 플랜 조합을 보여 줍니다 ·
+  <b><a href="https://xjvmdutl.github.io/freeweave/ko/planner">▶ 브라우저에서 바로 써 보기 (설치·계정 불필요)</a></b></sub>
 </p>
 
 ## 30초 만에 해 보기
@@ -285,7 +285,14 @@ api:
   ingress: internal          # web(proxy)과 caller(env)만 부를 수 있음
 ```
 
-맨 위 데모가 이것을 Cloudflare에서 돌린 모습입니다.
+Cloudflare에서 돌린 모습입니다. `up`이 내부 api로 가는 두 연결을 확인하고, `curl`로 직접 부르면 401, 같은 요청을 web 프록시로
+보내면 통과합니다.
+
+<p align="center">
+  <img src="docs/mesh-demo.gif" width="860" alt="Cloudflare에서 freeweave up: 내부 api로 가는 두 연결이 확인됨. curl로 직접 부르면 401, 같은 요청을 web 프록시로 보내면 web으로 서명되어 도착. 그래프에 비공개 연결 2/2 확인 표시">
+</p>
+
+고화질 영상 (34초):
 
 https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
 

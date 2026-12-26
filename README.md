@@ -16,10 +16,10 @@ free-tier usage you can see before it runs out.
 English · [한국어](README.ko.md) · **[Interactive Stack Planner (No Account Needed)](https://xjvmdutl.github.io/freeweave/planner)** · **[Docs](https://xjvmdutl.github.io/freeweave/)**
 
 <p align="center">
-  <img src="docs/mesh-demo.gif" width="860" alt="freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified">
+  <a href="https://xjvmdutl.github.io/freeweave/planner"><img src="docs/planner.png" width="860" alt="The browser planner with billable providers excluded: a frontend on Cloudflare, a Docker backend on Render, Postgres on Neon, Redis on Upstash and observability on Grafana Cloud, for $0/month"></a>
   <br>
-  <sub><code>freeweave up</code> deploys, wires and checks every private link · a direct call gets 401, the app's own call goes through ·
-  <a href="#private-wiring-across-clouds-ingress-internal">▶ full-quality video (34 s)</a></sub>
+  <sub>Pick what your app needs and see which free tiers it fits, no card required ·
+  <b><a href="https://xjvmdutl.github.io/freeweave/planner">▶ Try it in your browser (no install, no account)</a></b></sub>
 </p>
 
 ## Try it in 30 seconds
@@ -345,7 +345,14 @@ api:
   ingress: internal          # only web (proxy) and caller (env) may call it
 ```
 
-The demo at the top is this, on Cloudflare:
+On Cloudflare, `up` verifies both links into the internal api. A direct `curl` gets 401, and the same call through the web
+proxy goes through:
+
+<p align="center">
+  <img src="docs/mesh-demo.gif" width="860" alt="freeweave up on Cloudflare: both links into the internal api verified; a direct curl gets 401, the same call through the web proxy arrives signed as web; the graph shows 2/2 private links verified">
+</p>
+
+Full-quality video (34 s):
 
 https://github.com/user-attachments/assets/169ac167-b9a0-4908-ad11-9a2e41db8fc8
 
