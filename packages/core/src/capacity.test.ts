@@ -113,4 +113,47 @@ components:
     expect(report.firstWall?.relocateTo).toBeDefined();
     expect(report.assumptions.some((a) => a.includes("Offline mode"))).toBe(true);
   });
+
+  it("marks failed --live quotas as usageUnavailable and reports live failure instead of offline mode", () => {
+    const result = plan({
+      stack,
+      adapters: [neon, cloudflare],
+      registered: new Set(["neon", "cloudflare"]),
+      failedSnapshots: new Set(["neon", "cloudflare"]),
+    });
+    const report = analyzeCapacity({
+      stack,
+      placements: result.placements,
+      adapters: [neon, cloudflare],
+      live: true,
+      failedSnapshots: new Set(["neon", "cloudflare"]),
+    });
+    expect(report.bottlenecks.every((b) => b.usageUnavailable === true)).toBe(true);
+    expect(report.assumptions.some((a) => a.includes("Offline mode"))).toBe(false);
+    expect(report.assumptions.some((a) => a.includes("Live usage could not be read"))).toBe(true);
+  });
+
+  it("notes failed providers when another provider returned live usage", () => {
+    const snapshots: Record<string, QuotaSnapshot> = {
+      cloudflare: { provider: "cloudflare", takenAt: "2026-12-22T12:00:00Z", confidence: "official", usages: [{ key: "workerRequests", used: 10_000, limit: 100_000 }] },
+    };
+    const result = plan({
+      stack,
+      adapters: [neon, cloudflare],
+      registered: new Set(["neon", "cloudflare"]),
+      snapshots,
+      failedSnapshots: new Set(["neon"]),
+    });
+    const report = analyzeCapacity({
+      stack,
+      placements: result.placements,
+      adapters: [neon, cloudflare],
+      snapshots,
+      live: true,
+      failedSnapshots: new Set(["neon"]),
+    });
+    expect(report.bottlenecks.find((b) => b.provider === "neon")?.usageUnavailable).toBe(true);
+    expect(report.bottlenecks.find((b) => b.provider === "cloudflare")?.usageUnavailable).toBeUndefined();
+    expect(report.assumptions.some((a) => a.includes("Live usage could not be read for Neon"))).toBe(true);
+  });
 });

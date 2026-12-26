@@ -64,10 +64,15 @@ export async function capacityCommand(args: string[], deps: CapacityDeps): Promi
   const effective = preview ? new Set(metas.map((m) => m.id)) : registered;
 
   let snapshots: Record<string, QuotaSnapshot> = {};
+  let failedSnapshots: Set<string> | undefined;
   if (values.live) {
     const live = await collectSnapshots(state, deps.adapters, deps.store, env);
     snapshots = live.snapshots;
+    failedSnapshots = live.failed;
     for (const p of live.problems) error(`- ${p}`);
+    for (const snap of Object.values(live.snapshots)) {
+      for (const w of snap.warnings ?? []) error(`! ${snap.provider}: ${w}`);
+    }
   }
 
   const result = plan({
@@ -75,6 +80,7 @@ export async function capacityCommand(args: string[], deps: CapacityDeps): Promi
     adapters: metas,
     registered: effective,
     snapshots,
+    failedSnapshots,
     history: state.history,
     deployed: deployedMap(state),
     now,
@@ -86,6 +92,8 @@ export async function capacityCommand(args: string[], deps: CapacityDeps): Promi
     placements: result.placements,
     adapters: metas,
     snapshots,
+    live: values.live,
+    failedSnapshots,
     history,
     now,
   });
@@ -113,9 +121,13 @@ export async function capacityCommand(args: string[], deps: CapacityDeps): Promi
         b.component,
         b.providerName,
         `${b.quotaKey}${b.period === "none" ? "" : `/${b.period}`}`,
-        `${fmtNum(b.used)} / ${fmtNum(b.limit)} ${b.unit}`,
-        b.source === "declared" ? "—" : fmtPct(b.ratio),
-        b.growthMultiple !== null ? `${b.growthMultiple.toFixed(1)}x` : "—",
+        b.usageUnavailable
+          ? `? / ${fmtNum(b.limit)} ${b.unit}`
+          : b.source === "declared"
+            ? `— / ${fmtNum(b.limit)} ${b.unit}`
+            : `${fmtNum(b.used)} / ${fmtNum(b.limit)} ${b.unit}`,
+        b.usageUnavailable ? "?" : b.source === "declared" ? "—" : fmtPct(b.ratio),
+        b.usageUnavailable ? "?" : b.growthMultiple !== null ? `${b.growthMultiple.toFixed(1)}x` : "—",
         nextStep(b),
       ]),
     ),

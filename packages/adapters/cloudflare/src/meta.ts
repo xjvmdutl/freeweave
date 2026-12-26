@@ -6,7 +6,7 @@ import type { AdapterMeta } from "@freeweave/core";
  * Limits verified 2026-12-04:
  * - Workers: 100,000 requests/day, resets 00:00 UTC
  *   https://developers.cloudflare.com/workers/platform/limits/
- * - D1: 500 MB per database, 5 GB per account
+ * - D1: 10 databases per account, 500 MB per database, 5 GB per account
  *   https://developers.cloudflare.com/d1/platform/limits/
  * - D1: 5 million rows read and 100,000 rows written per day, reset 00:00 UTC
  *   https://developers.cloudflare.com/d1/platform/pricing/
@@ -55,6 +55,7 @@ export const meta: AdapterMeta = {
   customDomains: ["frontend", "backend"],
   quotas: [
     { key: "workerRequests", unit: "count", period: "day", limit: 100_000, layers: ["backend"] },
+    { key: "d1Databases", unit: "count", period: "none", limit: 10, layers: ["database"], perComponent: 1 },
     { key: "storageMB", unit: "MB", period: "none", limit: 500, layers: ["database"], scope: "resource" },
     { key: "storageMB", unit: "MB", period: "none", limit: 5_000, layers: ["database"] },
     { key: "storageGB", unit: "GB", period: "month", limit: 10, layers: ["storage"] },

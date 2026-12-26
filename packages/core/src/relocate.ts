@@ -51,6 +51,8 @@ export interface RelocationPlanInput {
   resources: Readonly<Record<string, ResourceRecord>>;
   /** Live usage of the target provider, when known. */
   snapshots?: Readonly<Record<string, QuotaSnapshot>>;
+  /** Target providers whose live usage lookup failed (distinguished from `--offline`). */
+  failedSnapshots?: ReadonlySet<string>;
   history?: readonly RelocationRecord[];
   /** Components with a relocation already under way. */
   inProgress?: readonly string[];
@@ -121,7 +123,15 @@ export function planRelocation(input: RelocationPlanInput): RelocationPlan {
       else if (1 - headroom >= stack.policy.warnAt) {
         warnings.push(`${meta.displayName} would be at ${Math.round((1 - headroom) * 100)}% of a free-tier limit`);
       }
-      if (!input.snapshots?.[to]) warnings.push(`${meta.displayName} usage not checked (run without --offline)`);
+      if (!input.snapshots?.[to]) {
+        warnings.push(
+          input.failedSnapshots?.has(to)
+            ? `${meta.displayName} live usage could not be checked; remaining quota is unknown`
+            : `${meta.displayName} usage not checked (run without --offline)`,
+        );
+      } else if (input.failedSnapshots?.has(to)) {
+        warnings.push(`${meta.displayName} live usage could not be checked; remaining quota is unknown`);
+      }
     }
   }
 

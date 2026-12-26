@@ -168,10 +168,12 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
 
   // Plan (and, with --apply, start).
   let snapshots: Record<string, QuotaSnapshot> = {};
+  let failedSnapshots: Set<string> | undefined;
   const to = values.to!;
   if (!values.offline && state.accounts[to]) {
     const live = await collectSnapshots({ ...state, accounts: { [to]: state.accounts[to]! } }, deps.adapters, deps.store, deps.env);
     snapshots = live.snapshots;
+    failedSnapshots = live.failed;
     for (const p of live.problems) log(`- ${p}`);
   }
   const result = planRelocation({
@@ -182,6 +184,7 @@ export async function relocateCommand(args: string[], deps: RelocateDeps): Promi
     registered: new Set(Object.keys(state.accounts)),
     resources: state.resources,
     snapshots,
+    failedSnapshots,
     history: state.history,
     inProgress: Object.keys(state.relocations),
     now: deps.now,

@@ -2,13 +2,14 @@
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { deployOrder, freeTierWarnings, normalizeEnv, plan, tosReviewIssues, type AdapterMeta } from "@freeweave/core";
+import { deployOrder, freeTierWarnings, normalizeEnv, plan, tosReviewIssues, type AdapterMeta, type QuotaSnapshot } from "@freeweave/core";
 import { builtInAdapters } from "./adapters.js";
 import { checkResources, renderResources } from "./existence.js";
 import { loadStackOrError } from "./files.js";
 import { loadAdapters } from "./plugins.js";
 import { detect } from "./detect.js";
 import { renderPlan, table } from "./format.js";
+import { commandHelp, HELP, wantsHelp } from "./help.js";
 import { keysCommand } from "./keys.js";
 import { secretsCommand } from "./secretscmd.js";
 import { KeychainStore, type SecretStore } from "./secrets.js";
@@ -36,90 +37,6 @@ import { blocks, chargeable, checkSpendGuards, describeSpend, guardCommand, LAG_
 
 declare const __FREEWEAVE_VERSION__: string | undefined;
 const VERSION = typeof __FREEWEAVE_VERSION__ === "string" ? __FREEWEAVE_VERSION__ : "dev";
-
-const HELP = `freeweave — weave free-tier cloud services into one stack
-
-Usage:
-  freeweave demo [--port 8081] [--no-open] [--no-dashboard]
-                                          Try it with no account or key: a sample app's plan, usage and
-                                          dashboard on made-up data (nothing is created)
-  freeweave init [--accept-tos]           Accept the ToS notice and write a stack.yaml (drafted from the repo when it can)
-  freeweave detect [dir] [--write]        Draft a stack.yaml from the repository (frameworks, wrangler, Prisma, Drizzle)
-  freeweave adopt [--providers a,b] [--select 1=db,2=api] [--write]
-                                          List resources already on your accounts and bring the chosen ones
-                                          under FreeWeave without recreating them (read-only at providers)
-  freeweave adapters                      List adapters (built-in and freeweave-adapter-* in package.json)
-  freeweave keys add <provider> [--account <id>] [--token-stdin | --keychain]
-                                          Verify a token and store it in the OS keychain
-                                          (one account per provider; CI: FREEWEAVE_<PROVIDER>_TOKEN)
-  freeweave keys add <provider> --setup [--project <id>] [--keyless]
-                                          Print how to make that token with the right permissions
-                                          (Cloud Run: one gcloud script; printed, never run)
-  freeweave keys remove <provider>        Forget a provider's token and account
-  freeweave keys list                     Show registered providers
-  freeweave secrets set <NAME> [--stdin] [--env <name>]
-                                          Keep a value for \${env.NAME} in the OS keychain (hidden prompt; never an argument)
-  freeweave secrets list | rm <NAME> [--env <name>]
-                                          Names, where each value comes from and who uses it; never values
-  freeweave secrets export [-o file] [--no-tokens] [--env <name>]
-                                          One encrypted bundle (tokens, secrets, outputs, master key, state)
-                                          for another machine or CI (FREEWEAVE_SECRETS + _PASSPHRASE)
-  freeweave secrets import [file] [--env <name>]
-                                          Put a bundle's values into this machine's keychain
-  freeweave status [--warn-at 0.8] [--env <name>]
-                                          Live free-tier usage per provider, and whether what up deployed still exists
-  freeweave plan [-f stack.yaml] [--env <name>] [--providers a,b] [--live] [-v]
-                                          Show where each component would go and why
-                                          (--live also checks each key's permissions and names the role to grant)
-  freeweave capacity [-f stack.yaml] [--env <name>] [--live] [--providers a,b]
-                                          Rank the stack's free-tier bottlenecks, headroom and graduation options
-  freeweave up [-f stack.yaml] [--env <name>] [--offline] [--force] [--only <component>] [--recreate <component>] [--domain-wait <min>] [--no-dns] [--allow-unguarded <provider>] [--yes]
-                                          Create databases/storage/backends and wire them together
-                                          (code that has not changed is skipped; --force redeploys it;
-                                          code deleted at its provider is deployed again; --recreate makes an
-                                          EMPTY replacement for a deleted database, bucket or queue;
-                                          --offline skips live usage, the mesh probe and these checks;
-                                          a component's domain: is attached and its DNS records printed,
-                                          then checked for up to --domain-wait minutes, default 10;
-                                          a provider that can bill you needs its spend guard, see guard)
-  freeweave guard [provider ...]          Is each provider's spend guard in place (GCP budget + kill switch, B2 caps)?
-  freeweave guard setup <provider> [--yes]
-                                          Create what the provider's API allows of the guard, print the rest
-  freeweave guard confirm <provider>      Record that you set up a guard FreeWeave can't check
-  freeweave down [component ...] [--env <name>] [--keep-data] [--include-adopted] [--yes [--delete-data]]
-                                          Delete what up created (data needs the project[/env] name typed;
-                                          adopted resources are kept unless --include-adopted)
-  freeweave run [-f stack.yaml] [--env <name>] [-c <component> | --all-outputs] -- <command> [args...]
-                                          Run a local command (e.g. DB migration, dev server) with the
-                                          stack's resolved outputs and keychain secrets in its env
-  freeweave graph [--env <name>] [--live] [--open] [--format html|mermaid] [-o file]
-                                          See the stack as provider clusters with its wiring
-  freeweave dashboard [--env <name>] [--port 8081] [-f stack.yaml]
-                                          A local page (127.0.0.1 only, per-run token) to add, wire and edit
-                                          components in stack.yaml, see placement and usage, and run up
-  freeweave watch [--once] [--health] [--interval <min>] [--webhook <url>] [--no-metrics]
-                                          Log usage, forecast limits, probe uptime (--health) and alert before limits or idle pauses hit
-  freeweave backup [component] [-f stack.yaml] [--out <file>] [--schema s1,s2]
-                                          Create an encrypted Postgres backup (restore: backup restore <component> <file>)
-  freeweave ci init [--deploy] [--watch] [--backup] [--force]
-                                          Generate GitHub Actions workflows for deploy, quota watch and DB backups
-  freeweave relocate <component> --to <provider> [--env <name>] [--offline] [--no-dns] [--apply]
-                                          Plan (dry run) or move a deployed component to another provider
-                                          (Postgres data is copied with pg_dump/pg_restore)
-  freeweave relocate <component> --resume | --rollback | --finish
-                                          Continue, undo, or complete a move (--finish deletes the original)
-  freeweave mesh status [-f stack.yaml] [--env <name>]
-                                          Probe every internal backend: is it closed, and does it accept its callers?
-  freeweave mesh rotate <edge | --all> [--apply] [--finish | --rollback] [--env <name>]
-                                          Zero-downtime mesh key rotation (two-phase by default, or --apply end-to-end)
-  freeweave logs <component> [--since 15m] [--limit 100] [--level all|error]
-                                          Read recent scrubbed runtime logs for a deployed component
-  freeweave health [-f stack.yaml] [--no-probe]
-                                          Check deployed resource existence, public https:// endpoints and mesh links
-  freeweave doctor                        Check ToS reviews, unverified limits and spend guards
-  freeweave mcp                           Serve FreeWeave tools (detect, plan, status, up, logs, health, graph, relocate, down, doctor) over stdio
-  freeweave --version                     Print the version
-`;
 
 const notice = (metas: readonly AdapterMeta[]) => `FreeWeave combines the free plans of different providers, one account each.
 It does not create accounts, and it refuses a second account on the same provider.
@@ -164,8 +81,35 @@ function writeNew(path: string, text: string): boolean {
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   const cwd = process.cwd();
-  if (command === undefined || ["--version", "version", "help", "--help", "-h"].includes(command)) {
-    console.log(command === "--version" || command === "version" ? VERSION : HELP);
+  if (command === undefined || command === "--help" || command === "-h") {
+    console.log(HELP);
+    return 0;
+  }
+  if (command === "--version" || command === "version") {
+    console.log(VERSION);
+    return 0;
+  }
+  if (command === "help") {
+    const target = rest[0];
+    if (!target || target === "--help" || target === "-h") {
+      console.log(HELP);
+      return 0;
+    }
+    const text = commandHelp(target);
+    if (!text) {
+      console.error(`Unknown command "${target}".\n\n${HELP}`);
+      return 1;
+    }
+    console.log(text.trimEnd());
+    return 0;
+  }
+  if (wantsHelp(rest)) {
+    const text = commandHelp(command);
+    if (!text) {
+      console.error(`Unknown command "${command}".\n\n${HELP}`);
+      return 1;
+    }
+    console.log(text.trimEnd());
     return 0;
   }
   const { adapters, origins, problems } = await loadAdapters(builtInAdapters, cwd);
@@ -270,16 +214,31 @@ async function main(argv: string[]): Promise<number> {
       // Nothing registered yet: preview against every adapter, so the first `plan` works before any sign-up.
       const preview = registered.size === 0;
       if (preview) for (const m of metas) registered.add(m.id);
-      let snapshots = {};
+      let snapshots: Record<string, QuotaSnapshot> = {};
+      let failedSnapshots: Set<string> | undefined;
       if (values.live) {
         const live = await collectSnapshots(state, adapters, await store());
         snapshots = live.snapshots;
+        failedSnapshots = live.failed;
         for (const p of live.problems) console.log(`- ${p}`);
+        for (const snap of Object.values(live.snapshots)) {
+          for (const w of snap.warnings ?? []) console.log(`! ${snap.provider}: ${w}`);
+        }
       }
-      const result = plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) });
+      const result = plan({ stack, adapters: metas, registered, snapshots, failedSnapshots, history: state.history, deployed: deployedMap(state) });
       console.log(`Plan for ${stack.project}${envName ? ` [${envName}]` : ""} (${stack.usage}) — deploy order: ${deployOrder(stack).join(" → ")}`);
       if (preview) console.log("Preview: no accounts registered, so every provider is considered. `freeweave keys add <provider>` to plan with yours.");
-      console.log(values.live ? "Using live usage where available.\n" : "Assuming nothing used yet (add --live for real usage).\n");
+      const anyLiveUsages = Object.values(snapshots).some((s) => s.usages.length > 0);
+      const usageNote = !values.live
+        ? "Assuming nothing used yet (add --live for real usage).\n"
+        : Object.keys(state.accounts).length === 0
+          ? "Assuming nothing used yet (no accounts registered).\n"
+          : !anyLiveUsages && (failedSnapshots?.size ?? 0) > 0
+            ? "Live usage could not be read for any provider; remaining quotas are unverified.\n"
+            : (failedSnapshots?.size ?? 0) > 0
+              ? "Using live usage where available (some providers failed — marked ? below).\n"
+              : "Using live usage where available.\n";
+      console.log(usageNote);
       console.log(renderPlan(result, values.verbose === true, freeTierWarnings(stack, result.placements, metas)));
       if (values.live) {
         // Can each registered credential do what `up` will ask of it? Read-only calls, before anything exists.

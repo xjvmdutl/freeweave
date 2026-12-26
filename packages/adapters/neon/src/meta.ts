@@ -30,6 +30,7 @@ export const meta: AdapterMeta = {
   engines: ["postgres"],
   regions: ["ap-southeast", "us-east", "us-west", "eu-central"],
   quotas: [
+    { key: "projects", unit: "count", period: "none", limit: 100, layers: ["database"], perComponent: 1 },
     { key: "storageMB", unit: "MB", period: "none", limit: 1_000, layers: ["database"], scope: "resource" },
     { key: "storageMB", unit: "MB", period: "none", limit: 20_000, layers: ["database"] },
   ],

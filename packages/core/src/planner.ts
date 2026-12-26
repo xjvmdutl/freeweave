@@ -14,6 +14,8 @@ export interface Candidate {
   provider: string;
   score: number;
   breakdown: ScoreBreakdown;
+  /** True when live usage could not be read for this provider, so headroom is unverified. */
+  usageUnknown?: boolean;
 }
 
 export interface Placement {
@@ -22,6 +24,8 @@ export interface Placement {
   provider: string;
   score: number;
   breakdown: ScoreBreakdown;
+  /** True when live usage could not be read for this provider, so headroom is unverified. */
+  usageUnknown?: boolean;
   /** Other eligible providers, best first. */
   alternatives: Candidate[];
   rejected: { provider: string; reason: string }[];
@@ -49,6 +53,11 @@ export interface PlanInput {
   registered: ReadonlySet<string>;
   /** Latest quota snapshot per provider (missing = assume nothing used yet). */
   snapshots?: Readonly<Record<string, QuotaSnapshot>>;
+  /**
+   * Providers whose live usage was requested (`--live`) but could not be read.
+   * Static/expected overflows still reject, but remaining headroom is treated as unknown rather than 100% free.
+   */
+  failedSnapshots?: ReadonlySet<string>;
   history?: readonly RelocationRecord[];
   /** Providers to exclude for specific components, e.g. the one being relocated away from. */
   exclude?: Readonly<Record<string, readonly string[]>>;
@@ -90,7 +99,7 @@ export function plan(input: PlanInput): PlanResult {
     const spec = stack.components[name]!;
     const expected = expectedUsageOf(spec);
     const rejected: { provider: string; reason: string }[] = [];
-    const eligible: { meta: AdapterMeta; candidate: Candidate; minHeadroom: number; usage: Record<string, number> }[] = [];
+    const eligible: { meta: AdapterMeta; candidate: Candidate; minHeadroom: number; usage: Record<string, number>; usageUnknown: boolean }[] = [];
 
     const pool = spec.pin ? adapters.filter((a) => a.id === spec.pin) : adapters;
     if (spec.pin && pool.length === 0) {
@@ -118,8 +127,14 @@ export function plan(input: PlanInput): PlanResult {
         continue;
       }
 
+      const layerAccountQuotas = meta.quotas.filter((q) => q.scope !== "resource" && q.limit > 0 && (!q.layers || q.layers.includes(spec.layer)));
+      const snap = snapshots[meta.id];
+      const noLayerUsage =
+        snap !== undefined && (snap.warnings?.length ?? 0) > 0 && !layerAccountQuotas.some((q) => snap.usages.some((u) => u.key === q.key));
+      const usageUnknown = layerAccountQuotas.length > 0 && ((!snap && (input.failedSnapshots?.has(meta.id) ?? false)) || noLayerUsage);
+
       const breakdown: ScoreBreakdown = {
-        headroom,
+        headroom: usageUnknown ? 0 : headroom,
         latency: latencyOf(meta, stack.regionHint),
         colocation: colocationOf(meta, deps[name] ?? [], placedOn),
         reliability: RELIABILITY[meta.usageApi],
@@ -129,7 +144,13 @@ export function plan(input: PlanInput): PlanResult {
         weights.latency * breakdown.latency +
         weights.colocation * breakdown.colocation +
         weights.reliability * breakdown.reliability;
-      eligible.push({ meta, candidate: { provider: meta.id, score, breakdown }, minHeadroom: headroom, usage });
+      eligible.push({
+        meta,
+        candidate: { provider: meta.id, score, breakdown, ...(usageUnknown ? { usageUnknown: true } : {}) },
+        minHeadroom: headroom,
+        usage,
+        usageUnknown,
+      });
     }
 
     if (eligible.length === 0) {
@@ -144,6 +165,9 @@ export function plan(input: PlanInput): PlanResult {
     const warnings: string[] = [];
     if (1 - best.minHeadroom >= stack.policy.warnAt) {
       warnings.push(`${best.meta.displayName} would be at ${Math.round((1 - best.minHeadroom) * 100)}% of a free-tier limit`);
+    }
+    if (best.usageUnknown) {
+      warnings.push(`${best.meta.displayName} live usage could not be read; remaining quota is unknown`);
     }
     if (!best.meta.limitsVerified) {
       warnings.push(`${best.meta.displayName} limits are unverified placeholders`);
@@ -160,6 +184,7 @@ export function plan(input: PlanInput): PlanResult {
       provider: best.meta.id,
       score: best.candidate.score,
       breakdown: best.candidate.breakdown,
+      ...(best.usageUnknown ? { usageUnknown: true } : {}),
       alternatives: eligible.slice(1).map((e) => e.candidate),
       rejected,
       warnings,
