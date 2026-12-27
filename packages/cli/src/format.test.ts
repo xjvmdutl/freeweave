@@ -30,4 +30,30 @@ describe("renderFreeTier", () => {
     expect(renderPlan(result, false, report)).toContain("Free-tier side effects");
     expect(renderPlan(result, false, { warnings: [], assumptions: [] })).toBe("");
   });
+
+  it("renders ? in the headroom column when live usage is unknown", () => {
+    const rendered = renderPlan(
+      {
+        placements: [
+          {
+            component: "db",
+            layer: "database",
+            provider: "neon",
+            score: 0.35,
+            breakdown: { headroom: 0, latency: 1, colocation: 0, reliability: 1 },
+            usageUnknown: true,
+            alternatives: [{ provider: "supabase", score: 0.35, breakdown: { headroom: 0, latency: 1, colocation: 0, reliability: 1 }, usageUnknown: true }],
+            rejected: [],
+            warnings: ["Neon live usage could not be read; remaining quota is unknown"],
+            autoRelocatable: false,
+          },
+        ],
+        unplaced: [],
+      },
+      true,
+    );
+    expect(rendered).toMatch(/db\s+database\s+neon\s+0\.35\s+\?\s+1\.00/);
+    expect(rendered).toContain("alternative supabase (0.35, usage unknown)");
+    expect(rendered).toContain("! db: Neon live usage could not be read; remaining quota is unknown");
+  });
 });

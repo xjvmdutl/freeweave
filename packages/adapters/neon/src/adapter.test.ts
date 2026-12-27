@@ -1,6 +1,7 @@
-import type { FetchLike } from "@freeweave/core";
+import { parseStack, plan, type FetchLike } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
 import { createNeonAdapter } from "./adapter.js";
+import { meta } from "./meta.js";
 
 function fake(handler: (url: string) => { status?: number; json: unknown }) {
   const urls: string[] = [];
@@ -43,12 +44,15 @@ describe("neon quota", () => {
       return { json: { projects: [{ id: "p1", name: "app", region_id: "aws-us-east-2", synthetic_storage_size: 100e6 }] } };
     });
     const snap = await createNeonAdapter({ fetch, now: () => new Date("2026-12-04T00:00:00Z") }).quota(cred);
-    expect(snap.usages).toEqual([{ key: "storageMB", used: 1000, limit: 20_000 }]);
+    expect(snap.usages).toEqual([
+      { key: "projects", used: 2, limit: 100 },
+      { key: "storageMB", used: 1000, limit: 20_000 },
+    ]);
     expect(snap.warnings).toEqual(['project "big" is at 900 MB of the 1000 MB per-project cap']);
     expect(urls.some((u) => u.includes("limit=100"))).toBe(true);
   });
 
-  it("follows the pagination cursor", async () => {
+  it("follows the pagination cursor and warns when the 100-project cap is reached", async () => {
     const page = (n: number, start: number) => Array.from({ length: n }, (_, i) => ({ id: `p${start + i}`, name: "x", region_id: "r", synthetic_storage_size: 1e6 }));
     const { fetch } = fake((url) => {
       if (url.endsWith("/users/me/organizations")) return { json: { organizations: [] } };
@@ -56,7 +60,28 @@ describe("neon quota", () => {
       return { json: { projects: page(100, 0), pagination: { cursor: "c1" } } };
     });
     const snap = await createNeonAdapter({ fetch }).quota(cred);
-    expect(snap.usages[0]?.used).toBe(105);
+    expect(snap.usages).toEqual([
+      { key: "projects", used: 105, limit: 100 },
+      { key: "storageMB", used: 105, limit: 20_000 },
+    ]);
+    expect(snap.warnings).toContain("all 100 free projects are in use; delete a project before creating another");
+  });
+
+  it("rejects the 101st database in plan() both offline and with live project counts", () => {
+    const components = Array.from({ length: 101 }, (_, i) => `  db${i}:\n    layer: database\n    engine: postgres`).join("\n");
+    const bigStack = parseStack(`project: many\nusage: personal\ncomponents:\n${components}\n`);
+    const offline = plan({ stack: bigStack, adapters: [meta], registered: new Set(["neon"]) });
+    expect(offline.placements).toHaveLength(100);
+    expect(offline.unplaced).toHaveLength(1);
+    expect(offline.unplaced[0]?.rejected[0]?.reason).toContain("projects 101/100");
+
+    const one = parseStack("project: one\nusage: personal\ncomponents:\n  db:\n    layer: database\n    engine: postgres\n");
+    const fullSnap = {
+      neon: { provider: "neon", takenAt: "2026-12-26T00:00:00Z", confidence: "official" as const, usages: [{ key: "projects", used: 100, limit: 100 }] },
+    };
+    const live = plan({ stack: one, adapters: [meta], registered: new Set(["neon"]), snapshots: fullSnap });
+    expect(live.placements).toHaveLength(0);
+    expect(live.unplaced[0]?.rejected[0]?.reason).toContain("projects 101/100");
   });
 });
 

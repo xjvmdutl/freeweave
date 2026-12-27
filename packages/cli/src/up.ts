@@ -132,9 +132,11 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
 
   // Real usage by default: `up` creates real resources, so it should not plan on an empty guess.
   let snapshots = {};
+  let failedSnapshots: Set<string> | undefined;
   if (!values.offline) {
     const live = await collectSnapshots(state, deps.adapters, deps.store, env);
     snapshots = live.snapshots;
+    failedSnapshots = live.failed;
     for (const p of live.problems) log(`- ${p}`);
   }
 
@@ -176,6 +178,7 @@ export async function upCommand(args: string[], deps: UpDeps): Promise<number> {
     adapters: deps.adapters.map((a) => a.meta),
     registered,
     snapshots,
+    failedSnapshots,
     history: state.history,
     deployed: deployedMap(state),
   });

@@ -125,6 +125,13 @@ describe("planRelocation", () => {
     expect(p.redeploy).toEqual([]);
     expect(p.warnings).toEqual(expect.arrayContaining(["PG Cloud usage not checked (run without --offline)", "api not deployed yet; `up` will wire it later"]));
   });
+
+  it("distinguishes failed live usage from --offline", () => {
+    const p = planRelocation(input({ snapshots: {}, failedSnapshots: new Set(["pg"]) }));
+    expect(p.ok).toBe(true);
+    expect(p.warnings).toContain("PG Cloud live usage could not be checked; remaining quota is unknown");
+    expect(p.warnings).not.toContain("PG Cloud usage not checked (run without --offline)");
+  });
 });
 
 describe("relocationHint", () => {

@@ -301,6 +301,7 @@ export function createCloudflareAdapter(options: CloudflareAdapterOptions = {}):
         part("D1 storage", "D1: Read", async () => {
           const dbs = await api.list<{ name?: string; file_size?: number }>(`/accounts/${accountTag}/d1/database`);
           const bytes = dbs.reduce((s, d) => s + (d.file_size ?? 0), 0);
+          usages.push({ key: "d1Databases", used: dbs.length, limit: limitOf("d1Databases") });
           usages.push({ key: "storageMB", used: round(bytes / MB), limit: limitOf("storageMB") });
           const cap = limitOf("storageMB", true);
           for (const d of dbs) {

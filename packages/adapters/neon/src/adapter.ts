@@ -82,10 +82,11 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
       }
     },
 
-    /** Storage across projects (synthetic_storage_size) vs the 20 GB total and 1 GB per-project caps. */
+    /** Project count and storage across projects (synthetic_storage_size) vs the 100-project, 20 GB total and 1 GB per-project caps. */
     async quota(cred: Credential): Promise<QuotaSnapshot> {
       const projects = await listProjects(cred);
       const total = projects.reduce((s, p) => s + (p.synthetic_storage_size ?? 0), 0);
+      const projectLimit = meta.quotas.find((q) => q.key === "projects")!.limit;
       const cap = meta.quotas.find((q) => q.key === "storageMB" && q.scope === "resource")!.limit;
       const accountLimit = meta.quotas.find((q) => q.key === "storageMB" && q.scope !== "resource")!.limit;
       const warnings: string[] = [];
@@ -93,11 +94,17 @@ export function createNeonAdapter(options: NeonAdapterOptions = {}): ProviderAda
         const mb = (p.synthetic_storage_size ?? 0) / MB;
         if (mb >= cap * 0.8) warnings.push(`project "${p.name}" is at ${round(mb)} MB of the ${cap} MB per-project cap`);
       }
+      if (projects.length >= projectLimit) {
+        warnings.push(`all ${projectLimit} free projects are in use; delete a project before creating another`);
+      }
       return {
         provider: meta.id,
         takenAt: now().toISOString(),
         confidence: "official",
-        usages: [{ key: "storageMB", used: round(total / MB), limit: accountLimit }],
+        usages: [
+          { key: "projects", used: projects.length, limit: projectLimit },
+          { key: "storageMB", used: round(total / MB), limit: accountLimit },
+        ],
         warnings,
       };
     },

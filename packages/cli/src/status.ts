@@ -9,14 +9,17 @@ export async function collectSnapshots(
   adapters: readonly ProviderAdapter[],
   store: SecretStore,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ snapshots: Record<string, QuotaSnapshot>; problems: string[] }> {
+): Promise<{ snapshots: Record<string, QuotaSnapshot>; problems: string[]; unavailable: Set<string>; failed: Set<string> }> {
   const snapshots: Record<string, QuotaSnapshot> = {};
   const problems: string[] = [];
+  const unavailable = new Set<string>();
+  const failed = new Set<string>();
   for (const [provider, accountId] of Object.entries(state.accounts)) {
     const adapter = adapters.find((a) => a.meta.id === provider);
     if (!adapter) continue;
     if (!adapter.implemented.quota) {
       problems.push(`${provider}: usage tracking not implemented yet`);
+      unavailable.add(provider);
       continue;
     }
     const tok = await resolveToken(provider, store, env).catch((e: Error) => {
@@ -25,15 +28,24 @@ export async function collectSnapshots(
     });
     if (!tok) {
       problems.push(`${provider}: no token (run \`freeweave keys add ${provider}\`)`);
+      unavailable.add(provider);
+      failed.add(provider);
       continue;
     }
     try {
-      snapshots[provider] = await adapter.quota({ provider, token: tok.token, accountId });
+      const snap = await adapter.quota({ provider, token: tok.token, accountId });
+      snapshots[provider] = snap;
+      if (snap.usages.length === 0 && (snap.warnings?.length ?? 0) > 0) {
+        unavailable.add(provider);
+        failed.add(provider);
+      }
     } catch (e) {
       problems.push(`${provider}: ${e instanceof Error ? e.message : String(e)}`);
+      unavailable.add(provider);
+      failed.add(provider);
     }
   }
-  return { snapshots, problems };
+  return { snapshots, problems, unavailable, failed };
 }
 
 export function renderStatus(snapshots: Record<string, QuotaSnapshot>, problems: string[], warnAt: number): string {

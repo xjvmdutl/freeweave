@@ -69,16 +69,21 @@ export async function graphCommand(args: string[], deps: GraphDeps): Promise<num
   const registered = new Set(Object.keys(state.accounts));
   const now = (deps.now ?? (() => new Date()))();
   let snapshots: Record<string, QuotaSnapshot> = {};
+  let failedSnapshots: Set<string> | undefined;
   let alerts: Alert[] = [];
   if (values.live) {
     const live = await collectSnapshots(state, deps.adapters, deps.store, deps.env);
     snapshots = live.snapshots;
+    failedSnapshots = live.failed;
     for (const p of live.problems) error(`- ${p}`);
     // Trends come from what `freeweave watch` has recorded; without it only the warning line applies.
     const displayName = (id: string) => metas.find((m) => m.id === id)?.displayName ?? id;
     alerts = evaluateAlerts(snapshots, readHistory(deps.cwd, now), { warnAt: WARN_AT, now, displayName });
   }
-  const placements = registered.size > 0 ? plan({ stack, adapters: metas, registered, snapshots, history: state.history, deployed: deployedMap(state) }).placements : [];
+  const placements =
+    registered.size > 0
+      ? plan({ stack, adapters: metas, registered, snapshots, failedSnapshots, history: state.history, deployed: deployedMap(state) }).placements
+      : [];
   const topology = buildTopology({ stack, adapters: metas, resources: state.resources, placements, snapshots, meshProbe: state.meshProbe?.edges });
 
   if (values.format === "mermaid") {

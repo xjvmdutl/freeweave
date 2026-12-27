@@ -20,7 +20,7 @@ export function renderPlan(result: PlanResult, verbose: boolean, freeTier?: Free
           p.layer,
           p.provider,
           pct(p.score),
-          pct(p.breakdown.headroom),
+          p.usageUnknown ? "?" : pct(p.breakdown.headroom),
           pct(p.breakdown.latency),
           pct(p.breakdown.colocation),
           pct(p.breakdown.reliability),
@@ -33,7 +33,7 @@ export function renderPlan(result: PlanResult, verbose: boolean, freeTier?: Free
   for (const p of result.placements) {
     for (const w of p.warnings) out.push(`! ${p.component}: ${w}`);
     if (verbose) {
-      for (const a of p.alternatives) out.push(`  ${p.component}: alternative ${a.provider} (${pct(a.score)})`);
+      for (const a of p.alternatives) out.push(`  ${p.component}: alternative ${a.provider} (${pct(a.score)}${a.usageUnknown ? ", usage unknown" : ""})`);
       for (const r of p.rejected) out.push(`  ${p.component}: ${r.provider} rejected — ${r.reason}`);
     }
   }

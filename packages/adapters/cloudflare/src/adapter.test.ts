@@ -1,6 +1,8 @@
+import { parseStack, plan } from "@freeweave/core";
 import { describe, expect, it } from "vitest";
 import { AccountSelectionError, createCloudflareAdapter } from "./adapter.js";
 import type { FetchLike } from "./api.js";
+import { meta } from "./meta.js";
 
 type Route = (url: string, body?: string) => { status?: number; json: unknown } | undefined;
 
@@ -126,6 +128,7 @@ describe("quota", () => {
     const { fetch, calls } = fakeFetch(routes);
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
     expect(snap.usages).toEqual([
+      { key: "d1Databases", used: 2, limit: 10 },
       { key: "d1RowsRead", used: 1_500_000, limit: 5_000_000, resetsAt: "2026-12-05T00:00:00.000Z" },
       { key: "d1RowsWritten", used: 45_000, limit: 100_000, resetsAt: "2026-12-05T00:00:00.000Z" },
       { key: "hyperdriveConfigs", used: 2, limit: 10 },
@@ -158,6 +161,15 @@ describe("quota", () => {
     const snap = await createCloudflareAdapter({ fetch, now }).quota({ ...cred, accountId: "acc1" });
     expect(snap.usages.map((u) => u.key)).toEqual(["d1RowsRead", "d1RowsWritten", "hyperdriveConfigs", "hyperdriveQueries", "queueOps", "queues", "r2ClassA", "r2ClassB", "storageGB", "workerRequests"]);
     expect(snap.warnings?.[0]).toMatch(/D1 storage.*'D1: Read'/);
+  });
+
+  it("enforces the 10-database D1 free limit in plan()", () => {
+    const components = Array.from({ length: 11 }, (_, i) => `  db${i}:\n    layer: database\n    engine: sqlite`).join("\n");
+    const bigStack = parseStack(`project: many\nusage: personal\ncomponents:\n${components}\n`);
+    const result = plan({ stack: bigStack, adapters: [meta], registered: new Set(["cloudflare"]) });
+    expect(result.placements).toHaveLength(10);
+    expect(result.unplaced).toHaveLength(1);
+    expect(result.unplaced[0]?.rejected[0]?.reason).toContain("d1Databases 11/10");
   });
 });
 

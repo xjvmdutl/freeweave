@@ -23,6 +23,8 @@ export interface Bottleneck {
   /** How many times current usage fits in the free tier (limit / used), or null when used === 0. */
   growthMultiple: number | null;
   source: UsageSource;
+  /** True when `--live` was requested but live usage could not be read for this quota. */
+  usageUnavailable?: boolean;
   /** ISO timestamp when linear trend hits the limit, if known from watch history. */
   exhaustsAt?: string;
   exhaustsBeforeReset?: boolean;
@@ -48,6 +50,10 @@ export interface CapacityInput {
   placements: readonly Placement[];
   adapters: readonly AdapterMeta[];
   snapshots?: Readonly<Record<string, QuotaSnapshot>>;
+  /** True when the caller asked for live usage (`--live`). */
+  live?: boolean;
+  /** Providers whose live usage could not be read. */
+  failedSnapshots?: ReadonlySet<string>;
   history?: readonly UsageRecord[];
   now?: Date;
 }
@@ -90,6 +96,7 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
   let hasLive = false;
   let hasEstimated = false;
   let hasExpected = false;
+  const unavailableProviders = new Set<string>();
 
   for (const p of placements) {
     const adapter = byId.get(p.provider);
@@ -100,6 +107,11 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
     const altIds = new Set(p.alternatives.map((a) => a.provider));
     const relocateTo = p.alternatives[0]?.provider;
     const otherProviders = eligibleOtherProviders(stack, p.component, p.provider, adapters, altIds);
+    const layerAccountQuotas = adapter.quotas.filter((q) => q.scope !== "resource" && q.limit > 0 && (!q.layers || q.layers.includes(p.layer)));
+    const providerLiveMissing =
+      Boolean(input.live) &&
+      ((input.failedSnapshots?.has(p.provider) ?? false) ||
+        (snap !== undefined && (snap.warnings?.length ?? 0) > 0 && !layerAccountQuotas.some((q) => snap.usages.some((u) => u.key === q.key))));
 
     for (const q of adapter.quotas) {
       if (q.layers && !q.layers.includes(p.layer)) continue;
@@ -109,6 +121,7 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
       let used = 0;
       let limit = q.limit;
       let source: UsageSource = "declared";
+      let usageUnavailable = false;
 
       if (live) {
         used = live.used;
@@ -120,6 +133,9 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
         used = expected[q.key]!;
         source = "expected";
         hasExpected = true;
+      } else if (providerLiveMissing) {
+        usageUnavailable = true;
+        unavailableProviders.add(adapter.displayName);
       }
 
       const ratio = limit > 0 ? used / limit : 0;
@@ -156,6 +172,7 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
         ratio,
         growthMultiple,
         source,
+        ...(usageUnavailable ? { usageUnavailable: true } : {}),
         ...(exhaustsAt ? { exhaustsAt, exhaustsBeforeReset } : {}),
         ...(relocateTo ? { relocateTo } : {}),
         otherProviders,
@@ -179,7 +196,17 @@ export function analyzeCapacity(input: CapacityInput): CapacityReport {
   if (hasEstimated) assumptions.push("Estimated rows are derived from provider telemetry or running services (no billing API).");
   if (hasExpected) assumptions.push("Expected rows use expectedUsage from stack.yaml.");
   if (!hasLive && !hasEstimated) {
-    assumptions.push("Offline mode: showing declared free-tier caps (run `freeweave capacity --live` for real headroom).");
+    if (input.live) {
+      assumptions.push(
+        unavailableProviders.size > 0
+          ? "Live usage could not be read; showing declared free-tier caps (remaining headroom is unknown)."
+          : "No live usage available for the placed providers; showing declared free-tier caps.",
+      );
+    } else {
+      assumptions.push("Offline mode: showing declared free-tier caps (run `freeweave capacity --live` for real headroom).");
+    }
+  } else if (unavailableProviders.size > 0) {
+    assumptions.push(`Live usage could not be read for ${[...unavailableProviders].join(", ")}; their rows show declared caps, not remaining quota.`);
   }
 
   return { bottlenecks, firstWall, assumptions };

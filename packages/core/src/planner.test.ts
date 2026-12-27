@@ -205,3 +205,73 @@ describe("custom domains", () => {
     expect(unplaced.map((u) => u.component)).toEqual(["web"]);
   });
 });
+
+describe("failed live usage snapshots", () => {
+  const oneDb = stack({ components: { db: { layer: "database", engine: "postgres", expectedSizeMB: 100 } } });
+  const pgVerified = { ...pg, limitsVerified: true };
+  const pgAlt = { ...pgVerified, id: "pg-alt", displayName: "PG Alt", network: "pg-alt" };
+
+  it("marks headroom unknown with a warning and scores 0 headroom instead of assuming 100% free", () => {
+    const { placements } = plan({
+      stack: oneDb,
+      adapters: [pgVerified],
+      registered: new Set(["pg"]),
+      failedSnapshots: new Set(["pg"]),
+    });
+    expect(placements[0]?.usageUnknown).toBe(true);
+    expect(placements[0]?.breakdown.headroom).toBe(0);
+    expect(placements[0]?.warnings).toContain("PG Cloud live usage could not be read; remaining quota is unknown");
+  });
+
+  it("prefers a provider with verified remaining quota over one whose usage check failed", () => {
+    const snapshots = {
+      "pg-alt": {
+        provider: "pg-alt",
+        takenAt: "2026-12-26T00:00:00Z",
+        confidence: "official" as const,
+        usages: [{ key: "storageMB", used: 250, limit: 500 }],
+      },
+    };
+    const { placements } = plan({
+      stack: oneDb,
+      adapters: [pgVerified, pgAlt],
+      registered: new Set(["pg", "pg-alt"]),
+      snapshots,
+      failedSnapshots: new Set(["pg"]),
+    });
+    expect(placements[0]?.provider).toBe("pg-alt");
+    expect(placements[0]?.usageUnknown).toBeUndefined();
+    expect(placements[0]?.alternatives[0]).toMatchObject({ provider: "pg", usageUnknown: true });
+  });
+
+  it("still rejects static/expected overflows even when live usage failed", () => {
+    const tooBig = stack({ components: { db: { layer: "database", engine: "postgres", expectedSizeMB: 600 } } });
+    const { unplaced } = plan({
+      stack: tooBig,
+      adapters: [pgVerified],
+      registered: new Set(["pg"]),
+      failedSnapshots: new Set(["pg"]),
+    });
+    expect(unplaced[0]?.rejected[0]?.reason).toContain("storageMB 600/500");
+  });
+
+  it("treats a snapshot with warnings and zero measured quotas for the layer as unknown usage", () => {
+    const emptyWarnSnap = {
+      pg: {
+        provider: "pg",
+        takenAt: "2026-12-26T00:00:00Z",
+        confidence: "official" as const,
+        usages: [],
+        warnings: ["permission denied"],
+      },
+    };
+    const { placements } = plan({
+      stack: oneDb,
+      adapters: [pgVerified],
+      registered: new Set(["pg"]),
+      snapshots: emptyWarnSnap,
+    });
+    expect(placements[0]?.usageUnknown).toBe(true);
+    expect(placements[0]?.breakdown.headroom).toBe(0);
+  });
+});
