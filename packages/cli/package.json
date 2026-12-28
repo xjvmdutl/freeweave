@@ -1,6 +1,6 @@
 {
   "name": "freeweave",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "mcpName": "io.github.xjvmdutl/freeweave",
   "description": "Combine free tiers across clouds into one stack, with each provider's terms enforced in code. Placement on live usage, wiring, quota tracking and deploys across fifteen providers, including Cloudflare, Vercel, Netlify, Render, Neon, Supabase, Resend and Brevo.",
   "license": "MIT",
