@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1
+
+- **Help for a single command** (#184): `freeweave <command> --help` / `-h` and `freeweave help <command>` print that
+  command's usage instead of failing. Flags after `--` (`freeweave run -- cmd --help`) still go to the child command.
+- **Missing resource-count caps** (#185): the planner and quota tracking now know Neon's 100 projects and Cloudflare
+  D1's 10 databases per free account, so a stack that needs more is rejected at plan time.
+- **Honest `--live` when a usage lookup fails** (#186): `plan --live` and `capacity --live` show `?` with a warning
+  instead of treating the provider as fully unused, and placement prefers providers whose usage could be checked.
+- `Dockerfile` and `glama.json` so MCP directories can build and inspect the MCP server (#188).
+
 ## 0.10.0
 
 - **Separate environments (`--env dev | staging | prod`)** (#164): define `environments:` overrides in `stack.yaml` and isolate state (`.freeweave/state.<env>.json`), keychain outputs/secrets/master keys, and deployed resource names (`<project>-<env>-<component>`) per environment while sharing one-account-per-provider registrations and spend guards across the directory.
